@@ -245,7 +245,7 @@ export class InvoiceLedgerService {
     const params: unknown[] = [];
     const bind = (value: unknown) => {
       params.push(value);
-      return `${params.length}`;
+      return `$${params.length}`;
     };
 
     const invoice = ['i."deletedAt" IS NULL', `i."partyType" = ${bind(partyType)}`];
