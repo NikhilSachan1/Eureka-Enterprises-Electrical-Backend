@@ -123,4 +123,16 @@ export const LEDGER_DOCUMENT_CSS = `
   .sign-box .space { height: 56px; }
   .sign-box .line { border-top: 1px solid #1f3a5f; padding-top: 5px; font-size: 9.5px; font-weight: 600; color: #1f3a5f; }
   .disclaimer { margin-top: 14px; font-size: 8px; color: #9ca3af; text-align: center; }
+  .balance { margin: 10px 0 6px; padding: 8px 10px; border: 1px solid #d6dee8; border-radius: 6px; page-break-inside: avoid; }
+  .bal-head { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: bold; color: #1f3a5f; margin-bottom: 6px; }
+  .bal-period { font-weight: normal; color: #6b7280; }
+  .bal-row { display: flex; gap: 6px; }
+  .bal-box { flex: 1; display: flex; gap: 6px; padding: 6px 8px; border: 1px solid #e5e7eb; border-radius: 5px; background: #f9fafb; }
+  .bal-close { border: 1.5px solid #1f3a5f; background: #eef3f9; }
+  .bal-sign { font-size: 14px; font-weight: bold; color: #1f3a5f; line-height: 1.6; }
+  .bal-label { font-size: 8.5px; font-weight: bold; color: #6b7280; text-transform: uppercase; letter-spacing: 0.3px; }
+  .bal-value { font-size: 12px; font-weight: bold; color: #111827; }
+  .bal-neg { color: #c2410c; }
+  .bal-hint { font-size: 7.5px; color: #9ca3af; }
+  .bal-note { margin-top: 6px; font-size: 8px; color: #6b7280; }
 `;

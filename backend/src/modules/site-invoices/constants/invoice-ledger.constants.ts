@@ -48,3 +48,11 @@ export const LEDGER_SORT_COLUMNS: Record<string, string> = {
   paidAmount: '"paidAmount"',
   outstandingAmount: '"outstandingAmount"',
 };
+
+/** First and last calendar month (1-12) of each FY quarter; Q4 falls in the next calendar year. */
+export const LEDGER_QUARTER_MONTHS: Record<LedgerQuarter, { from: number; to: number }> = {
+  Q1: { from: 4, to: 6 },
+  Q2: { from: 7, to: 9 },
+  Q3: { from: 10, to: 12 },
+  Q4: { from: 1, to: 3 },
+};

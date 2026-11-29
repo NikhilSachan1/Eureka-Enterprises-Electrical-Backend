@@ -1,4 +1,5 @@
 import { PartyType } from 'src/modules/common/financials/financial.constants';
+import { LedgerBalance } from './invoice-ledger-balance.types';
 
 /** One invoice row as the ledger page query returns it, amounts already numbers. */
 export interface LedgerPdfRow {
@@ -48,5 +49,7 @@ export interface LedgerPdfData {
   partyType: PartyType;
   rows: LedgerPdfRow[];
   totals: Record<string, number>;
+  /** Opening / billed / paid / closing for the filters the export was made with. */
+  balance?: LedgerBalance;
   generatedAt: Date;
 }

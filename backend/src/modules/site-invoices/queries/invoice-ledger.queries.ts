@@ -210,3 +210,39 @@ export const invoiceLedgerSummaryQuery = `
        WHERE "outstandingAmount" > 0
     ) AS "oldestOutstandingDays"
 `;
+
+/**
+ * Opening / billed / paid / closing of the party's account, the way Tally keeps it — never
+ * narrowed by payment status or search, only by side, party, company, project and period.
+ *   + an invoice, on its invoice date, at its full value: taxable + GST − TDS (held GST is still owed)
+ *   − every approved bank transfer, on its transfer date: invoice payments, advances, GST releases
+ * An advance therefore counts the day it was paid; settling it against an invoice later moves no
+ * money and is not counted again. `$start` / `$end` may be null (from the beginning / up to now).
+ * Positive = still owed: payable to the vendor (PURCHASE) or receivable from the contractor (SALE).
+ */
+export const invoiceLedgerBalanceQuery = `
+  WITH inv AS (
+    SELECT i."invoiceDate"::date AS d,
+           COALESCE(i."taxableAmount", 0)::numeric + COALESCE(i."gstAmount", 0)::numeric
+             - COALESCE(i."tdsAmount", 0)::numeric AS amt
+      FROM site_invoices i
+      INNER JOIN sites s ON s."id" = i."siteId"
+     WHERE i."invoiceDate" IS NOT NULL AND {invoiceWhere}
+  ),
+  pay AS (
+    SELECT bt."transferDate"::date AS d, bt."transferAmount"::numeric AS amt
+      FROM bank_transfers bt
+      INNER JOIN sites s ON s."id" = bt."siteId"
+     WHERE {transferWhere}
+  ),
+  totals AS (
+    SELECT
+      (SELECT COALESCE(SUM(amt), 0) FROM inv WHERE {start} IS NOT NULL AND d < {start})
+        - (SELECT COALESCE(SUM(amt), 0) FROM pay WHERE {start} IS NOT NULL AND d < {start}) AS opening,
+      (SELECT COALESCE(SUM(amt), 0) FROM inv
+        WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})) AS billed,
+      (SELECT COALESCE(SUM(amt), 0) FROM pay
+        WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})) AS paid
+  )
+  SELECT opening, billed, paid, opening + billed - paid AS closing FROM totals
+`;

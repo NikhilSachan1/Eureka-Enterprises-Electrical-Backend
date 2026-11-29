@@ -13,10 +13,13 @@ import {
   LEDGER_EXPORT_MESSAGES,
   LedgerExportFormat,
   LEDGER_SORT_COLUMNS,
+  LEDGER_QUARTER_MONTHS,
 } from './constants/invoice-ledger.constants';
+import { LedgerBalance, LedgerBalancePeriod } from './types/invoice-ledger-balance.types';
 import { InvoiceLedgerDocumentService } from './invoice-ledger-document.service';
 import { LedgerPdfRow } from './types/invoice-ledger-pdf.types';
 import {
+  invoiceLedgerBalanceQuery,
   invoiceLedgerPageQuery,
   invoiceLedgerSummaryQuery,
 } from './queries/invoice-ledger.queries';
@@ -58,6 +61,7 @@ export class InvoiceLedgerService {
         records: [],
         totalRecords: 0,
         totals: this.mapTotals(undefined),
+        balance: this.emptyBalance(this.resolveBalancePeriod(query)),
         insights: {
           byMonth: [],
           topParties: [],
@@ -68,19 +72,17 @@ export class InvoiceLedgerService {
       };
     }
 
-    const { rows, summary } = await this.runLedgerQueries(
-      query,
-      partyType,
-      siteIds,
-      pageSize,
-      (page - 1) * pageSize,
-    );
+    const [{ rows, summary }, balance] = await Promise.all([
+      this.runLedgerQueries(query, partyType, siteIds, pageSize, (page - 1) * pageSize),
+      this.getBalance(query, partyType, siteIds),
+    ]);
     const totals = summary?.totals as Record<string, unknown> | undefined;
 
     return {
       records: rows.map((row: Record<string, unknown>) => this.mapRow(row)),
       totalRecords: Number(totals?.totalRecords ?? 0),
       totals: this.mapTotals(totals),
+      balance,
       insights: {
         byMonth: (summary?.byMonth ?? []).map((m: Record<string, unknown>) => ({
           month: m.month as string,
@@ -132,13 +134,10 @@ export class InvoiceLedgerService {
     if (siteIds?.length === 0) throw new BadRequestException(LEDGER_EXPORT_MESSAGES.NO_ROWS);
 
     // One row past the cap tells "too many" apart from "exactly the cap".
-    const { rows, summary } = await this.runLedgerQueries(
-      query,
-      partyType,
-      siteIds,
-      LEDGER_EXPORT_MAX_ROWS + 1,
-      0,
-    );
+    const [{ rows, summary }, balance] = await Promise.all([
+      this.runLedgerQueries(query, partyType, siteIds, LEDGER_EXPORT_MAX_ROWS + 1, 0),
+      this.getBalance(query, partyType, siteIds),
+    ]);
     if (!rows.length) throw new BadRequestException(LEDGER_EXPORT_MESSAGES.NO_ROWS);
     if (rows.length > LEDGER_EXPORT_MAX_ROWS) {
       throw new BadRequestException(LEDGER_EXPORT_MESSAGES.TOO_MANY_ROWS);
@@ -148,6 +147,7 @@ export class InvoiceLedgerService {
       partyType,
       rows: rows.map((row: Record<string, unknown>) => this.mapRow(row)) as LedgerPdfRow[],
       totals: this.mapTotals(summary?.totals),
+      balance,
       generatedAt: new Date(),
     };
     return format === LedgerExportFormat.INTERACTIVE
@@ -230,6 +230,106 @@ export class InvoiceLedgerService {
     }
 
     return conditions.join(' AND ');
+  }
+
+  /**
+   * Opening / billed / paid / closing for the party, company, project and period filters. Payment
+   * status, quarter-less search and paging never change it: they only choose which rows to show.
+   */
+  private async getBalance(
+    query: GetInvoiceLedgerDto,
+    partyType: PartyType,
+    siteIds: string[] | null,
+  ): Promise<LedgerBalance> {
+    const period = this.resolveBalancePeriod(query);
+    const params: unknown[] = [];
+    const bind = (value: unknown) => {
+      params.push(value);
+      return `${params.length}`;
+    };
+
+    const invoice = ['i."deletedAt" IS NULL', `i."partyType" = ${bind(partyType)}`];
+    invoice.push(`i."approvalStatus" <> ${bind(FinancialApprovalStatus.REJECTED)}`);
+    const transfer = [
+      'bt."deletedAt" IS NULL',
+      `bt."partyType" = ${bind(partyType)}`,
+      `bt."approvalStatus" = ${bind(FinancialApprovalStatus.APPROVED)}`,
+    ];
+    if (siteIds) {
+      const sites = bind(siteIds);
+      invoice.push(`i."siteId" = ANY(${sites}::uuid[])`);
+      transfer.push(`bt."siteId" = ANY(${sites}::uuid[])`);
+    }
+    if (query.companyId?.length) {
+      const companies = bind(query.companyId);
+      invoice.push(`s."companyId" = ANY(${companies}::uuid[])`);
+      transfer.push(`s."companyId" = ANY(${companies}::uuid[])`);
+    }
+    if (partyType === PartyType.SALE && query.contractorId?.length) {
+      const parties = bind(query.contractorId);
+      invoice.push(`i."contractorId" = ANY(${parties}::uuid[])`);
+      transfer.push(`bt."contractorId" = ANY(${parties}::uuid[])`);
+    }
+    if (partyType === PartyType.PURCHASE && query.vendorId?.length) {
+      const parties = bind(query.vendorId);
+      invoice.push(`i."vendorId" = ANY(${parties}::uuid[])`);
+      transfer.push(`bt."vendorId" = ANY(${parties}::uuid[])`);
+    }
+    const start = `${bind(period.from)}::date`;
+    const end = `${bind(period.to)}::date`;
+
+    const sql = invoiceLedgerBalanceQuery
+      .replace('{invoiceWhere}', () => invoice.join(' AND '))
+      .replace('{transferWhere}', () => transfer.join(' AND '))
+      .replace(/{start}/g, () => start)
+      .replace(/{end}/g, () => end);
+    const [row] = await this.dataSource.query(sql, params);
+    return {
+      ...period,
+      opening: toAmount(row?.opening),
+      billed: toAmount(row?.billed),
+      paid: toAmount(row?.paid),
+      closing: toAmount(row?.closing),
+    };
+  }
+
+  /**
+   * The period the balance is for: the financial year, narrowed to the chosen quarters (first to
+   * last) and to the date range. No period at all = from the beginning up to now.
+   */
+  private resolveBalancePeriod(query: GetInvoiceLedgerDto): LedgerBalancePeriod {
+    let from: string | null = null;
+    let to: string | null = null;
+
+    if (query.financialYear) {
+      const startYear = Number(query.financialYear.slice(0, 4));
+      from = `${startYear}-04-01`;
+      to = `${startYear + 1}-03-31`;
+      if (query.quarter?.length) {
+        const bounds = query.quarter.map((q) => {
+          const { from: m1, to: m2 } = LEDGER_QUARTER_MONTHS[q];
+          const year = m1 >= 4 ? startYear : startYear + 1;
+          const last = new Date(Date.UTC(year, m2, 0)).getUTCDate();
+          return {
+            from: `${year}-${String(m1).padStart(2, '0')}-01`,
+            to: `${year}-${String(m2).padStart(2, '0')}-${last}`,
+          };
+        });
+        from = bounds.map((b) => b.from).sort()[0];
+        to =
+          bounds
+            .map((b) => b.to)
+            .sort()
+            .at(-1) ?? to;
+      }
+    }
+    if (query.dateFrom && (!from || query.dateFrom > from)) from = query.dateFrom;
+    if (query.dateTo && (!to || query.dateTo < to)) to = query.dateTo;
+    return { from, to };
+  }
+
+  private emptyBalance(period: LedgerBalancePeriod): LedgerBalance {
+    return { ...period, opening: 0, billed: 0, paid: 0, closing: 0 };
   }
 
   private buildLedgerWhere(query: GetInvoiceLedgerDto, bind: (value: unknown) => string): string {

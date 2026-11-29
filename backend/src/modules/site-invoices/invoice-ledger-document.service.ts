@@ -398,6 +398,63 @@ export class InvoiceLedgerDocumentService {
    * How many invoices are paid, partly paid and unpaid: the total, a bar split in proportion,
    * and one box per status with its count, share, billed and due.
    */
+  /**
+   * Opening + billed − paid = closing for the party, company, project and period the export was
+   * made with (Tally style). Payment status never changes it; in the interactive file its own
+   * filters only narrow the invoices listed, so the block says the balance is as exported.
+   */
+  private balanceBlock(data: LedgerPdfData, paidLabel: string, interactive: boolean): string {
+    const b = data.balance;
+    if (!b) return '';
+    const isVendor = data.partyType !== PartyType.SALE;
+    const from = b.from ? this.fmtDate(b.from) : null;
+    const to = b.to ? this.fmtDate(b.to) : this.fmtDate(data.generatedAt);
+    const period = from ? `${from} – ${to}` : `From the beginning – ${to}`;
+
+    const box = (sign: string, label: string, value: number, hint: string, tone: string) => `
+      <div class="bal-box bal-${tone}">
+        ${sign ? `<div class="bal-sign">${sign}</div>` : ''}
+        <div>
+          <div class="bal-label">${this.esc(label)}</div>
+          <div class="bal-value${value < 0 ? ' bal-neg' : ''}">${this.money(value)}</div>
+          <div class="bal-hint">${this.esc(hint)}</div>
+        </div>
+      </div>`;
+
+    const meaning = isVendor
+      ? 'Positive = payable to the vendor · negative = advance paid to the vendor.'
+      : 'Positive = receivable from the contractor · negative = received in advance.';
+    const scope = interactive
+      ? 'Worked out for the filters this file was exported with; the filters above only narrow the invoices listed.'
+      : 'Party, company, project and period filters apply; payment status does not.';
+
+    return `
+  <div class="balance">
+    <div class="bal-head"><span>Account balance</span><span class="bal-period">${this.esc(
+      period,
+    )}</span></div>
+    <div class="bal-row">
+      ${box(
+        '',
+        'Opening balance',
+        b.opening,
+        from ? `as on ${from}` : 'nothing before the period',
+        'open',
+      )}
+      ${box(
+        '+',
+        isVendor ? 'Purchases' : 'Sales',
+        b.billed,
+        'invoices (incl. GST, less TDS)',
+        'bill',
+      )}
+      ${box('−', paidLabel, b.paid, 'bank transfers, advances included', 'paid')}
+      ${box('=', 'Closing balance', b.closing, `as on ${to}`, 'close')}
+    </div>
+    <div class="bal-note">${meaning} ${scope}</div>
+  </div>`;
+  }
+
   private statusBand(data: LedgerPdfData): string {
     const rows = data.rows;
     const total = rows.length;
@@ -618,6 +675,7 @@ ${interactive ? LEDGER_INTERACTIVE_CSS : ''}
   </div>
 
   ${interactive ? this.filterBar(rows.length) : ''}
+  ${this.balanceBlock(data, paidLabel, interactive)}
   ${this.statusBand(data)}
   ${this.summaryBlock(data, paidLabel)}
 
