@@ -14,7 +14,7 @@ export const SALARY_COMPONENT_KEYS: readonly (keyof SalaryComponents)[] = [
 ];
 
 /**
- * Rules as of FY 2026-27 (Uttar Pradesh: no professional tax). Seeded as the first version; a
+ * Rules as of FY 2026-27. Seeded as the first version; a
  * change is a new version with its own effectiveFrom, never an edit of this one.
  */
 export const DEFAULT_PAYROLL_RULES: PayrollRules = {
@@ -32,9 +32,11 @@ export const DEFAULT_PAYROLL_RULES: PayrollRules = {
     employerRate: 3.25,
     grossThreshold: 21000,
   },
-  professionalTax: {
-    enabled: false,
-    slabs: [],
+  salarySplit: {
+    slabs: [
+      { upTo: 30000, basicPercent: 70, hraPercent: 15, specialAllowancePercent: 15 },
+      { upTo: null, basicPercent: 50, hraPercent: 25, specialAllowancePercent: 25 },
+    ],
   },
 };
 

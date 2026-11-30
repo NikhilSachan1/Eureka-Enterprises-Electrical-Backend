@@ -3,6 +3,15 @@
  * payroll_rules, one config_settings row per version with its effectiveFrom), so a rule change
  * applies from its date while older months keep the version they were run with.
  */
+/** How a gross salary is split into components, for gross up to `upTo` (null = and above). */
+export interface SalarySplitSlab {
+  upTo: number | null;
+  /** % of gross; the three add up to 100 */
+  basicPercent: number;
+  hraPercent: number;
+  specialAllowancePercent: number;
+}
+
 export interface PayrollRules {
   pf: {
     enabled: boolean;
@@ -23,10 +32,9 @@ export interface PayrollRules {
     /** Covered when the monthly gross salary is at most this (₹21,000) */
     grossThreshold: number;
   };
-  professionalTax: {
-    enabled: boolean;
-    /** Monthly slabs on earned gross, ascending; upTo null = and above */
-    slabs: { upTo: number | null; amount: number }[];
+  /** Gross → Basic / HRA / Special split used to fill the salary form; slabs ascending by upTo. */
+  salarySplit: {
+    slabs: SalarySplitSlab[];
   };
 }
 
@@ -72,8 +80,6 @@ export interface PayrollCalculationInput {
   rules: PayrollRules;
   /** ESIC eligibility for the contribution period (decided by the caller) */
   esicApplicable: boolean;
-  /** Monthly TDS from the salary structure (entered by HR, not pro-rated) */
-  tds: number;
   /** Extra pay for holidays worked, already in rupees (0 when paid as leave) */
   holidayBonus: number;
 }
@@ -86,8 +92,6 @@ export interface PayrollEarnings extends SalaryComponents {
 export interface PayrollDeductions {
   employeePf: number;
   esic: number;
-  professionalTax: number;
-  tds: number;
   total: number;
 }
 

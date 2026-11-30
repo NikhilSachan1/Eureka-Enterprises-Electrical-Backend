@@ -12,7 +12,7 @@ export function validatePayrollRules(value: unknown): string[] {
   const rules = value as PayrollRules;
   if (!rules || typeof rules !== 'object') return ['Payroll rules must be an object'];
 
-  const { pf, esic, professionalTax } = rules;
+  const { pf, esic, salarySplit } = rules;
   if (!pf || typeof pf.enabled !== 'boolean') errors.push('pf.enabled must be true/false');
   else {
     if (!isNum(pf.employeeRate, 0, 100)) errors.push('pf.employeeRate must be 0–100');
@@ -29,26 +29,29 @@ export function validatePayrollRules(value: unknown): string[] {
     if (!isNum(esic.grossThreshold)) errors.push('esic.grossThreshold must be 0 or more');
   }
 
-  if (!professionalTax || typeof professionalTax.enabled !== 'boolean') {
-    errors.push('professionalTax.enabled must be true/false');
-  } else if (!Array.isArray(professionalTax.slabs)) {
-    errors.push('professionalTax.slabs must be a list');
+  const slabs = salarySplit?.slabs;
+  if (!Array.isArray(slabs) || slabs.length === 0) {
+    errors.push('salarySplit.slabs must list at least one slab');
   } else {
     let previous = -1;
-    professionalTax.slabs.forEach((slab, i) => {
-      const last = i === professionalTax.slabs.length - 1;
-      if (!isNum(slab?.amount)) errors.push(`professionalTax.slabs[${i}].amount must be 0 or more`);
+    slabs.forEach((slab, i) => {
+      const at = `salarySplit.slabs[${i}]`;
+      const last = i === slabs.length - 1;
       if (slab?.upTo === null) {
-        if (!last) errors.push('Only the last professional tax slab can be open-ended (upTo null)');
+        if (!last) errors.push(`${at}: only the last slab can be open-ended (upTo null)`);
       } else if (!isNum(slab?.upTo) || slab.upTo <= previous) {
-        errors.push(`professionalTax.slabs[${i}].upTo must be above the previous slab`);
+        errors.push(`${at}.upTo must be above the previous slab`);
       } else {
         previous = slab.upTo;
+        if (last) errors.push(`${at}: the last slab must be open-ended (upTo null)`);
+      }
+      const parts = [slab?.basicPercent, slab?.hraPercent, slab?.specialAllowancePercent];
+      if (!parts.every((p) => isNum(p, 0, 100))) {
+        errors.push(`${at}: basic / HRA / special percentages must be 0–100`);
+      } else if (Math.abs(parts.reduce((sum, p) => sum + p, 0) - 100) > 0.001) {
+        errors.push(`${at}: basic + HRA + special must add up to 100%`);
       }
     });
-    if (professionalTax.enabled && professionalTax.slabs.length === 0) {
-      errors.push('Professional tax is enabled but has no slabs');
-    }
   }
 
   return errors;

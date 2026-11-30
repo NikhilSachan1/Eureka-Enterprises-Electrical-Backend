@@ -2,7 +2,6 @@ import {
   AttendanceCounts,
   PayrollCalculation,
   PayrollCalculationInput,
-  PayrollRules,
   SalaryComponents,
 } from '../types/payroll-engine.types';
 import { SALARY_COMPONENT_KEYS } from '../constants/payroll-rules.constants';
@@ -37,12 +36,6 @@ const ZERO_COUNTS: AttendanceCounts = {
   unpaidLeave: 0,
 };
 
-export const professionalTaxFor = (gross: number, rules: PayrollRules): number => {
-  if (!rules.professionalTax.enabled || gross <= 0) return 0;
-  const slab = rules.professionalTax.slabs.find((s) => s.upTo === null || gross <= s.upTo);
-  return slab?.amount ?? 0;
-};
-
 /**
  * One month's salary. Pure: everything it needs comes in, so it is unit-tested on its own.
  *
@@ -53,8 +46,6 @@ export const professionalTaxFor = (gross: number, rules: PayrollRules): number =
  *   PF   = employee % × min(earned basic, wage ceiling), when the structure has PF
  *   EPS  = EPS % × min(PF wage, EPS ceiling); EPF = employer total − EPS
  *   ESIC = rate × earned gross (rounded up), when covered for the contribution period
- *   PT   = slab on earned gross
- *   TDS  = the structure's monthly amount, as entered
  */
 export function calculatePayroll(input: PayrollCalculationInput): PayrollCalculation {
   const { daysInMonth, segments, rules } = input;
@@ -109,9 +100,7 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
   const esic = esicWage > 0 ? Math.ceil((esicWage * rules.esic.employeeRate) / 100) : 0;
   const employerEsic = esicWage > 0 ? Math.ceil((esicWage * rules.esic.employerRate) / 100) : 0;
 
-  const professionalTax = professionalTaxFor(gross, rules);
-  const tds = rupees(input.tds);
-  const totalDeductions = employeePf + esic + professionalTax + tds;
+  const totalDeductions = employeePf + esic;
 
   return {
     payDays: paise(payDaysOf(counts)),
@@ -122,7 +111,7 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
     pfWage,
     esicWage,
     earnings: { ...earned, holidayBonus, gross },
-    deductions: { employeePf, esic, professionalTax, tds, total: totalDeductions },
+    deductions: { employeePf, esic, total: totalDeductions },
     employer: { pfEps, pfEpf, esic: employerEsic },
     netPayable: gross - totalDeductions,
   };

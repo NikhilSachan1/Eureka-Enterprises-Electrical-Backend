@@ -721,9 +721,7 @@ export class DashboardService {
       deductionBreakdown: {
         employeePf: parseFloat(deductionData.employeePf) || 0,
         employerPf: parseFloat(deductionData.employerPf) || 0,
-        tds: parseFloat(deductionData.tds) || 0,
         esic: parseFloat(deductionData.esic) || 0,
-        professionalTax: parseFloat(deductionData.professionalTax) || 0,
       },
     };
   }

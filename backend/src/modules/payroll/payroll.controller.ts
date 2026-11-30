@@ -92,7 +92,7 @@ export class PayrollController {
   @ApiOperation({
     summary: 'Payroll rules in force',
     description:
-      'PF / ESIC / professional tax rules version in force on a date (default today). The salary screens use it to preview deductions.',
+      'PF / ESIC rules version in force on a date (default today). The salary screens use it to preview deductions.',
   })
   async getRules(@Query() query: GetPayrollRulesDto) {
     return await this.payrollService.getRules(query.date);

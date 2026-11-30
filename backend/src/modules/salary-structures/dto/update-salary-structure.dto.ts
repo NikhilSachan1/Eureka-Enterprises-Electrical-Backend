@@ -39,15 +39,6 @@ export class UpdateSalaryStructureDto {
   @Type(() => Number)
   specialAllowance?: number;
 
-  // ==================== Deductions ====================
-
-  @ApiProperty({ description: 'Tax Deducted at Source', example: 2000 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  tds?: number;
-
   @ApiProperty({
     description: 'PF deducted for this employee (amounts come from the payroll rules)',
     example: true,

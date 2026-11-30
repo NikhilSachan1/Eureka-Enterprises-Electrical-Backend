@@ -41,14 +41,13 @@ const segment = (
 
 const run = (
   segments: PayrollSegment[],
-  options: { esic?: boolean; tds?: number; holidayBonus?: number; rules?: PayrollRules } = {},
+  options: { esic?: boolean; holidayBonus?: number; rules?: PayrollRules } = {},
 ) =>
   calculatePayroll({
     daysInMonth: 31,
     segments,
     rules: options.rules ?? DEFAULT_PAYROLL_RULES,
     esicApplicable: options.esic ?? false,
-    tds: options.tds ?? 0,
     holidayBonus: options.holidayBonus ?? 0,
   });
 
@@ -137,37 +136,10 @@ describe('calculatePayroll', () => {
     expect(result.lopAmount).toBe(0);
   });
 
-  it('adds the holiday bonus to gross and keeps TDS as entered', () => {
-    const result = run([segment({ basic: 31000 }, { present: 31 })], {
-      holidayBonus: 1000,
-      tds: 500,
-    });
+  it('adds the holiday bonus to gross', () => {
+    const result = run([segment({ basic: 31000 }, { present: 31 })], { holidayBonus: 1000 });
     expect(result.earnings.gross).toBe(32000);
-    expect(result.deductions.tds).toBe(500);
-    expect(result.netPayable).toBe(32000 - result.deductions.employeePf - 500);
-  });
-
-  it('takes professional tax from the slab when enabled', () => {
-    const rules: PayrollRules = {
-      ...DEFAULT_PAYROLL_RULES,
-      professionalTax: {
-        enabled: true,
-        slabs: [
-          { upTo: 15000, amount: 0 },
-          { upTo: 25000, amount: 150 },
-          { upTo: null, amount: 200 },
-        ],
-      },
-    };
-    expect(
-      run([segment({ basic: 12000 }, { present: 31 })], { rules }).deductions.professionalTax,
-    ).toBe(0);
-    expect(
-      run([segment({ basic: 20000 }, { present: 31 })], { rules }).deductions.professionalTax,
-    ).toBe(150);
-    expect(
-      run([segment({ basic: 40000 }, { present: 31 })], { rules }).deductions.professionalTax,
-    ).toBe(200);
+    expect(result.netPayable).toBe(32000 - result.deductions.employeePf);
   });
 
   it('uses the rules it is given (an older version for an older month)', () => {

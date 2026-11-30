@@ -36,11 +36,7 @@ export class SalaryStructureEntity extends BaseEntity {
   specialAllowance: number;
 
   // ==================== Deductions ====================
-  // PF / ESIC / professional tax are worked out every month by the payroll rules.
-
-  /** Monthly TDS, entered by HR (not pro-rated). */
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  tds: number;
+  // PF / ESIC are worked out every month by the payroll rules.
 
   /** Whether PF is deducted for this employee (PF wages and rates come from the rules). */
   @Column({ type: 'boolean', default: true })

@@ -65,7 +65,7 @@ export const CONFIGURATION_KEYS = {
   SALARY_INCREMENT_TYPES: 'salary_increment_types',
   // PAYROLL
   PAYROLL_STATUSES: 'payroll_statuses',
-  /** Versioned PF / ESIC / professional tax rules (see payroll engine) */
+  /** Versioned PF / ESIC rules (see payroll engine) */
   PAYROLL_RULES: 'payroll_rules',
   /** Monthly food allowance credited day by day to the expense wallet (versioned) */
   FOOD_ALLOWANCE: 'food_allowance',

@@ -48,7 +48,6 @@ export interface PayrollStructureRow {
   medicalAllowance: number;
   specialAllowance: number;
   grossSalary: number;
-  tds: number;
   pfApplicable: boolean;
 }
 

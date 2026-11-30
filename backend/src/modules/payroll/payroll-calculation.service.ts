@@ -142,7 +142,6 @@ export class PayrollCalculationService {
       segments,
       rules: rulesVersion.rules,
       esicApplicable,
-      tds: Number(lastStructure.tds || 0),
       holidayBonus,
     });
 

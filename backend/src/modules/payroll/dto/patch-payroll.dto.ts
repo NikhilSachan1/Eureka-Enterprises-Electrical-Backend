@@ -64,20 +64,6 @@ export class PatchPayrollDto {
   @IsNumber()
   @Min(0)
   @Type(() => Number)
-  professionalTax?: number;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  tds?: number;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
   lopAmount?: number;
 
   @ApiProperty({ required: false })

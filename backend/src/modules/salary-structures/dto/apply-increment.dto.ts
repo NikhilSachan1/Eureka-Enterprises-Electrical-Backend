@@ -65,14 +65,6 @@ export class ApplyIncrementDto {
   @Type(() => Number)
   specialAllowance: number;
 
-  // ==================== Deductions (All Required) ====================
-
-  @ApiProperty({ description: 'Tax Deducted at Source', example: 2200, required: true })
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  tds: number;
-
   @ApiProperty({
     description: 'PF deducted for this employee (default: as in the current structure)',
     example: true,

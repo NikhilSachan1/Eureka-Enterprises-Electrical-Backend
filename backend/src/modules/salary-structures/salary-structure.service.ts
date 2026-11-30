@@ -160,7 +160,6 @@ export class SalaryStructureService {
       conveyanceAllowance,
       medicalAllowance,
       specialAllowance,
-      tds,
       pfApplicable,
     } = incrementDto;
 
@@ -191,7 +190,6 @@ export class SalaryStructureService {
         conveyanceAllowance,
         medicalAllowance,
         specialAllowance,
-        tds,
         pfApplicable: pfApplicable ?? currentStructure.pfApplicable,
         effectiveFrom: effectiveDate,
         incrementPercentage: incrementPercentage || 0,
@@ -449,7 +447,6 @@ export class SalaryStructureService {
         specialAllowance: Number(structure.specialAllowance || 0),
       },
       structure.pfApplicable ?? true,
-      Number(structure.tds || 0),
       rules,
     );
   }
@@ -471,7 +468,6 @@ export class SalaryStructureService {
       conveyanceAllowance: structure.conveyanceAllowance,
       medicalAllowance: structure.medicalAllowance,
       specialAllowance: structure.specialAllowance,
-      tds: structure.tds,
       pfApplicable: structure.pfApplicable,
       grossSalary: structure.grossSalary,
       employeePf: structure.employeePf,

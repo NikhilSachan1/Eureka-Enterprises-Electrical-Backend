@@ -176,7 +176,6 @@ export class UserController {
               description: 'Special Allowance',
               default: 0,
             },
-            tds: { type: 'number', example: 2000, description: 'Monthly TDS', default: 0 },
             pfApplicable: {
               type: 'boolean',
               example: true,

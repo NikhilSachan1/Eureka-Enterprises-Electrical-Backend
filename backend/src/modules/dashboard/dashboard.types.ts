@@ -217,9 +217,7 @@ export interface PayrollData {
   deductionBreakdown: {
     employeePf: number;
     employerPf: number;
-    tds: number;
     esic: number;
-    professionalTax: number;
   };
 }
 

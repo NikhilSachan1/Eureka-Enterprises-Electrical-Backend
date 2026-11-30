@@ -218,9 +218,7 @@ export class FnfDocumentService {
     // Build deductions items
     const deductionItems = [
       { label: 'Provident Fund', amount: salaryBreakdown.employeePf || 0 },
-      { label: 'Income Tax (TDS)', amount: salaryBreakdown.tds || 0 },
       { label: 'ESIC', amount: salaryBreakdown.esic || 0 },
-      { label: 'Professional Tax', amount: salaryBreakdown.professionalTax || 0 },
     ].filter((item) => item.amount > 0);
 
     const totalEarnings = earningsItems.reduce((sum, item) => sum + item.amount, 0);

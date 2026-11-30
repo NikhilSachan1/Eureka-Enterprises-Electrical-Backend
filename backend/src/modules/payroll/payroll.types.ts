@@ -46,9 +46,7 @@ export interface FnfSalaryBreakdown {
   holidaysWorked: number;
   holidayBonus: number;
   employeePf: number;
-  tds: number;
   esic: number;
-  professionalTax: number;
   totalDeductions: number;
   presentDays: number;
   absentDays: number;

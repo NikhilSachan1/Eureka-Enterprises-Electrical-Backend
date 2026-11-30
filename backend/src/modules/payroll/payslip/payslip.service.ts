@@ -161,9 +161,7 @@ export class PayslipService {
     // Calculate deductions
     const deductionItems = [
       { label: 'Provident Fund', amount: Number(payroll.employeePf) },
-      { label: 'Income Tax (TDS)', amount: Number(payroll.tds) },
       { label: 'ESIC', amount: Number(payroll.esic) },
-      { label: 'Professional Tax', amount: Number(payroll.professionalTax) },
     ].filter((item) => item.amount > 0);
 
     const totalEarnings = earningsItems.reduce((sum, item) => sum + item.amount, 0);

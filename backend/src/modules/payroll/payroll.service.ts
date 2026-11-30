@@ -177,8 +177,6 @@ export class PayrollService {
       'holidayBonus',
       'employeePf',
       'esic',
-      'professionalTax',
-      'tds',
       'lopAmount',
     ] as const;
 
@@ -218,8 +216,7 @@ export class PayrollService {
       val('specialAllowanceProrated') +
       val('holidayBonus');
 
-    const totalDeductions =
-      val('employeePf') + val('esic') + val('professionalTax') + val('tds') + val('lopAmount');
+    const totalDeductions = val('employeePf') + val('esic') + val('lopAmount');
 
     updates.grossEarnings = grossEarnings;
     updates.totalDeductions = totalDeductions;
@@ -347,9 +344,7 @@ export class PayrollService {
       holidaysWorked: work.holidaysWorked,
       holidayBonus: result.earnings.holidayBonus,
       employeePf: result.deductions.employeePf,
-      tds: result.deductions.tds,
       esic: result.deductions.esic,
-      professionalTax: result.deductions.professionalTax,
       totalDeductions: result.deductions.total,
       presentDays: result.counts.present,
       absentDays: result.counts.absent,
@@ -400,8 +395,6 @@ export class PayrollService {
       esicWage: result.esicWage,
       esic: result.deductions.esic,
       employerEsic: result.employer.esic,
-      professionalTax: result.deductions.professionalTax,
-      tds: result.deductions.tds,
       grossEarnings: result.earnings.gross,
       totalDeductions: result.deductions.total,
       netPayable: result.netPayable,

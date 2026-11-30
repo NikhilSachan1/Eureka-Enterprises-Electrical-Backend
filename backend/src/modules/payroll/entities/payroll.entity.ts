@@ -112,12 +112,6 @@ export class PayrollEntity extends BaseEntity {
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   employerEsic: number;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  professionalTax: number;
-
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  tds: number;
-
   // ==================== Totals ====================
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   grossEarnings: number;

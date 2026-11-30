@@ -335,7 +335,6 @@ export class UserService {
               conveyanceAllowance: salaryDetails.conveyanceAllowance || 0,
               medicalAllowance: salaryDetails.medicalAllowance || 0,
               specialAllowance: salaryDetails.specialAllowance || 0,
-              tds: salaryDetails.tds || 0,
               pfApplicable: salaryDetails.pfApplicable ?? true,
               effectiveFrom,
               remarks: 'Initial salary structure',

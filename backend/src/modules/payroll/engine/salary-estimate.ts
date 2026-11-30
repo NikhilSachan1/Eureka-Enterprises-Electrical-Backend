@@ -12,18 +12,16 @@ const FULL_MONTH_DAYS = 30;
 export function estimateMonthlySalary(
   components: SalaryComponents,
   pfApplicable: boolean,
-  tds: number,
   rules: PayrollRules | null,
 ): SalaryEstimate {
   const gross = Object.values(components).reduce((sum, v) => sum + Number(v || 0), 0);
   if (!rules) {
-    const deductions = Math.round(Number(tds || 0));
     return {
       grossSalary: gross,
       employeePf: 0,
       employeeEsic: 0,
-      totalDeductions: deductions,
-      netSalary: gross - deductions,
+      totalDeductions: 0,
+      netSalary: gross,
       employerPf: 0,
       employerEsic: 0,
       ctc: gross,
@@ -51,7 +49,6 @@ export function estimateMonthlySalary(
     ],
     rules,
     esicApplicable: gross > 0 && gross <= rules.esic.grossThreshold,
-    tds: Number(tds || 0),
     holidayBonus: 0,
   });
 

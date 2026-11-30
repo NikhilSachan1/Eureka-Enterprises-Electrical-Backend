@@ -92,17 +92,23 @@ describe('validatePayrollRules', () => {
     expect(validatePayrollRules(DEFAULT_PAYROLL_RULES)).toEqual([]);
   });
 
+  it('rejects a salary split that does not add up to 100%', () => {
+    const broken = {
+      ...DEFAULT_PAYROLL_RULES,
+      salarySplit: {
+        slabs: [{ upTo: null, basicPercent: 60, hraPercent: 20, specialAllowancePercent: 10 }],
+      },
+    };
+    expect(validatePayrollRules(broken)).toEqual([
+      'salarySplit.slabs[0]: basic + HRA + special must add up to 100%',
+    ]);
+  });
+
   it('rejects broken rules', () => {
     const broken = {
       ...DEFAULT_PAYROLL_RULES,
       pf: { ...DEFAULT_PAYROLL_RULES.pf, employeeRate: 120 },
-      professionalTax: {
-        enabled: true,
-        slabs: [
-          { upTo: null, amount: 200 },
-          { upTo: 10000, amount: 0 },
-        ],
-      },
+      esic: { ...DEFAULT_PAYROLL_RULES.esic, employerRate: -1 },
     };
     expect(validatePayrollRules(broken).length).toBeGreaterThanOrEqual(2);
     expect(validatePayrollRules(null)).toHaveLength(1);
@@ -119,7 +125,7 @@ describe('estimateMonthlySalary', () => {
   };
 
   it('shows the full-month deductions and CTC under the rules', () => {
-    expect(estimateMonthlySalary(components, true, 0, DEFAULT_PAYROLL_RULES)).toEqual({
+    expect(estimateMonthlySalary(components, true, DEFAULT_PAYROLL_RULES)).toEqual({
       grossSalary: 17000,
       employeePf: 1428,
       employeeEsic: 128,
@@ -131,7 +137,7 @@ describe('estimateMonthlySalary', () => {
     });
   });
 
-  it('falls back to TDS only when no rules are in force', () => {
-    expect(estimateMonthlySalary(components, true, 300, null).totalDeductions).toBe(300);
+  it('deducts nothing when no rules are in force', () => {
+    expect(estimateMonthlySalary(components, true, null).totalDeductions).toBe(0);
   });
 });

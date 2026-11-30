@@ -38,13 +38,6 @@ export class SalaryDetailsDto {
   @Type(() => Number)
   specialAllowance?: number = 0;
 
-  @ApiProperty({ description: 'TDS', example: 2000, default: 0 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  tds?: number = 0;
-
   @ApiProperty({
     description: 'PF deducted for this employee (amounts come from the payroll rules)',
     example: true,

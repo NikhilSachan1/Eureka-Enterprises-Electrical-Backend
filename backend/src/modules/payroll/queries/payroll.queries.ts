@@ -24,7 +24,6 @@ export const buildSalaryStructuresInPeriodQuery = (userId: string, from: string,
            ss."medicalAllowance"::float AS "medicalAllowance",
            ss."specialAllowance"::float AS "specialAllowance",
            ss."grossSalary"::float AS "grossSalary",
-           ss.tds::float AS tds,
            ss."pfApplicable"
       FROM salary_structures ss
      WHERE ss."userId" = $1

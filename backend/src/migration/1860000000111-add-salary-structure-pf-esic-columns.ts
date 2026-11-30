@@ -1,7 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 import { buildConfigVersionOnDateQuery } from '../modules/config-settings/queries/config-version.queries';
 import { estimateMonthlySalary } from '../modules/payroll/engine/salary-estimate';
-import { validatePayrollRules } from '../modules/payroll/engine/payroll-rules.validator';
 import { PayrollRules } from '../modules/payroll/types/payroll-engine.types';
 
 const PAYROLL_RULES_KEY = 'payroll_rules';
@@ -29,11 +28,10 @@ export class AddSalaryStructurePfEsicColumns1860000000111 implements MigrationIn
       conveyanceAllowance: string;
       medicalAllowance: string;
       specialAllowance: string;
-      tds: string;
       pfApplicable: boolean;
     }[] = await queryRunner.query(`
       SELECT id, "effectiveFrom"::text AS "effectiveFrom", basic, hra, "conveyanceAllowance",
-             "medicalAllowance", "specialAllowance", tds, "pfApplicable"
+             "medicalAllowance", "specialAllowance", "pfApplicable"
         FROM salary_structures
        WHERE "deletedAt" IS NULL
     `);
@@ -45,9 +43,7 @@ export class AddSalaryStructurePfEsicColumns1860000000111 implements MigrationIn
         const [version] = await queryRunner.query(query, params);
         rulesByDate.set(
           s.effectiveFrom,
-          version && validatePayrollRules(version.value).length === 0
-            ? (version.value as PayrollRules)
-            : null,
+          version?.value?.pf && version?.value?.esic ? (version.value as PayrollRules) : null,
         );
       }
 
@@ -60,7 +56,6 @@ export class AddSalaryStructurePfEsicColumns1860000000111 implements MigrationIn
           specialAllowance: Number(s.specialAllowance || 0),
         },
         s.pfApplicable ?? true,
-        Number(s.tds || 0),
         rulesByDate.get(s.effectiveFrom) ?? null,
       );
 
