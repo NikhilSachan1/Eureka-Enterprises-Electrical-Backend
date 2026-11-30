@@ -37,6 +37,7 @@ export class ConfigSettingService {
     entityManager?: EntityManager,
   ): Promise<ConfigSettingEntity> {
     const configuration = await this.validateAndGetConfiguration(createDto.configId, entityManager);
+    this.assertConfigurationEditable(configuration, createDto.isSystemOperation);
     ValueTypeValidator.validate(createDto.value, configuration.valueType, configuration.key);
     this.validatePayrollRulesValue(configuration.key, createDto.value);
     return await this.performUpsert(createDto, entityManager);
@@ -53,6 +54,7 @@ export class ConfigSettingService {
       where: { id },
       relations: ['configuration'],
     });
+    this.assertConfigurationEditable(configuration);
 
     if (updateDto.value !== undefined) {
       ValueTypeValidator.validate(updateDto.value, configuration.valueType, configuration.key);
@@ -86,6 +88,16 @@ export class ConfigSettingService {
       throw new NotFoundException(CONFIG_SETTING_ERRORS.NOT_FOUND);
     }
     return configSetting;
+  }
+
+  /** Locked configurations (isEditable false) change only through their own screen or system jobs. */
+  private assertConfigurationEditable(
+    configuration: { isEditable: boolean },
+    isSystemOperation?: boolean,
+  ): void {
+    if (!configuration.isEditable && !isSystemOperation) {
+      throw new BadRequestException(CONFIG_SETTING_ERRORS.CONFIG_LOCKED);
+    }
   }
 
   /** A payroll rules version must be complete and sensible before any payroll can use it. */

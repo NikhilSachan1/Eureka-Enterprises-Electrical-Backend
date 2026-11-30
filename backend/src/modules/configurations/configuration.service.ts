@@ -152,6 +152,9 @@ export class ConfigurationService {
   /** Update a configuration by id. Key must stay unique if changed. */
   async update(id: string, dto: UpdateConfigurationDto): Promise<ConfigurationEntity> {
     const existing = await this.findOneOrFail({ where: { id } });
+    if (!existing.isEditable) {
+      throw new BadRequestException(CONFIGURATION_ERRORS.LOCKED_EDIT);
+    }
 
     // If key is being changed, check uniqueness
     if (dto.key !== undefined && dto.key !== existing.key) {
@@ -198,6 +201,10 @@ export class ConfigurationService {
   }
 
   async delete(id: string): Promise<{ message: string }> {
+    const existing = await this.findOneOrFail({ where: { id } });
+    if (!existing.isDeletable) {
+      throw new BadRequestException(CONFIGURATION_ERRORS.LOCKED_DELETE);
+    }
     try {
       await this.configurationRepository.update({ id }, { deletedAt: new Date() });
       await this.configSettingService.delete(id);

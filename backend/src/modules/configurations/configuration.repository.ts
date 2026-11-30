@@ -67,6 +67,7 @@ export class ConfigurationRepository {
           label: true,
           valueType: true,
           isEditable: true,
+          isDeletable: true,
           description: true,
           configSettings: {
             id: true,
