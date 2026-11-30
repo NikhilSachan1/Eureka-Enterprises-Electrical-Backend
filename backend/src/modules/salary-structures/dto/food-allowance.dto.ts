@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsNumber, IsOptional, Min } from 'class-validator';
 
 export class UpdateFoodAllowanceDto {
   @ApiProperty({
@@ -12,11 +12,6 @@ export class UpdateFoodAllowanceDto {
   @IsNumber()
   @Min(0)
   amount: number | null;
-
-  @ApiProperty({ description: 'Optional reason for the change.', required: false })
-  @IsOptional()
-  @IsString()
-  remarks?: string;
 }
 
 export interface FoodAllowanceHistoryRow {
@@ -25,7 +20,6 @@ export interface FoodAllowanceHistoryRow {
   effectiveFrom: string;
   effectiveTo: string | null;
   changedAt: string;
-  remarks: string | null;
   changedByFirstName: string;
   changedByLastName: string;
   changedByEmployeeId: string | null;

@@ -24,7 +24,6 @@ export const buildFoodAllowanceHistoryQuery = (userId: string) => ({
       h."effectiveFrom",
       h."effectiveTo",
       h."changedAt",
-      h.remarks,
       u."firstName" AS "changedByFirstName",
       u."lastName"  AS "changedByLastName",
       u."employeeId" AS "changedByEmployeeId"

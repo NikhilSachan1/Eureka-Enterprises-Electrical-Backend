@@ -21,7 +21,6 @@ export interface FoodAllowanceHistoryItem {
   effectiveFrom: string;
   effectiveTo: string | null;
   changedAt: string;
-  remarks: string | null;
   changedBy: {
     name: string;
     employeeId: string | null;

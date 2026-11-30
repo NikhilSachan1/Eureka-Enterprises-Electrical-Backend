@@ -321,9 +321,9 @@ export class SalaryStructureService {
       // 3. Insert the new history row
       await manager.query(
         `INSERT INTO user_food_allowance_history
-           ("userId", amount, "effectiveFrom", "effectiveTo", "changedBy", "changedAt", remarks)
-         VALUES ($1, $2, $3, NULL, $4, now(), $5)`,
-        [userId, amount, today, updatedBy, dto.remarks ?? null],
+           ("userId", amount, "effectiveFrom", "effectiveTo", "changedBy", "changedAt")
+         VALUES ($1, $2, $3, NULL, $4, now())`,
+        [userId, amount, today, updatedBy],
       );
 
       // 4. Keep the flat column in sync (used by the daily credit cron as a cache)
@@ -347,7 +347,6 @@ export class SalaryStructureService {
       effectiveFrom: r.effectiveFrom,
       effectiveTo: r.effectiveTo ?? null,
       changedAt: r.changedAt,
-      remarks: r.remarks,
       changedBy: {
         name: `${r.changedByFirstName} ${r.changedByLastName}`.trim(),
         employeeId: r.changedByEmployeeId ?? null,
