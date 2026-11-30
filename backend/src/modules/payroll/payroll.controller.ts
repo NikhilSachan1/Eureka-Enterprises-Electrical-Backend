@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -20,7 +21,9 @@ import {
   BulkCancelPayrollDto,
   BulkUpdatePayrollStatusDto,
   PatchPayrollDto,
+  SavePayrollRulesVersionDto,
 } from './dto';
+import { PayrollRulesService } from './payroll-rules.service';
 import { PAYROLL_RESPONSES } from './constants/payroll.constants';
 import { PayrollUserInterceptor } from './interceptors/payroll-user.interceptor';
 
@@ -28,7 +31,10 @@ import { PayrollUserInterceptor } from './interceptors/payroll-user.interceptor'
 @ApiBearerAuth('JWT-auth')
 @Controller('payroll')
 export class PayrollController {
-  constructor(private readonly payrollService: PayrollService) {}
+  constructor(
+    private readonly payrollService: PayrollService,
+    private readonly payrollRulesService: PayrollRulesService,
+  ) {}
 
   @Post('generate-bulk')
   @ApiOperation({
@@ -96,6 +102,48 @@ export class PayrollController {
   })
   async getRules(@Query() query: GetPayrollRulesDto) {
     return await this.payrollService.getRules(query.date);
+  }
+
+  @Get('rules/versions')
+  @ApiOperation({
+    summary: 'All payroll rules versions',
+    description:
+      'Every version, newest first, with its period, status (current / upcoming / past) and how many payrolls used it.',
+  })
+  async getRulesVersions() {
+    return await this.payrollRulesService.listVersions();
+  }
+
+  @Post('rules/versions')
+  @ApiOperation({
+    summary: 'Add a payroll rules version',
+    description:
+      'Starts on its effective date (today or later) and runs until the next version starts.',
+  })
+  async createRulesVersion(@Body() dto: SavePayrollRulesVersionDto, @Request() req: any) {
+    return await this.payrollRulesService.createVersion(dto, req?.user?.id, req.timezone);
+  }
+
+  @Patch('rules/versions/:id')
+  @ApiOperation({
+    summary: 'Edit an upcoming payroll rules version',
+    description: 'Only a version that has not started and no payroll has used.',
+  })
+  async updateRulesVersion(
+    @Param('id') id: string,
+    @Body() dto: SavePayrollRulesVersionDto,
+    @Request() req: any,
+  ) {
+    return await this.payrollRulesService.updateVersion(id, dto, req?.user?.id, req.timezone);
+  }
+
+  @Delete('rules/versions/:id')
+  @ApiOperation({
+    summary: 'Remove an upcoming payroll rules version',
+    description: 'Only a version that has not started and no payroll has used.',
+  })
+  async deleteRulesVersion(@Param('id') id: string, @Request() req: any) {
+    return await this.payrollRulesService.deleteVersion(id, req?.user?.id);
   }
 
   @Get(':id')

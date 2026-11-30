@@ -27,18 +27,28 @@ export const PAYROLL_ERRORS = {
   CANNOT_UPDATE_TO_CANCELLED: 'Cannot update to CANCELLED status. Use the cancel endpoint instead.',
   USER_NOT_ELIGIBLE_FOR_PAYROLL:
     'Not eligible: inactive, not an employee/driver, no salary structure for the month, not yet joined, or leaving this month (full & final)',
-  NO_PAYROLL_RULES: 'No payroll rules version is in force on {date}. Add one in Configurations.',
+  NO_PAYROLL_RULES:
+    'No payroll rules version is in force on {date}. Add one on the Payroll Rules page.',
   INVALID_PAYROLL_RULES: 'Payroll rules are not valid: {problems}',
   ATTENDANCE_MISSING: 'No attendance on {dates}.',
   ATTENDANCE_PENDING: 'Attendance not final (checked in / pending approval) on {dates}.',
   LEAVE_PENDING: 'Leave pending approval: {dates}.',
   MONTH_LOCKED:
     'Payroll for {month}/{year} is {status}. Cancel the payroll first to change attendance or leave of that month.',
+  RULES_CONFIG_NOT_FOUND: 'Payroll rules configuration is missing',
+  RULES_VERSION_NOT_FOUND: 'Payroll rules version not found',
+  RULES_VERSION_DATE_PAST: 'A payroll rules version must start today or later',
+  RULES_VERSION_DATE_TAKEN: 'Another payroll rules version already starts on this date',
+  RULES_VERSION_STARTED:
+    'This payroll rules version has already started. Add a new version with its own effective date instead.',
   RULES_VERSION_IN_USE:
     'This payroll rules version is used by generated payroll. Add a new version with its own effective date instead of editing it.',
 };
 
 export const PAYROLL_RESPONSES = {
+  RULES_VERSION_CREATED: 'Payroll rules version added',
+  RULES_VERSION_UPDATED: 'Payroll rules version updated',
+  RULES_VERSION_DELETED: 'Payroll rules version removed',
   GENERATED: 'Payroll generated successfully',
   APPROVED: 'Payroll approved successfully',
   PAID: 'Payroll marked as paid',

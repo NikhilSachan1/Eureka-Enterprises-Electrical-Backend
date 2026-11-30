@@ -6,6 +6,7 @@ import { PayrollService } from './payroll.service';
 import { PayrollRepository } from './payroll.repository';
 import { PayslipService } from './payslip/payslip.service';
 import { PayrollCalculationService } from './payroll-calculation.service';
+import { PayrollRulesService } from './payroll-rules.service';
 import { SharedModule } from '../shared/shared.module';
 import { ConfigurationsModule } from '../configurations/configuration.module';
 import { ConfigSettingsModule } from '../config-settings/config-setting.module';
@@ -22,7 +23,13 @@ import { EmailModule } from '../common/email/email.module';
     EmailModule,
   ],
   controllers: [PayrollController],
-  providers: [PayrollService, PayrollCalculationService, PayrollRepository, PayslipService],
+  providers: [
+    PayrollService,
+    PayrollCalculationService,
+    PayrollRulesService,
+    PayrollRepository,
+    PayslipService,
+  ],
   exports: [PayrollService, PayrollRepository, PayslipService],
 })
 export class PayrollModule {}
