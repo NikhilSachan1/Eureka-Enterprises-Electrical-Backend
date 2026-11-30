@@ -9,14 +9,17 @@ import {
   buildDeleteRulesVersionQuery,
   buildInsertRulesVersionQuery,
   buildRulesConfigIdQuery,
+  buildRulesVersionDetailQuery,
   buildRulesVersionOnSameDateQuery,
-  buildRulesVersionsListQuery,
+  buildRulesVersionsPageQuery,
   buildUpdateRulesVersionQuery,
 } from './queries/payroll-rules.queries';
 import {
-  PayrollRulesVersionItem,
-  PayrollRulesVersionRow,
-  PayrollRulesVersionStatus,
+  PayrollRulesVersionDetail,
+  PayrollRulesVersionDetailRow,
+  PayrollRulesVersionSummary,
+  PayrollRulesVersionSummaryRow,
+  PayrollRulesVersionsPage,
 } from './types/payroll-rules-version.types';
 
 /**
@@ -31,38 +34,24 @@ export class PayrollRulesService {
     private readonly dateTimeService: DateTimeService,
   ) {}
 
-  async listVersions(): Promise<PayrollRulesVersionItem[]> {
-    const { query, params } = buildRulesVersionsListQuery();
-    const rows: PayrollRulesVersionRow[] = await this.dataSource.query(query, params);
-    const today = this.dateTimeService.getTodayString();
+  async listVersions(page = 1, limit = 10): Promise<PayrollRulesVersionsPage> {
+    const rows: PayrollRulesVersionSummaryRow[] = await this.run(
+      buildRulesVersionsPageQuery(this.dateTimeService.getTodayString(), page, limit),
+    );
+    return {
+      records: rows.map((row) => this.toSummary(row)),
+      total: rows.length ? Number(rows[0].total) : 0,
+      page,
+      limit,
+    };
+  }
 
-    // Newest first: a version runs until the day before the newer one starts.
-    let currentFound = false;
-    return rows.map((row, i) => {
-      const newer = i > 0 ? rows[i - 1].effectiveFrom : null;
-      const effectiveTo = row.effectiveTo ?? (newer ? this.dayBefore(newer) : null);
-      const startsLater = !!row.effectiveFrom && row.effectiveFrom > today;
-
-      let status: PayrollRulesVersionStatus = 'PAST';
-      if (startsLater) status = 'UPCOMING';
-      else if (!currentFound) {
-        status = 'CURRENT';
-        currentFound = true;
-      }
-
-      return {
-        id: row.id,
-        effectiveFrom: row.effectiveFrom,
-        effectiveTo,
-        status,
-        rules: row.rules,
-        payrollCount: Number(row.payrollCount),
-        editable: status === 'UPCOMING' && Number(row.payrollCount) === 0,
-        createdByName: row.createdByName || null,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      };
-    });
+  async getVersion(id: string): Promise<PayrollRulesVersionDetail> {
+    const [row]: PayrollRulesVersionDetailRow[] = await this.run(
+      buildRulesVersionDetailQuery(this.dateTimeService.getTodayString(), id),
+    );
+    if (!row) throw new NotFoundException(PAYROLL_ERRORS.RULES_VERSION_NOT_FOUND);
+    return { ...this.toSummary(row), rules: row.rules, previousRules: row.previousRules ?? null };
   }
 
   async createVersion(
@@ -120,8 +109,7 @@ export class PayrollRulesService {
   }
 
   private async assertEditable(id: string): Promise<void> {
-    const version = (await this.listVersions()).find((v) => v.id === id);
-    if (!version) throw new NotFoundException(PAYROLL_ERRORS.RULES_VERSION_NOT_FOUND);
+    const version = await this.getVersion(id);
     if (version.payrollCount > 0)
       throw new BadRequestException(PAYROLL_ERRORS.RULES_VERSION_IN_USE);
     if (version.status !== 'UPCOMING') {
@@ -129,10 +117,18 @@ export class PayrollRulesService {
     }
   }
 
-  private dayBefore(date: string): string {
-    const d = new Date(`${date}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - 1);
-    return d.toISOString().slice(0, 10);
+  private toSummary(row: PayrollRulesVersionSummaryRow): PayrollRulesVersionSummary {
+    const payrollCount = Number(row.payrollCount);
+    return {
+      id: row.id,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+      status: row.status,
+      payrollCount,
+      editable: row.status === 'UPCOMING' && payrollCount === 0,
+      createdByName: row.createdByName,
+      createdAt: row.createdAt,
+    };
   }
 
   private run<T = any>({ query, params }: { query: string; params: unknown[] }): Promise<T[]> {

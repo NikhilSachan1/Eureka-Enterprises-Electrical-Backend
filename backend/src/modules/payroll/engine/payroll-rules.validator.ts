@@ -40,7 +40,11 @@ export function validatePayrollRules(value: unknown): string[] {
       if (slab?.upTo === null) {
         if (!last) errors.push(`${at}: only the last slab can be open-ended (upTo null)`);
       } else if (!isNum(slab?.upTo) || slab.upTo <= previous) {
-        errors.push(`${at}.upTo must be above the previous slab`);
+        errors.push(
+          `Salary split slab ${i + 1}: "up to" (${String(
+            slab?.upTo,
+          )}) must be more than the previous slab's (${previous < 0 ? 0 : previous})`,
+        );
       } else {
         previous = slab.upTo;
         if (last) errors.push(`${at}: the last slab must be open-ended (upTo null)`);

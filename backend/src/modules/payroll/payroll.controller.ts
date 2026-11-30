@@ -22,6 +22,7 @@ import {
   BulkUpdatePayrollStatusDto,
   PatchPayrollDto,
   SavePayrollRulesVersionDto,
+  GetPayrollRulesVersionsDto,
 } from './dto';
 import { PayrollRulesService } from './payroll-rules.service';
 import { PAYROLL_RESPONSES } from './constants/payroll.constants';
@@ -106,12 +107,21 @@ export class PayrollController {
 
   @Get('rules/versions')
   @ApiOperation({
-    summary: 'All payroll rules versions',
+    summary: 'Payroll rules versions (paginated)',
     description:
-      'Every version, newest first, with its period, status (current / upcoming / past) and how many payrolls used it.',
+      'Versions newest first with period, status (current / upcoming / past) and payroll usage. Rule values are fetched per version.',
   })
-  async getRulesVersions() {
-    return await this.payrollRulesService.listVersions();
+  async getRulesVersions(@Query() query: GetPayrollRulesVersionsDto) {
+    return await this.payrollRulesService.listVersions(query.page ?? 1, query.limit ?? 10);
+  }
+
+  @Get('rules/versions/:id')
+  @ApiOperation({
+    summary: 'One payroll rules version',
+    description: 'Its rules, period, status and usage, plus the rules of the version before it.',
+  })
+  async getRulesVersion(@Param('id') id: string) {
+    return await this.payrollRulesService.getVersion(id);
   }
 
   @Post('rules/versions')

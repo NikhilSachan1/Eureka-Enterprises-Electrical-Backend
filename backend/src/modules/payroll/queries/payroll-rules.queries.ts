@@ -1,27 +1,78 @@
 import { CONFIGURATION_KEYS } from 'src/utils/master-constants/master-constants';
 
-/** Every payroll rules version, newest effective date first, with who added it and its use. */
-export const buildRulesVersionsListQuery = () => ({
-  query: `
+/**
+ * Every payroll rules version in timeline order (newest first) with its end date (the day before
+ * the newer one starts) and status: UPCOMING (starts after today), CURRENT (newest one started),
+ * PAST. $1 = config key, $2 = today.
+ */
+const RULES_VERSIONS_CTE = `
+  WITH v AS (
     SELECT cs.id,
-           cs."effectiveFrom"::text AS "effectiveFrom",
-           cs."effectiveTo"::text AS "effectiveTo",
-           cs.value AS rules,
+           cs."effectiveFrom",
+           cs."effectiveTo",
+           cs.value,
            cs."createdAt",
-           cs."updatedAt",
-           TRIM(COALESCE(u."firstName", '') || ' ' || COALESCE(u."lastName", '')) AS "createdByName",
-           (SELECT COUNT(*) FROM payroll p
-             WHERE p."rulesVersionId" = cs.id AND p."deletedAt" IS NULL AND p.status <> 'CANCELLED'
-           )::int AS "payrollCount"
+           cs."createdBy",
+           ROW_NUMBER() OVER w AS pos,
+           LAG(cs."effectiveFrom") OVER w AS "newerFrom",
+           LEAD(cs.value) OVER w AS "previousRules"
       FROM config_settings cs
       JOIN configurations c ON c.id = cs."configId" AND c."deletedAt" IS NULL
-      LEFT JOIN users u ON u.id = cs."createdBy"
      WHERE c.key = $1
        AND cs."deletedAt" IS NULL
        AND cs."contextKey" IS NULL
-     ORDER BY cs."effectiveFrom" DESC NULLS LAST, cs."createdAt" DESC
+    WINDOW w AS (ORDER BY cs."effectiveFrom" DESC NULLS LAST, cs."createdAt" DESC)
+  ),
+  cur AS (
+    SELECT id FROM v
+     WHERE v."effectiveFrom" IS NULL OR v."effectiveFrom" <= $2::date
+     ORDER BY pos
+     LIMIT 1
+  )
+`;
+
+const RULES_VERSION_SUMMARY_COLUMNS = `
+  v.id,
+  v."effectiveFrom"::text AS "effectiveFrom",
+  COALESCE(v."effectiveTo", v."newerFrom" - 1)::text AS "effectiveTo",
+  CASE
+    WHEN v."effectiveFrom" > $2::date THEN 'UPCOMING'
+    WHEN v.id = (SELECT id FROM cur) THEN 'CURRENT'
+    ELSE 'PAST'
+  END AS status,
+  (SELECT COUNT(*) FROM payroll p
+    WHERE p."rulesVersionId" = v.id AND p."deletedAt" IS NULL AND p.status <> 'CANCELLED'
+  )::int AS "payrollCount",
+  NULLIF(TRIM(COALESCE(u."firstName", '') || ' ' || COALESCE(u."lastName", '')), '') AS "createdByName",
+  v."createdAt"
+`;
+
+/** One page of versions (no rule values), newest first, with the total count. */
+export const buildRulesVersionsPageQuery = (today: string, page: number, limit: number) => ({
+  query: `
+    ${RULES_VERSIONS_CTE}
+    SELECT ${RULES_VERSION_SUMMARY_COLUMNS},
+           COUNT(*) OVER()::int AS total
+      FROM v
+      LEFT JOIN users u ON u.id = v."createdBy"
+     ORDER BY v.pos
+     LIMIT $3 OFFSET $4
   `,
-  params: [CONFIGURATION_KEYS.PAYROLL_RULES],
+  params: [CONFIGURATION_KEYS.PAYROLL_RULES, today, limit, (page - 1) * limit],
+});
+
+/** One version with its rules and the rules of the version before it. */
+export const buildRulesVersionDetailQuery = (today: string, id: string) => ({
+  query: `
+    ${RULES_VERSIONS_CTE}
+    SELECT ${RULES_VERSION_SUMMARY_COLUMNS},
+           v.value AS rules,
+           v."previousRules"
+      FROM v
+      LEFT JOIN users u ON u.id = v."createdBy"
+     WHERE v.id = $3::uuid
+  `,
+  params: [CONFIGURATION_KEYS.PAYROLL_RULES, today, id],
 });
 
 export const buildRulesConfigIdQuery = () => ({

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString, IsObject } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsDateString, IsInt, IsObject, IsOptional, Max, Min } from 'class-validator';
 import { PayrollRules } from '../types/payroll-engine.types';
 
 export class SavePayrollRulesVersionDto {
@@ -15,4 +16,21 @@ export class SavePayrollRulesVersionDto {
   })
   @IsObject()
   rules: PayrollRules;
+}
+
+export class GetPayrollRulesVersionsDto {
+  @ApiProperty({ required: false, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiProperty({ required: false, default: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }
