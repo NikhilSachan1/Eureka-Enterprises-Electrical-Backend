@@ -16,6 +16,7 @@ import {
   UpdateSalaryStructureDto,
   ApplyIncrementDto,
   GetSalaryStructureDto,
+  UpdateFoodAllowanceDto,
 } from './dto';
 import { SalaryStructureUserInterceptor } from './interceptors/salary-structure-user.interceptor';
 import { SalaryStructureParamUserInterceptor } from './interceptors/salary-structure-param-user.interceptor';
@@ -44,6 +45,44 @@ export class SalaryStructureController {
   @UseInterceptors(SalaryStructureUserInterceptor)
   async findAll(@Query() query: GetSalaryStructureDto) {
     return await this.salaryStructureService.findAll(query);
+  }
+
+  @Get('food-allowances')
+  @ApiOperation({
+    summary: 'Food allowance of every employee',
+    description:
+      'Company monthly amount plus each employee on payroll with their own amount (null = company amount) and the amount they get.',
+  })
+  async getFoodAllowances() {
+    return await this.salaryStructureService.getFoodAllowances();
+  }
+
+  @Get('food-allowances/company')
+  @ApiOperation({ summary: 'Company monthly food allowance in force today' })
+  async getCompanyFoodAllowance() {
+    return { amount: await this.salaryStructureService.getCompanyFoodAllowance() };
+  }
+
+  @Get('food-allowances/:userId/history')
+  @ApiOperation({
+    summary: 'Food allowance change history for one employee',
+    description: 'All past and present food allowance amounts for the employee, most-recent first.',
+  })
+  async getFoodAllowanceHistory(@Param('userId') userId: string) {
+    return this.salaryStructureService.getFoodAllowanceHistory(userId);
+  }
+
+  @Patch('food-allowances/:userId')
+  @ApiOperation({
+    summary: 'Set an employee food allowance',
+    description: 'Own monthly amount; null or the company amount = follow the company amount.',
+  })
+  async updateFoodAllowance(
+    @Param('userId') userId: string,
+    @Body() dto: UpdateFoodAllowanceDto,
+    @Request() req: any,
+  ) {
+    return await this.salaryStructureService.updateFoodAllowance(userId, dto, req?.user?.id);
   }
 
   @Get('user/:userId')

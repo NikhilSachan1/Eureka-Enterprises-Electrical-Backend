@@ -1983,7 +1983,7 @@ export const getSitePayrollByEmployeeDetailQuery = (
         )                        as "employeeName",
         u."employeeId"::text     as "employeeCode",
         COALESCE(SUM(
-          (p."grossEarnings" - COALESCE(p."lopDeduction", 0) + COALESCE(p."employerPf", 0)) * (
+          (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0)) * (
             GREATEST(0,
               LEAST(
                 COALESCE(sa."deallocatedAt",
@@ -2058,7 +2058,7 @@ export const getSitePayrollTotalCostQuery = (
         WHERE id = $1 AND "deletedAt" IS NULL
       )
       SELECT COALESCE(SUM(
-        (p."grossEarnings" - COALESCE(p."lopDeduction", 0) + COALESCE(p."employerPf", 0)) * (
+        (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0)) * (
           GREATEST(0,
             LEAST(
               COALESCE(sa."deallocatedAt",
@@ -2286,7 +2286,7 @@ export const getSitesPayrollSummaryQuery = (siteIds: string[]) => ({
     SELECT
       sa."siteId",
       COALESCE(SUM(
-        (p."grossEarnings" - COALESCE(p."lopDeduction", 0) + COALESCE(p."employerPf", 0)) * (
+        (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0)) * (
           GREATEST(0,
             LEAST(
               COALESCE(sa."deallocatedAt",

@@ -9,6 +9,7 @@ import {
   Max,
   IsDateString,
   IsEnum,
+  IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { IncrementType } from '../constants/salary-structure.constants';
@@ -46,12 +47,6 @@ export class ApplyIncrementDto {
   @Type(() => Number)
   hra: number;
 
-  @ApiProperty({ description: 'New Food Allowance', example: 2200, required: true })
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  foodAllowance: number;
-
   @ApiProperty({ description: 'New Conveyance Allowance', example: 1760, required: true })
   @IsNumber()
   @Min(0)
@@ -71,17 +66,6 @@ export class ApplyIncrementDto {
   specialAllowance: number;
 
   // ==================== Deductions (All Required) ====================
-  @ApiProperty({ description: 'Employee PF contribution', example: 3300, required: true })
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  employeePf: number;
-
-  @ApiProperty({ description: 'Employer PF contribution', example: 3300, required: true })
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  employerPf: number;
 
   @ApiProperty({ description: 'Tax Deducted at Source', example: 2200, required: true })
   @IsNumber()
@@ -89,17 +73,14 @@ export class ApplyIncrementDto {
   @Type(() => Number)
   tds: number;
 
-  @ApiProperty({ description: 'ESIC deduction amount', example: 0, required: true })
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  esic: number;
-
-  @ApiProperty({ description: 'Professional Tax', example: 200, required: true })
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  professionalTax: number;
+  @ApiProperty({
+    description: 'PF deducted for this employee (default: as in the current structure)',
+    example: true,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  pfApplicable?: boolean;
 
   // ==================== Optional Fields ====================
   @ApiProperty({

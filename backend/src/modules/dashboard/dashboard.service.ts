@@ -702,7 +702,6 @@ export class DashboardService {
         totalGrossEarnings: parseFloat(current.totalAmount) || 0,
         totalDeductions: 0, // TODO: Add to query
         totalNetPayable: parseFloat(current.totalAmount) || 0,
-        totalBonus: 0, // TODO: Add to query
       },
       previousMonth: {
         month: prevMonth,
@@ -717,7 +716,6 @@ export class DashboardService {
         totalGrossEarnings: parseFloat(previous.totalAmount) || 0,
         totalDeductions: 0,
         totalNetPayable: parseFloat(previous.totalAmount) || 0,
-        totalBonus: 0,
       },
       trend,
       deductionBreakdown: {

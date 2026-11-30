@@ -1,3 +1,4 @@
+import { assertPayrollMonthsOpen, monthsSpanned } from '../payroll/payroll-lock';
 import {
   BadRequestException,
   Injectable,
@@ -515,6 +516,7 @@ export class LeaveApplicationsService {
       );
       await this.validateLeaveType(leaveType, financialYear);
       await this.validateLeaveCategory(leaveCategory, financialYear);
+      await assertPayrollMonthsOpen(this.dataSource, userId, monthsSpanned(fromDate, toDate));
 
       const dateRange = this.generateDateRange(fromDate, toDate);
       await this.validateHolidays(dateRange, financialYear);
@@ -643,6 +645,7 @@ export class LeaveApplicationsService {
       );
       await this.validateLeaveType(leaveType, financialYear);
       await this.validateLeaveCategory(leaveCategory, financialYear);
+      await assertPayrollMonthsOpen(this.dataSource, userId, monthsSpanned(fromDate, toDate));
       const dateRange = this.generateDateRange(fromDate, toDate);
       await this.validateHolidays(dateRange, financialYear);
 
@@ -1280,6 +1283,11 @@ export class LeaveApplicationsService {
         if (!leaveApplication) {
           throw new NotFoundException(LEAVE_APPLICATION_ERRORS.NOT_FOUND);
         }
+        await assertPayrollMonthsOpen(
+          entityManager,
+          leaveApplication.userId,
+          monthsSpanned(leaveApplication.fromDate, leaveApplication.toDate),
+        );
 
         await this.validateAndUpdateLeaveApplicationApproval(
           leaveApplication,

@@ -58,6 +58,7 @@ export class SalaryStructureRepository {
           'user.lastName',
           'user.email',
           'user.employeeId',
+          'user.foodAllowanceMonthly',
           'createdByUser.id',
           'createdByUser.firstName',
           'createdByUser.lastName',

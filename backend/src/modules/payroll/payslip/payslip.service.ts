@@ -148,7 +148,6 @@ export class PayslipService {
     const earningsItems = [
       { label: 'Basic Salary', amount: Number(payroll.basicProrated) },
       { label: 'House Rent Allowance', amount: Number(payroll.hraProrated) },
-      { label: 'Food Allowance', amount: Number(payroll.foodAllowanceProrated) },
       { label: 'Conveyance Allowance', amount: Number(payroll.conveyanceAllowanceProrated) },
       { label: 'Medical Allowance', amount: Number(payroll.medicalAllowanceProrated) },
       { label: 'Special Allowance', amount: Number(payroll.specialAllowanceProrated) },
@@ -159,29 +158,18 @@ export class PayslipService {
       earningsItems.push({ label: 'Holiday Bonus', amount: Number(payroll.holidayBonus) });
     }
 
-    // Add other bonuses
-    if (Number(payroll.totalBonus) > 0 && payroll.bonusDetails?.length > 0) {
-      payroll.bonusDetails.forEach((bonus: any) => {
-        if (bonus.amount > 0) {
-          earningsItems.push({ label: `${bonus.type} Bonus`, amount: Number(bonus.amount) });
-        }
-      });
-    }
-
     // Calculate deductions
     const deductionItems = [
       { label: 'Provident Fund', amount: Number(payroll.employeePf) },
       { label: 'Income Tax (TDS)', amount: Number(payroll.tds) },
       { label: 'ESIC', amount: Number(payroll.esic) },
       { label: 'Professional Tax', amount: Number(payroll.professionalTax) },
-      { label: 'LOP Deduction', amount: Number(payroll.lopDeduction) },
     ].filter((item) => item.amount > 0);
 
     const totalEarnings = earningsItems.reduce((sum, item) => sum + item.amount, 0);
     const totalDeductions = deductionItems.reduce((sum, item) => sum + item.amount, 0);
 
-    // Calculate paid days (present + paid leaves)
-    const paidDays = payroll.presentDays + payroll.paidLeaveDays;
+    const paidDays = Number(payroll.payDays);
 
     // Calculate pay date (last day of the month)
     const lastDayOfMonth = new Date(payroll.year, payroll.month, 0);
@@ -226,12 +214,10 @@ export class PayslipService {
       },
       attendance: {
         totalDays: payroll.totalDays,
-        workingDays: payroll.workingDays,
         presentDays: payroll.presentDays,
         paidLeaves: payroll.paidLeaveDays,
-        lopDays: payroll.unpaidLeaveDays,
+        lopDays: Number(payroll.lopDays),
         holidays: payroll.holidays,
-        weekoffs: payroll.weekoffs,
         holidaysWorked: payroll.holidaysWorked,
         paidDays,
       },
@@ -248,7 +234,6 @@ export class PayslipService {
         totalDeductions: Number(payroll.totalDeductions),
         netPayable: Number(payroll.netPayable),
         netPayableInWords: this.utilityService.numberToWords(Number(payroll.netPayable)),
-        holidayLeavesCredited: payroll.holidayLeavesCredited || 0,
       },
       leaveBalance,
     };

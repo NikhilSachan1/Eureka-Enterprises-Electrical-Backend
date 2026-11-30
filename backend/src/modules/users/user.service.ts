@@ -297,6 +297,16 @@ export class UserService {
 
         delete userData.roles;
 
+        // The company amount is stored as "none of their own", so the employee follows it.
+        if (
+          userData.foodAllowanceMonthly !== null &&
+          userData.foodAllowanceMonthly !== undefined &&
+          Number(userData.foodAllowanceMonthly) ===
+            (await this.salaryStructureService.getCompanyFoodAllowance())
+        ) {
+          userData.foodAllowanceMonthly = null;
+        }
+
         const user = await this.create(userData, entityManager);
 
         // Create user documents for identity docs (isUpdate = false for new employee)
@@ -322,15 +332,11 @@ export class UserService {
               userId: user.id,
               basic: salaryDetails.basic,
               hra: salaryDetails.hra || 0,
-              foodAllowance: salaryDetails.foodAllowance || 0,
               conveyanceAllowance: salaryDetails.conveyanceAllowance || 0,
               medicalAllowance: salaryDetails.medicalAllowance || 0,
               specialAllowance: salaryDetails.specialAllowance || 0,
-              employeePf: salaryDetails.employeePf || 0,
-              employerPf: salaryDetails.employerPf || 0,
               tds: salaryDetails.tds || 0,
-              esic: salaryDetails.esic || 0,
-              professionalTax: salaryDetails.professionalTax || 0,
+              pfApplicable: salaryDetails.pfApplicable ?? true,
               effectiveFrom,
               remarks: 'Initial salary structure',
             },

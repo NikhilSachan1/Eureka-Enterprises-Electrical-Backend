@@ -12,26 +12,30 @@ export const PAYROLL_ERRORS = {
   EMPLOYEE_CANNOT_SPECIFY_USER_ID:
     'You cannot specify userId filter. Only your own records are accessible.',
   NO_SALARY_STRUCTURE: 'No salary structure found for this user',
+  NO_SALARY_STRUCTURE_FOR_DAYS: 'No salary structure covers {from} to {to}',
+  NOT_EMPLOYED_IN_MONTH: 'The employee was not employed in this month',
   ALREADY_EXISTS: 'Payroll for this month/year already exists for this user',
   ALREADY_APPROVED: 'Payroll has already been approved',
   ALREADY_PAID: 'Payroll has already been paid',
   ALREADY_CANCELLED: 'Payroll has been cancelled',
-  CANNOT_MODIFY_APPROVED: 'Cannot modify approved payroll',
-  CANNOT_MODIFY_PAID: 'Cannot modify paid payroll',
-  INVALID_MONTH: 'Month must be between 1 and 12',
-  INVALID_YEAR: 'Invalid year',
-  FUTURE_PAYROLL: 'Cannot generate payroll for future months',
+  MONTH_NOT_OVER: 'Payroll can be generated only after the month is over',
   MUST_BE_APPROVED_BEFORE_PAID: 'Payroll must be approved before marking as paid',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
-  WORKING_DAYS_CONFIG_NOT_FOUND: 'Working days calculation configuration not found',
-  WORKING_DAYS_CONFIG_SETTING_NOT_FOUND: 'Working days calculation config setting not found',
   USER_EXITING_USE_FNF:
     'Employee is exiting this month (last working date: {lastWorkingDate}). Please use FNF settlement instead of regular payroll.',
   NO_PAYROLL_IDS_PROVIDED: 'No payroll IDs provided',
-  INVALID_TARGET_STATUS: 'Invalid target status for bulk update',
   CANNOT_UPDATE_TO_CANCELLED: 'Cannot update to CANCELLED status. Use the cancel endpoint instead.',
   USER_NOT_ELIGIBLE_FOR_PAYROLL:
-    'User is inactive, has no salary structure, or is exiting this month (FNF)',
+    'Not eligible: inactive, not an employee/driver, no salary structure for the month, not yet joined, or leaving this month (full & final)',
+  NO_PAYROLL_RULES: 'No payroll rules version is in force on {date}. Add one in Configurations.',
+  INVALID_PAYROLL_RULES: 'Payroll rules are not valid: {problems}',
+  ATTENDANCE_MISSING: 'No attendance on {dates}.',
+  ATTENDANCE_PENDING: 'Attendance not final (checked in / pending approval) on {dates}.',
+  LEAVE_PENDING: 'Leave pending approval: {dates}.',
+  MONTH_LOCKED:
+    'Payroll for {month}/{year} is {status}. Cancel the payroll first to change attendance or leave of that month.',
+  RULES_VERSION_IN_USE:
+    'This payroll rules version is used by generated payroll. Add a new version with its own effective date instead of editing it.',
 };
 
 export const PAYROLL_RESPONSES = {

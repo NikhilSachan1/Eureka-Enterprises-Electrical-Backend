@@ -753,9 +753,10 @@ export const getPayrollDeductionBreakdownQuery = (month: number, year: number) =
       SUM("employerPf")::decimal as "employerPf",
       SUM("tds")::decimal as "tds",
       SUM("esic")::decimal as "esic",
+      SUM("employerEsic")::decimal as "employerEsic",
       SUM("professionalTax")::decimal as "professionalTax"
     FROM payroll
-    WHERE month = $1 AND year = $2 AND "deletedAt" IS NULL
+    WHERE month = $1 AND year = $2 AND "deletedAt" IS NULL AND status <> 'CANCELLED'
   `,
   params: [month, year],
 });

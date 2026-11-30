@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SalaryStructureEntity } from './entities/salary-structure.entity';
+import { UserFoodAllowanceHistoryEntity } from './entities/user-food-allowance-history.entity';
 import { SalaryStructureController } from './salary-structure.controller';
 import { SalaryStructureService } from './salary-structure.service';
 import { SalaryStructureRepository } from './salary-structure.repository';
@@ -10,7 +11,11 @@ import { SharedModule } from '../shared/shared.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SalaryStructureEntity, SalaryChangeLogEntity]),
+    TypeOrmModule.forFeature([
+      SalaryStructureEntity,
+      SalaryChangeLogEntity,
+      UserFoodAllowanceHistoryEntity,
+    ]),
     SharedModule,
   ],
   controllers: [SalaryStructureController],

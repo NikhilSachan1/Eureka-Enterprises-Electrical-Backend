@@ -208,7 +208,6 @@ export interface PayrollMonthData {
   totalGrossEarnings: number;
   totalDeductions: number;
   totalNetPayable: number;
-  totalBonus: number;
 }
 
 export interface PayrollData {

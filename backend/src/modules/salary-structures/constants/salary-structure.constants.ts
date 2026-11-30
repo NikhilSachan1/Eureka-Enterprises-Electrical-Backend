@@ -27,6 +27,7 @@ export const SALARY_STRUCTURE_ERRORS = {
 
 // ==================== Success Messages ====================
 export const SALARY_STRUCTURE_RESPONSES = {
+  FOOD_ALLOWANCE_UPDATED: 'Food allowance updated',
   CREATED: 'Salary structure created successfully',
   UPDATED: 'Salary structure updated successfully',
   INCREMENT_APPLIED: 'Increment applied successfully',

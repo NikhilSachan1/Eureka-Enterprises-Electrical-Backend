@@ -43,8 +43,6 @@ export const ATTENDANCE_ERRORS = {
   DELETE_SAME_DAY_NOT_ALLOWED:
     "Today's attendance cannot be deleted — it would be recreated as absent by the end-of-day job. Regularize it instead.",
   DELETE_FUTURE_DATE_NOT_ALLOWED: 'Attendance for a future date cannot be deleted.',
-  DELETE_PAYROLL_EXISTS:
-    'Attendance for {month}/{year} cannot be deleted — payroll for that month has already been {status}. Cancel the payroll first.',
   ALREADY_CHECKED_IN: 'Already checked in for today',
   NOT_CHECKED_IN: 'Not checked in yet',
   ALREADY_CHECKED_OUT: 'Already checked out',

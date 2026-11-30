@@ -205,7 +205,6 @@ export class FnfDocumentService {
     const earningsItems = [
       { label: 'Basic Salary', amount: salaryBreakdown.basicProrated || 0 },
       { label: 'House Rent Allowance', amount: salaryBreakdown.hraProrated || 0 },
-      { label: 'Food Allowance', amount: salaryBreakdown.foodAllowanceProrated || 0 },
       { label: 'Conveyance Allowance', amount: salaryBreakdown.conveyanceAllowanceProrated || 0 },
       { label: 'Medical Allowance', amount: salaryBreakdown.medicalAllowanceProrated || 0 },
       { label: 'Special Allowance', amount: salaryBreakdown.specialAllowanceProrated || 0 },
@@ -218,16 +217,15 @@ export class FnfDocumentService {
 
     // Build deductions items
     const deductionItems = [
-      { label: 'Provident Fund', amount: salaryBreakdown.employeePfProrated || 0 },
-      { label: 'Income Tax (TDS)', amount: salaryBreakdown.tdsProrated || 0 },
-      { label: 'ESIC', amount: salaryBreakdown.esicProrated || 0 },
-      { label: 'Professional Tax', amount: salaryBreakdown.professionalTaxProrated || 0 },
-      { label: 'LOP Deduction', amount: salaryBreakdown.lopDeduction || 0 },
+      { label: 'Provident Fund', amount: salaryBreakdown.employeePf || 0 },
+      { label: 'Income Tax (TDS)', amount: salaryBreakdown.tds || 0 },
+      { label: 'ESIC', amount: salaryBreakdown.esic || 0 },
+      { label: 'Professional Tax', amount: salaryBreakdown.professionalTax || 0 },
     ].filter((item) => item.amount > 0);
 
     const totalEarnings = earningsItems.reduce((sum, item) => sum + item.amount, 0);
     const totalDeductions = deductionItems.reduce((sum, item) => sum + item.amount, 0);
-    const paidDays = salaryBreakdown.presentDays + (salaryBreakdown.paidLeaveDays || 0);
+    const paidDays = salaryBreakdown.payDays || 0;
 
     const payslipData: PayslipData = {
       company: {
@@ -264,12 +262,10 @@ export class FnfDocumentService {
       },
       attendance: {
         totalDays: salaryBreakdown.totalDaysInMonth || 0,
-        workingDays: salaryBreakdown.totalWorkingDaysInMonth || 0,
         presentDays: salaryBreakdown.presentDays || 0,
         paidLeaves: salaryBreakdown.paidLeaveDays || 0,
-        lopDays: salaryBreakdown.unpaidLeaveDays || 0,
+        lopDays: salaryBreakdown.lopDays || 0,
         holidays: salaryBreakdown.holidays || 0,
-        weekoffs: 0,
         holidaysWorked: salaryBreakdown.holidaysWorked || 0,
         paidDays,
       },

@@ -145,12 +145,10 @@ const finalPayslipData: PayslipData = {
   },
   attendance: {
     totalDays: 31,
-    workingDays: 22,
     presentDays: 20,
     paidLeaves: 2,
     lopDays: 0,
     holidays: 3,
-    weekoffs: 8,
     holidaysWorked: 1,
     paidDays: 22,
   },

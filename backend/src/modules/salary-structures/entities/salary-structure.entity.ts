@@ -27,9 +27,6 @@ export class SalaryStructureEntity extends BaseEntity {
   hra: number;
 
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  foodAllowance: number;
-
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   conveyanceAllowance: number;
 
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
@@ -39,22 +36,19 @@ export class SalaryStructureEntity extends BaseEntity {
   specialAllowance: number;
 
   // ==================== Deductions ====================
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  employeePf: number;
+  // PF / ESIC / professional tax are worked out every month by the payroll rules.
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  employerPf: number;
-
+  /** Monthly TDS, entered by HR (not pro-rated). */
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   tds: number;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  esic: number;
-
-  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
-  professionalTax: number;
+  /** Whether PF is deducted for this employee (PF wages and rates come from the rules). */
+  @Column({ type: 'boolean', default: true })
+  pfApplicable: boolean;
 
   // ==================== Calculated Fields ====================
+  // grossSalary is summed here; totalDeductions, netSalary and ctc are a full-month estimate
+  // from the payroll rules, set by SalaryStructureService.
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   grossSalary: number;
 
@@ -106,26 +100,12 @@ export class SalaryStructureEntity extends BaseEntity {
   // ==================== Auto-calculate before save ====================
   @BeforeInsert()
   @BeforeUpdate()
-  calculateTotals() {
-    // Calculate Gross Salary (sum of all earnings)
+  calculateGross() {
     this.grossSalary =
       Number(this.basic || 0) +
       Number(this.hra || 0) +
       Number(this.conveyanceAllowance || 0) +
       Number(this.medicalAllowance || 0) +
       Number(this.specialAllowance || 0);
-
-    // Calculate Total Deductions
-    this.totalDeductions =
-      Number(this.employeePf || 0) +
-      Number(this.tds || 0) +
-      Number(this.esic || 0) +
-      Number(this.professionalTax || 0);
-
-    // Calculate Net Salary
-    this.netSalary = this.grossSalary - this.totalDeductions;
-
-    // Calculate CTC (Gross + Employer contributions)
-    this.ctc = this.grossSalary + Number(this.employerPf || 0);
   }
 }

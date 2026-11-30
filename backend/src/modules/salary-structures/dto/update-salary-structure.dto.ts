@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsNumber, IsOptional, IsString, Min, IsBoolean } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class UpdateSalaryStructureDto {
@@ -17,13 +17,6 @@ export class UpdateSalaryStructureDto {
   @Min(0)
   @Type(() => Number)
   hra?: number;
-
-  @ApiProperty({ description: 'Food Allowance', example: 2000 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  foodAllowance?: number;
 
   @ApiProperty({ description: 'Conveyance Allowance', example: 1600 })
   @IsOptional()
@@ -47,19 +40,6 @@ export class UpdateSalaryStructureDto {
   specialAllowance?: number;
 
   // ==================== Deductions ====================
-  @ApiProperty({ description: 'Employee PF contribution', example: 3000 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  employeePf?: number;
-
-  @ApiProperty({ description: 'Employer PF contribution', example: 3000 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  employerPf?: number;
 
   @ApiProperty({ description: 'Tax Deducted at Source', example: 2000 })
   @IsOptional()
@@ -68,19 +48,14 @@ export class UpdateSalaryStructureDto {
   @Type(() => Number)
   tds?: number;
 
-  @ApiProperty({ description: 'ESIC deduction amount', example: 0 })
+  @ApiProperty({
+    description: 'PF deducted for this employee (amounts come from the payroll rules)',
+    example: true,
+    default: true,
+  })
   @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  esic?: number;
-
-  @ApiProperty({ description: 'Professional Tax', example: 200 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  professionalTax?: number;
+  @IsBoolean()
+  pfApplicable?: boolean;
 
   @ApiProperty({ description: 'Remarks', required: false })
   @IsOptional()
