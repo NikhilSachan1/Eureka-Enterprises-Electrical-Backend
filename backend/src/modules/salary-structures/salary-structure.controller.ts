@@ -17,6 +17,8 @@ import {
   ApplyIncrementDto,
   GetSalaryStructureDto,
   UpdateFoodAllowanceDto,
+  ApplyPayrollRulesDto,
+  ResetFoodAllowancesDto,
 } from './dto';
 import { SalaryStructureUserInterceptor } from './interceptors/salary-structure-user.interceptor';
 import { SalaryStructureParamUserInterceptor } from './interceptors/salary-structure-param-user.interceptor';
@@ -91,6 +93,29 @@ export class SalaryStructureController {
     @Request() req: any,
   ) {
     return await this.salaryStructureService.updateFoodAllowance(userId, dto, req?.user?.id);
+  }
+
+  @Post('food-allowances/reset-to-company')
+  @ApiOperation({
+    summary: 'Reset custom food allowances',
+    description: 'Every employee with an own amount follows the company amount again, from a date.',
+  })
+  async resetFoodAllowancesToCompany(@Body() dto: ResetFoodAllowancesDto, @Request() req: any) {
+    return await this.salaryStructureService.resetFoodAllowancesToCompany(
+      dto,
+      req?.user?.id,
+      req.timezone,
+    );
+  }
+
+  @Post('apply-payroll-rules')
+  @ApiOperation({
+    summary: 'Revise all salary structures under the payroll rules',
+    description:
+      'Re-splits each active gross by the salary split rule and recalculates PF / ESIC / net / CTC under the rules in force on effectiveFrom.',
+  })
+  async applyPayrollRules(@Body() dto: ApplyPayrollRulesDto, @Request() req: any) {
+    return await this.salaryStructureService.applyPayrollRules(dto, req?.user?.id, req.timezone);
   }
 
   @Get('user/:userId')

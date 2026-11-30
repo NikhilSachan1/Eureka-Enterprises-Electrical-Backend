@@ -93,3 +93,24 @@ export const buildFoodAllowanceListQuery = (page: number, limit: number, search?
     params,
   };
 };
+
+/** A payroll (not cancelled) of the employee for the month of `date` or later. */
+export const buildPayrollFromMonthQuery = (userId: string, date: string) => ({
+  query: `
+    SELECT month, year, status
+      FROM payroll
+     WHERE "userId" = $1
+       AND "deletedAt" IS NULL
+       AND status <> 'CANCELLED'
+       AND make_date(year, month, 1) >= date_trunc('month', $2::date)::date
+     ORDER BY year, month
+     LIMIT 1
+  `,
+  params: [userId, date],
+});
+
+/** Employees who have their own food allowance instead of the company amount. */
+export const buildCustomFoodAllowanceUsersQuery = () => ({
+  query: `SELECT id FROM users WHERE "deletedAt" IS NULL AND "foodAllowanceMonthly" IS NOT NULL`,
+  params: [] as unknown[],
+});

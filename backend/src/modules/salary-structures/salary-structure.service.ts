@@ -9,6 +9,8 @@ import {
   ApplyIncrementDto,
   GetSalaryStructureDto,
   UpdateFoodAllowanceDto,
+  ApplyPayrollRulesDto,
+  ResetFoodAllowancesDto,
 } from './dto';
 import { SalaryStructureEntity } from './entities/salary-structure.entity';
 import { SalaryChangeType } from '../salary-change-logs/constants/salary-change-log.constants';
@@ -17,12 +19,15 @@ import {
   IncrementType,
   SALARY_FIELD_NAMES,
   SALARY_STRUCTURE_RESPONSES,
+  RULE_DRIVEN_SALARY_FIELDS,
 } from './constants/salary-structure.constants';
 import {
   buildFoodAllowanceListQuery,
   buildFoodAllowanceOnDateQuery,
   buildFoodAllowanceHistoryQuery,
   buildSalaryHistoryQuery,
+  buildPayrollFromMonthQuery,
+  buildCustomFoodAllowanceUsersQuery,
 } from './queries/salary-structure.queries';
 import {
   FoodAllowanceList,
@@ -40,6 +45,11 @@ import { estimateMonthlySalary } from '../payroll/engine/salary-estimate';
 import { validatePayrollRules } from '../payroll/engine/payroll-rules.validator';
 import { PayrollRules } from '../payroll/types/payroll-engine.types';
 import { SalaryEstimate } from '../payroll/types/salary-estimate.types';
+import { splitGross } from '../payroll/engine/salary-split';
+import {
+  FoodAllowanceResetResult,
+  PayrollRulesApplyResult,
+} from './types/apply-payroll-rules.types';
 
 @Injectable()
 export class SalaryStructureService {
@@ -235,6 +245,134 @@ export class SalaryStructureService {
   }
 
   /**
+   * Revises every active employee's structure under the payroll rules in force on `effectiveFrom`:
+   * the gross (basic + HRA + special) is split again by the salary split rule and PF / ESIC / net /
+   * CTC worked out again. A structure already starting on or after that date is updated in place;
+   * otherwise it is closed the day before and a new one starts. Employees whose figures already
+   * match are left alone, and those with a payroll generated for that month or later are skipped.
+   */
+  async applyPayrollRules(
+    dto: ApplyPayrollRulesDto,
+    appliedBy: string,
+    timezone?: string,
+  ): Promise<PayrollRulesApplyResult> {
+    const date = dto.effectiveFrom.slice(0, 10);
+    if (this.dateTimeService.isPastDate(date, timezone)) {
+      throw new BadRequestException(SALARY_STRUCTURE_ERRORS.EFFECTIVE_FROM_PAST);
+    }
+    const rules = await this.rulesOn(date);
+    if (!rules) {
+      throw new BadRequestException(
+        SALARY_STRUCTURE_ERRORS.PAYROLL_RULES_INVALID.replace('{date}', date),
+      );
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const result: PayrollRulesApplyResult = { revised: 0, unchanged: 0, skipped: [] };
+      const structures = await manager
+        .getRepository(SalaryStructureEntity)
+        .find({ where: { isActive: true }, relations: ['user'] });
+
+      for (const current of structures) {
+        const { user } = current;
+        if (!user || user.deletedAt || user.status !== 'ACTIVE') continue;
+
+        const gross =
+          Number(current.basic || 0) +
+          Number(current.hra || 0) +
+          Number(current.specialAllowance || 0);
+        const target: Partial<SalaryStructureEntity> = {
+          ...splitGross(gross, rules),
+          conveyanceAllowance: current.conveyanceAllowance,
+          medicalAllowance: current.medicalAllowance,
+          pfApplicable: current.pfApplicable,
+          effectiveFrom: new Date(date),
+        };
+        Object.assign(target, await this.estimate(target));
+
+        if (
+          RULE_DRIVEN_SALARY_FIELDS.every((f) => Number(current[f] ?? 0) === Number(target[f] ?? 0))
+        ) {
+          result.unchanged++;
+          continue;
+        }
+
+        const { query, params } = buildPayrollFromMonthQuery(current.userId, date);
+        const [locked] = await manager.query(query, params);
+        if (locked) {
+          result.skipped.push({
+            employeeName: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim(),
+            employeeId: user.employeeId ?? null,
+            reason: SALARY_STRUCTURE_ERRORS.PAYROLL_ALREADY_GENERATED.replace(
+              '{month}',
+              String(locked.month),
+            )
+              .replace('{year}', String(locked.year))
+              .replace('{status}', String(locked.status).toLowerCase()),
+          });
+          continue;
+        }
+
+        const reason = `Payroll rules applied from ${date}`;
+        const previousValues = this.getSalarySnapshot(current);
+
+        if (this.dateTimeService.toDateString(current.effectiveFrom) >= date) {
+          const changes: Partial<SalaryStructureEntity> = { ...target, updatedBy: appliedBy };
+          delete changes.effectiveFrom;
+          await this.salaryStructureRepository.update({ id: current.id }, changes, manager);
+          const updated = await manager
+            .getRepository(SalaryStructureEntity)
+            .findOneByOrFail({ id: current.id });
+          await this.salaryChangeLogRepository.create(
+            {
+              salaryStructureId: current.id,
+              changeType: SalaryChangeType.RULES_UPDATE,
+              previousValues,
+              newValues: this.getSalarySnapshot(updated),
+              changedBy: appliedBy,
+              reason,
+            },
+            manager,
+          );
+        } else {
+          const dayBefore = new Date(date);
+          dayBefore.setDate(dayBefore.getDate() - 1);
+          await this.salaryStructureRepository.update(
+            { id: current.id },
+            { effectiveTo: dayBefore, isActive: false, updatedBy: appliedBy },
+            manager,
+          );
+          const created = await this.salaryStructureRepository.create(
+            {
+              ...target,
+              userId: current.userId,
+              incrementType: IncrementType.RULES_UPDATE,
+              incrementPercentage: 0,
+              previousStructureId: current.id,
+              remarks: reason,
+              createdBy: appliedBy,
+            },
+            manager,
+          );
+          await this.salaryChangeLogRepository.create(
+            {
+              salaryStructureId: created.id,
+              changeType: SalaryChangeType.RULES_UPDATE,
+              previousValues,
+              newValues: this.getSalarySnapshot(created),
+              changedBy: appliedBy,
+              reason,
+            },
+            manager,
+          );
+        }
+        result.revised++;
+      }
+      return result;
+    });
+  }
+
+  /**
    * Structures with the employee's monthly food allowance as it is paid (own amount, else the
    * food_allowance configuration in force today). Food allowance is not part of the structure.
    */
@@ -304,40 +442,77 @@ export class SalaryStructureService {
         : Number(dto.amount);
 
     await this.dataSource.transaction(async (manager) => {
-      // 1. Verify user exists
       const [user] = await manager.query(
         `SELECT id FROM users WHERE id = $1 AND "deletedAt" IS NULL`,
         [userId],
       );
       if (!user) throw new NotFoundException(SALARY_STRUCTURE_ERRORS.USER_NOT_FOUND);
-
-      const today = new Date().toISOString().slice(0, 10);
-
-      // 2. Close the current open history row (effectiveTo = today - 1)
-      await manager.query(
-        `UPDATE user_food_allowance_history
-            SET "effectiveTo" = ($1::date - interval '1 day')::date
-          WHERE "userId" = $2 AND "effectiveTo" IS NULL`,
-        [today, userId],
-      );
-
-      // 3. Insert the new history row
-      await manager.query(
-        `INSERT INTO user_food_allowance_history
-           ("userId", amount, "effectiveFrom", "effectiveTo", "changedBy", "changedAt")
-         VALUES ($1, $2, $3, NULL, $4, now())`,
-        [userId, amount, today, updatedBy],
-      );
-
-      // 4. Keep the flat column in sync (used by the daily credit cron as a cache)
-      await manager.query(
-        `UPDATE users SET "foodAllowanceMonthly" = $2, "updatedBy" = $3, "updatedAt" = now()
-          WHERE id = $1`,
-        [userId, amount, updatedBy],
+      await this.setFoodAllowance(
+        manager,
+        userId,
+        amount,
+        updatedBy,
+        new Date().toISOString().slice(0, 10),
       );
     });
 
     return { message: SALARY_STRUCTURE_RESPONSES.FOOD_ALLOWANCE_UPDATED };
+  }
+
+  /**
+   * Puts every employee with their own food allowance back on the company amount from a date
+   * (today or later). Daily credits read the dated history, so a future date takes effect then.
+   */
+  async resetFoodAllowancesToCompany(
+    dto: ResetFoodAllowancesDto,
+    updatedBy: string,
+    timezone?: string,
+  ): Promise<FoodAllowanceResetResult> {
+    const date = dto.effectiveFrom.slice(0, 10);
+    if (this.dateTimeService.isPastDate(date, timezone)) {
+      throw new BadRequestException(SALARY_STRUCTURE_ERRORS.FOOD_ALLOWANCE_EFFECTIVE_FROM_PAST);
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const { query, params } = buildCustomFoodAllowanceUsersQuery();
+      const users: { id: string }[] = await manager.query(query, params);
+      for (const { id } of users) {
+        await this.setFoodAllowance(manager, id, null, updatedBy, date);
+      }
+      return { reset: users.length };
+    });
+  }
+
+  /** Food allowance from a date: closes the open history row, adds the new one, syncs the user. */
+  private async setFoodAllowance(
+    manager: EntityManager,
+    userId: string,
+    amount: number | null,
+    updatedBy: string,
+    effectiveFrom: string,
+  ): Promise<void> {
+    // Close the current open history row the day before
+    await manager.query(
+      `UPDATE user_food_allowance_history
+          SET "effectiveTo" = ($1::date - interval '1 day')::date
+        WHERE "userId" = $2 AND "effectiveTo" IS NULL`,
+      [effectiveFrom, userId],
+    );
+
+    // Insert the new history row
+    await manager.query(
+      `INSERT INTO user_food_allowance_history
+         ("userId", amount, "effectiveFrom", "effectiveTo", "changedBy", "changedAt")
+       VALUES ($1, $2, $3, NULL, $4, now())`,
+      [userId, amount, effectiveFrom, updatedBy],
+    );
+
+    // Keep the flat column in sync (used by the daily credit cron as a cache)
+    await manager.query(
+      `UPDATE users SET "foodAllowanceMonthly" = $2, "updatedBy" = $3, "updatedAt" = now()
+        WHERE id = $1`,
+      [userId, amount, updatedBy],
+    );
   }
 
   /** History of food allowance changes for one employee, most-recent first. */
@@ -432,12 +607,7 @@ export class SalaryStructureService {
    */
   private async estimate(structure: Partial<SalaryStructureEntity>): Promise<SalaryEstimate> {
     const date = this.dateTimeService.toDateString(structure.effectiveFrom ?? new Date());
-    const { query, params } = buildConfigVersionOnDateQuery(CONFIGURATION_KEYS.PAYROLL_RULES, date);
-    const [version] = await this.dataSource.query(query, params);
-    const rules =
-      version && validatePayrollRules(version.value).length === 0
-        ? (version.value as PayrollRules)
-        : null;
+    const rules = await this.rulesOn(date);
     return estimateMonthlySalary(
       {
         basic: Number(structure.basic || 0),
@@ -449,6 +619,15 @@ export class SalaryStructureService {
       structure.pfApplicable ?? true,
       rules,
     );
+  }
+
+  /** Payroll rules version in force on a date, or null when there is none / it is invalid. */
+  private async rulesOn(date: string): Promise<PayrollRules | null> {
+    const { query, params } = buildConfigVersionOnDateQuery(CONFIGURATION_KEYS.PAYROLL_RULES, date);
+    const [version] = await this.dataSource.query(query, params);
+    return version && validatePayrollRules(version.value).length === 0
+      ? (version.value as PayrollRules)
+      : null;
   }
 
   private getSalarySnapshot(structure: SalaryStructureEntity): Record<string, any> {

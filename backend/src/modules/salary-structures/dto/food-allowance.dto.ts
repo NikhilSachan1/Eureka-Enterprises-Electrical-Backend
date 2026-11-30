@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNumber, IsOptional, Min } from 'class-validator';
+import { IsDateString, IsNumber, IsOptional, Min } from 'class-validator';
 
 export class UpdateFoodAllowanceDto {
   @ApiProperty({
@@ -12,6 +12,15 @@ export class UpdateFoodAllowanceDto {
   @IsNumber()
   @Min(0)
   amount: number | null;
+}
+
+export class ResetFoodAllowancesDto {
+  @ApiProperty({
+    description: 'Date the company amount applies from (today or later)',
+    example: '2026-12-01',
+  })
+  @IsDateString()
+  effectiveFrom: string;
 }
 
 export interface FoodAllowanceHistoryRow {

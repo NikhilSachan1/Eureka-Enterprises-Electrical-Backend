@@ -4,6 +4,7 @@ export enum SalaryChangeType {
   UPDATE = 'UPDATE',
   INCREMENT = 'INCREMENT',
   DEACTIVATE = 'DEACTIVATE',
+  RULES_UPDATE = 'RULES_UPDATE',
 }
 
 // ==================== Error Messages ====================
