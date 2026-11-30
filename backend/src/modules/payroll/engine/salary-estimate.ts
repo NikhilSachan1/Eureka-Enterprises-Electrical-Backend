@@ -20,8 +20,12 @@ export function estimateMonthlySalary(
     const deductions = Math.round(Number(tds || 0));
     return {
       grossSalary: gross,
+      employeePf: 0,
+      employeeEsic: 0,
       totalDeductions: deductions,
       netSalary: gross - deductions,
+      employerPf: 0,
+      employerEsic: 0,
       ctc: gross,
     };
   }
@@ -51,11 +55,15 @@ export function estimateMonthlySalary(
     holidayBonus: 0,
   });
 
-  const employerCost = result.employer.pfEps + result.employer.pfEpf + result.employer.esic;
+  const employerPf = result.employer.pfEps + result.employer.pfEpf;
   return {
     grossSalary: result.earnings.gross,
+    employeePf: result.deductions.employeePf,
+    employeeEsic: result.deductions.esic,
     totalDeductions: result.deductions.total,
     netSalary: result.netPayable,
-    ctc: result.earnings.gross + employerCost,
+    employerPf,
+    employerEsic: result.employer.esic,
+    ctc: result.earnings.gross + employerPf + result.employer.esic,
   };
 }

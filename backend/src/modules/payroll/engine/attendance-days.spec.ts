@@ -121,8 +121,12 @@ describe('estimateMonthlySalary', () => {
   it('shows the full-month deductions and CTC under the rules', () => {
     expect(estimateMonthlySalary(components, true, 0, DEFAULT_PAYROLL_RULES)).toEqual({
       grossSalary: 17000,
+      employeePf: 1428,
+      employeeEsic: 128,
       totalDeductions: 1428 + 128,
       netSalary: 17000 - 1556,
+      employerPf: 1428,
+      employerEsic: 553,
       ctc: 17000 + 1428 + 553,
     });
   });

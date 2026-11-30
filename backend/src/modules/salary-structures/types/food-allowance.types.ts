@@ -3,7 +3,6 @@ export interface FoodAllowanceRow {
   userId: string;
   employeeId: string | null;
   employeeName: string;
-  designation: string | null;
   /** Own amount; null = the company amount */
   ownAmount: number | null;
   /** What is actually paid per month */
@@ -13,6 +12,9 @@ export interface FoodAllowanceRow {
 export interface FoodAllowanceList {
   companyAmount: number;
   records: FoodAllowanceRow[];
+  total: number;
+  page: number;
+  limit: number;
 }
 
 export interface FoodAllowanceHistoryItem {

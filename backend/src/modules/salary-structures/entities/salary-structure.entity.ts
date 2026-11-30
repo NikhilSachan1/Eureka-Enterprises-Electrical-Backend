@@ -53,7 +53,19 @@ export class SalaryStructureEntity extends BaseEntity {
   grossSalary: number;
 
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
+  employeePf: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
+  employeeEsic: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   totalDeductions: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
+  employerPf: number;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
+  employerEsic: number;
 
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   netSalary: number;

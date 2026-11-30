@@ -269,19 +269,24 @@ export class SalaryStructureService {
   }
 
   /** Every employee on payroll with the food allowance they get. */
-  async getFoodAllowances(): Promise<FoodAllowanceList> {
+  async getFoodAllowances(page = 1, limit = 25, search?: string): Promise<FoodAllowanceList> {
     const companyAmount = await this.getCompanyFoodAllowance();
-    const { query, params } = buildFoodAllowanceListQuery();
-    const rows: Omit<FoodAllowanceRow, 'monthlyAmount'>[] = await this.dataSource.query(
-      query,
-      params,
-    );
+    const { query, params } = buildFoodAllowanceListQuery(page, limit, search);
+    const rows: (Omit<FoodAllowanceRow, 'monthlyAmount'> & { totalCount: string })[] =
+      await this.dataSource.query(query, params);
+    const total = rows.length > 0 ? Number(rows[0].totalCount) : 0;
     return {
       companyAmount,
       records: rows.map((row) => ({
-        ...row,
+        userId: row.userId,
+        employeeId: row.employeeId,
+        employeeName: row.employeeName,
+        ownAmount: row.ownAmount,
         monthlyAmount: row.ownAmount ?? companyAmount,
       })),
+      total,
+      page,
+      limit,
     };
   }
 
@@ -469,8 +474,12 @@ export class SalaryStructureService {
       tds: structure.tds,
       pfApplicable: structure.pfApplicable,
       grossSalary: structure.grossSalary,
+      employeePf: structure.employeePf,
+      employeeEsic: structure.employeeEsic,
       totalDeductions: structure.totalDeductions,
       netSalary: structure.netSalary,
+      employerPf: structure.employerPf,
+      employerEsic: structure.employerEsic,
       ctc: structure.ctc,
       effectiveFrom: effectiveFromStr,
     };

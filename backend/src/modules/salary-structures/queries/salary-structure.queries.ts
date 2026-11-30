@@ -61,21 +61,35 @@ export const buildSalaryHistoryQuery = (userId: string) => {
 };
 
 /** Employees on payroll (active, with an active salary structure) and their own food allowance. */
-export const buildFoodAllowanceListQuery = () => ({
-  query: `
-    SELECT u.id AS "userId",
-           u."employeeId",
-           TRIM(COALESCE(u."firstName", '') || ' ' || COALESCE(u."lastName", '')) AS "employeeName",
-           u.designation,
-           u."foodAllowanceMonthly"::float AS "ownAmount"
-      FROM users u
-     WHERE u."deletedAt" IS NULL
-       AND u.status = 'ACTIVE'
-       AND EXISTS (
-         SELECT 1 FROM salary_structures ss
-          WHERE ss."userId" = u.id AND ss."deletedAt" IS NULL AND ss."isActive" = true
-       )
-     ORDER BY u."employeeId" NULLS LAST, u."firstName"
-  `,
-  params: [] as unknown[],
-});
+export const buildFoodAllowanceListQuery = (page: number, limit: number, search?: string) => {
+  const offset = (page - 1) * limit;
+  const params: unknown[] = [];
+  let searchClause = '';
+  if (search?.trim()) {
+    params.push(`%${search.trim()}%`);
+    searchClause = `AND (TRIM(COALESCE(u."firstName", '') || ' ' || COALESCE(u."lastName", '')) ILIKE $${params.length} OR u."employeeId" ILIKE $${params.length})`;
+  }
+  params.push(limit, offset);
+  const limitIdx = params.length - 1;
+  const offsetIdx = params.length;
+  return {
+    query: `
+      SELECT u.id AS "userId",
+             u."employeeId",
+             TRIM(COALESCE(u."firstName", '') || ' ' || COALESCE(u."lastName", '')) AS "employeeName",
+             u."foodAllowanceMonthly"::float AS "ownAmount",
+             COUNT(*) OVER() AS "totalCount"
+        FROM users u
+       WHERE u."deletedAt" IS NULL
+         AND u.status = 'ACTIVE'
+         ${searchClause}
+         AND EXISTS (
+           SELECT 1 FROM salary_structures ss
+            WHERE ss."userId" = u.id AND ss."deletedAt" IS NULL AND ss."isActive" = true
+         )
+       ORDER BY u."employeeId" NULLS LAST, u."firstName"
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}
+    `,
+    params,
+  };
+};

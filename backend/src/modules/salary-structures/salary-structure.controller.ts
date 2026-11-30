@@ -53,8 +53,16 @@ export class SalaryStructureController {
     description:
       'Company monthly amount plus each employee on payroll with their own amount (null = company amount) and the amount they get.',
   })
-  async getFoodAllowances() {
-    return await this.salaryStructureService.getFoodAllowances();
+  async getFoodAllowances(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    return await this.salaryStructureService.getFoodAllowances(
+      page ? Number(page) : 1,
+      limit ? Number(limit) : 25,
+      search,
+    );
   }
 
   @Get('food-allowances/company')
