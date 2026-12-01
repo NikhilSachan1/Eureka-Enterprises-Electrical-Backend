@@ -6,6 +6,12 @@ export enum PayrollStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** The permission each target status on `POST /payroll/bulk-status-update` needs. */
+export const PAYROLL_STATUS_PERMISSIONS: Partial<Record<PayrollStatus, string>> = {
+  [PayrollStatus.APPROVED]: 'payroll.approve',
+  [PayrollStatus.PAID]: 'payroll.paid',
+};
+
 export const PAYROLL_ERRORS = {
   NOT_FOUND: 'Payroll record not found',
   USER_NOT_FOUND: 'User not found',

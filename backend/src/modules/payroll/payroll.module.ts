@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PayrollEntity } from './entities/payroll.entity';
 import { PayrollController } from './payroll.controller';
@@ -21,6 +22,7 @@ import { EmailModule } from '../common/email/email.module';
     ConfigSettingsModule,
     LeaveBalancesModule,
     EmailModule,
+    UserDelegationModule,
   ],
   controllers: [PayrollController],
   providers: [

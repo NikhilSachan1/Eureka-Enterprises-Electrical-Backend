@@ -11,6 +11,7 @@ import { LeaveBalancesModule } from '../leave-balances/leave-balances.module';
 import { UsersModule } from '../users/user.module';
 import { AttendanceModule } from '../attendance/attendance.module';
 import { EmailModule } from '../common/email/email.module';
+import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { EmailModule } from '../common/email/email.module';
     UsersModule,
     forwardRef(() => AttendanceModule),
     EmailModule,
+    UserDelegationModule,
   ],
   controllers: [LeaveApplicationsController],
   providers: [LeaveApplicationsService, LeaveApplicationsRepository],

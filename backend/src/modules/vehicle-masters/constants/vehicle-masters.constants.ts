@@ -170,3 +170,21 @@ export enum VehicleMasterSortFields {
 }
 
 export const DEFAULT_EXPIRING_SOON_DAYS = 30;
+
+/**
+ * The permission each action on `POST /vehicles/action` needs. The route lets in anyone holding one
+ * of these; the controller then checks the one asked for. Status changes fall back to `vehicle.edit`.
+ */
+export const VEHICLE_ACTION_PERMISSIONS: Partial<Record<VehicleEventTypes, string>> = {
+  [VehicleEventTypes.HANDOVER_INITIATED]: 'vehicle.handover-initiate',
+  [VehicleEventTypes.HANDOVER_ACCEPTED]: 'vehicle.handover-accepted',
+  [VehicleEventTypes.HANDOVER_REJECTED]: 'vehicle.handover-rejected',
+  [VehicleEventTypes.HANDOVER_CANCELLED]: 'vehicle.handover-cancelled',
+  [VehicleEventTypes.RETURN_INITIATED]: 'vehicle.return-initiate',
+  [VehicleEventTypes.RETURN_CANCELLED]: 'vehicle.return-cancelled',
+  [VehicleEventTypes.RETURN_ACCEPTED]: 'vehicle.return-accepted',
+  [VehicleEventTypes.RETURN_REJECTED]: 'vehicle.return-rejected',
+  [VehicleEventTypes.DEALLOCATED]: 'vehicle.deallocate',
+};
+
+export const VEHICLE_ACTION_DEFAULT_PERMISSION = 'vehicle.edit';

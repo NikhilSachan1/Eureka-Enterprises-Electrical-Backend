@@ -2,6 +2,7 @@ import { Body, Controller, Param, ParseUUIDPipe, Patch, Request } from '@nestjs/
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRoleService } from './user-role.service';
 import { UpdateUserRoleDto, AssignUserRolesDto } from './dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('User Roles')
 @ApiBearerAuth('JWT-auth')
@@ -10,6 +11,7 @@ export class UserRoleController {
   constructor(private readonly userRoleService: UserRoleService) {}
 
   @Patch('user/:userId')
+  @RequiredPermission('permission.user.change-role')
   @ApiOperation({
     summary: 'Assign roles to user',
     description:
@@ -24,6 +26,7 @@ export class UserRoleController {
   }
 
   @Patch(':id')
+  @RequiredPermission('permission.user.change-role')
   @ApiOperation({
     summary: 'Update user role',
     description: 'Updates a single user-role record by its ID.',

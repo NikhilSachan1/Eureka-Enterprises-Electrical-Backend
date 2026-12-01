@@ -42,7 +42,10 @@ import {
   PendingSettlementResponseDto,
 } from './dto';
 import { ExpenseManagedScopeInterceptor } from 'src/modules/user-delegations/interceptors/managed-scope.interceptor';
-import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 import { RequestWithTimezone } from './expense-tracker.types';
 
 @ApiTags('Expense Tracker')
@@ -52,6 +55,7 @@ export class ExpenseTrackerController {
   constructor(private readonly expenseTrackerService: ExpenseTrackerService) {}
 
   @Post('debit')
+  @RequiredPermission('expense.add')
   @ApiOperation({
     summary: 'Create debit expense entry',
     description:
@@ -85,6 +89,7 @@ export class ExpenseTrackerController {
   }
 
   @Post('force')
+  @RequiredPermission('expense.force')
   @ApiOperation({
     summary: 'Force create expense entry',
     description:
@@ -114,6 +119,7 @@ export class ExpenseTrackerController {
   }
 
   @Post('credit-bonus')
+  @RequiredPermission('expense.reimburse')
   @ApiOperation({
     summary: 'Create credit bonus expense entry',
     description:
@@ -142,6 +148,7 @@ export class ExpenseTrackerController {
   }
 
   @Post('credit')
+  @RequiredAnyPermission('expense.add', 'expense.reimburse')
   @ApiOperation({
     summary: 'Create credit expense entry',
     description:
@@ -170,6 +177,7 @@ export class ExpenseTrackerController {
   }
 
   @Patch('/:id')
+  @RequiredPermission('expense.edit')
   @ApiOperation({
     summary: 'Edit expense entry',
     description:
@@ -255,6 +263,7 @@ export class ExpenseTrackerController {
   }
 
   @Delete(':id')
+  @RequiredPermission('expense.delete')
   @ApiOperation({
     summary: 'Delete expense entry',
     description: 'Deletes a specific expense entry by its ID.',
@@ -267,6 +276,7 @@ export class ExpenseTrackerController {
   }
 
   @Delete()
+  @RequiredPermission('expense.delete')
   @ApiOperation({
     summary: 'Bulk delete expense entries',
     description: 'Deletes multiple expense entries in bulk based on the provided expense IDs.',

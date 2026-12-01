@@ -27,15 +27,28 @@ import {
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { ValidateAndUploadFiles } from '../common/file-upload/decorator/file.decorator';
 import { VehicleActionDto } from './dto/vehicle-action.dto';
+import {
+  VEHICLE_ACTION_DEFAULT_PERMISSION,
+  VEHICLE_ACTION_PERMISSIONS,
+} from './constants/vehicle-masters.constants';
+import { ManagedUsersService } from '../user-delegations/managed-users.service';
 import { VehicleUserInterceptor } from './interceptors/vehicle-user.interceptor';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Vehicle Management')
 @ApiBearerAuth('JWT-auth')
 @Controller('vehicles')
 export class VehicleMastersController {
-  constructor(private readonly vehicleMastersService: VehicleMastersService) {}
+  constructor(
+    private readonly vehicleMastersService: VehicleMastersService,
+    private readonly managedUsersService: ManagedUsersService,
+  ) {}
 
   @Post()
+  @RequiredPermission('vehicle.add')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.VEHICLE_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
@@ -63,6 +76,18 @@ export class VehicleMastersController {
   }
 
   @Post('action')
+  @RequiredAnyPermission(
+    'vehicle.handover-initiate',
+    'vehicle.handover-accepted',
+    'vehicle.handover-rejected',
+    'vehicle.handover-cancelled',
+    'vehicle.return-initiate',
+    'vehicle.return-cancelled',
+    'vehicle.return-accepted',
+    'vehicle.return-rejected',
+    'vehicle.deallocate',
+    'vehicle.edit',
+  )
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.VEHICLE_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
@@ -74,13 +99,18 @@ export class VehicleMastersController {
     type: VehicleActionDto,
     required: true,
   })
-  action(
+  async action(
     @Request()
     { user: { id: createdBy, activeRole } }: { user: { id: string; activeRole?: string } },
     @Body() vehicleActionDto: VehicleActionDto,
     @ValidateAndUploadFiles(FILE_UPLOAD_FOLDER_NAMES.VEHICLE_FILES)
     { vehicleFiles }: { vehicleFiles: string[] } = { vehicleFiles: [] },
   ) {
+    await this.managedUsersService.assertPermission(
+      createdBy,
+      activeRole,
+      VEHICLE_ACTION_PERMISSIONS[vehicleActionDto.action] ?? VEHICLE_ACTION_DEFAULT_PERMISSION,
+    );
     return this.vehicleMastersService.action(
       { ...vehicleActionDto, fromUserId: createdBy, activeRole },
       vehicleFiles,
@@ -127,6 +157,7 @@ export class VehicleMastersController {
   }
 
   @Patch(':id')
+  @RequiredPermission('vehicle.edit')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.VEHICLE_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
@@ -153,6 +184,7 @@ export class VehicleMastersController {
   }
 
   @Delete()
+  @RequiredPermission('vehicle.delete')
   @ApiOperation({
     summary: 'Bulk delete vehicles',
     description: 'Deletes multiple vehicles at once based on the provided list of vehicle IDs.',
@@ -169,6 +201,7 @@ export class VehicleMastersController {
   }
 
   @Delete(':id')
+  @RequiredPermission('vehicle.delete')
   @ApiOperation({
     summary: 'Delete a vehicle',
     description: 'Permanently deletes a specific vehicle by its ID.',

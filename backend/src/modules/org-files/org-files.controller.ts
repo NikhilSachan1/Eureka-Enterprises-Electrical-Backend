@@ -17,6 +17,7 @@ import { OrgFilesService } from './org-files.service';
 import { CreateFolderDto, GetOrgFilesDto, MoveNodeDto, RenameNodeDto, UploadFileDto } from './dto';
 import { ValidateAndUploadFiles } from 'src/modules/common/file-upload/decorator/file.decorator';
 import { ORG_FILES_UPLOAD_FOLDER, ORG_FILE_FIELD_NAME } from './constants/org-files.constants';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Org Files')
 @ApiBearerAuth('JWT-auth')
@@ -31,12 +32,14 @@ export class OrgFilesController {
   }
 
   @Post('folder')
+  @RequiredPermission('my-files.add')
   @ApiOperation({ summary: 'Create a folder' })
   async createFolder(@Body() dto: CreateFolderDto, @Req() req: { user: { id: string } }) {
     return this.orgFilesService.createFolder(dto, req.user.id);
   }
 
   @Post('upload')
+  @RequiredPermission('my-files.add')
   @ApiOperation({ summary: 'Upload a file into a folder or root' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: UploadFileDto })
@@ -93,6 +96,7 @@ export class OrgFilesController {
   }
 
   @Patch(':id/rename')
+  @RequiredPermission('my-files.edit')
   @ApiOperation({ summary: 'Rename a file or folder' })
   async rename(
     @Param('id', ParseUUIDPipe) id: string,
@@ -103,6 +107,7 @@ export class OrgFilesController {
   }
 
   @Patch(':id/move')
+  @RequiredPermission('my-files.move')
   @ApiOperation({ summary: 'Move a file or folder to another parent (or root)' })
   async move(
     @Param('id', ParseUUIDPipe) id: string,
@@ -113,6 +118,7 @@ export class OrgFilesController {
   }
 
   @Delete(':id')
+  @RequiredPermission('my-files.delete')
   @ApiOperation({ summary: 'Delete a file or folder (recursive for folders)' })
   async remove(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user: { id: string } }) {
     return this.orgFilesService.remove(id, req.user.id);

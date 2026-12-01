@@ -102,7 +102,7 @@ export class PaymentRequestController {
   }
 
   @Post(':id/reject')
-  @RequiredPermission('financials.payment-requests.approve')
+  @RequiredPermission('financials.payment-requests.reject')
   @ApiOperation({ summary: 'Reject a payment request' })
   async reject(
     @Param('id', ParseUUIDPipe) id: string,

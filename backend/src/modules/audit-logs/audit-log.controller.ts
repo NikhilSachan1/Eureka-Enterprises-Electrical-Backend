@@ -6,6 +6,7 @@ import {
   //   EntityAuditLogQueryDto,
   CleanupAuditLogsDto,
 } from './dto/audit-log-query.dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Audit Logs')
 @ApiBearerAuth('JWT-auth')
@@ -70,6 +71,7 @@ export class AuditLogController {
   //   }
 
   @Delete('cleanup')
+  @RequiredPermission('cron.run')
   @ApiOperation({ summary: 'Delete audit logs older than specified days' })
   @ApiResponse({ status: 200, description: 'Returns cleanup results' })
   cleanup(@Query() query: CleanupAuditLogsDto) {

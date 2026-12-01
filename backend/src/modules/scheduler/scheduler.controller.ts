@@ -1,11 +1,4 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Param,
-  BadRequestException,
-  Body,
-} from '@nestjs/common';
+import { Controller, Get, Post, Param, BadRequestException, Body } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { CronJob } from 'cron';
 import { CronOrchestratorService } from './crons/cron-orchestrator.service';
@@ -15,6 +8,7 @@ import { ConfigSettingCronService } from './crons/config-setting.cron.service';
 import { SalaryStructureCronService } from './crons/salary-structure.cron.service';
 import { PayrollCronService } from './crons/payroll.cron.service';
 import { CRON_NAMES, CRON_SCHEDULES } from './constants/scheduler.constants';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 const IST_TIMEZONE = 'Asia/Kolkata';
 
@@ -23,10 +17,7 @@ const IST_TIMEZONE = 'Asia/Kolkata';
  * schedule is in UTC (as stored in CRON_SCHEDULES).
  * nextRun is always computed in IST for readability.
  */
-const CRON_METADATA: Record<
-  string,
-  { description: string; schedule: string; group: string }
-> = {
+const CRON_METADATA: Record<string, { description: string; schedule: string; group: string }> = {
   // ── Orchestrators ──────────────────────────────────────────────────────────
   [CRON_NAMES.DAILY_MIDNIGHT_ORCHESTRATOR]: {
     description:
@@ -127,6 +118,7 @@ export class SchedulerController {
   // GET /scheduler/crons
   // ──────────────────────────────────────────────────────────────────────────
   @Get('crons')
+  @RequiredPermission('cron.view-list')
   @ApiOperation({
     summary: 'List all crons',
     description:
@@ -153,6 +145,7 @@ export class SchedulerController {
   // POST /scheduler/crons/:name/trigger
   // ──────────────────────────────────────────────────────────────────────────
   @Post('crons/:name/trigger')
+  @RequiredPermission('cron.run')
   @ApiOperation({
     summary: 'Manually trigger a cron',
     description:
@@ -222,10 +215,8 @@ export class SchedulerController {
         this.leaveCronService.handleFYLeaveConfigAutoCopyDirect(body.targetYear),
       [CRON_NAMES.LEAVE_CARRY_FORWARD]: () =>
         this.leaveCronService.handleLeaveCarryForwardDirect(body.targetYear),
-      [CRON_NAMES.AUTO_APPROVE_LEAVES]: () =>
-        this.leaveCronService.handleAutoApproveLeavesDirect(),
-      [CRON_NAMES.MONTHLY_LEAVE_ACCRUAL]: () =>
-        this.leaveCronService.handleMonthlyLeaveAccrual(),
+      [CRON_NAMES.AUTO_APPROVE_LEAVES]: () => this.leaveCronService.handleAutoApproveLeavesDirect(),
+      [CRON_NAMES.MONTHLY_LEAVE_ACCRUAL]: () => this.leaveCronService.handleMonthlyLeaveAccrual(),
 
       // Payroll
       [CRON_NAMES.MONTHLY_PAYROLL_GENERATION]: () =>
@@ -240,7 +231,8 @@ export class SchedulerController {
 
   private getNextRunIST(cronExpression: string): string {
     try {
-      const job = new CronJob(cronExpression, () => {}, null, false, IST_TIMEZONE);
+      // Never started: only used to compute the next run time.
+      const job = new CronJob(cronExpression, () => undefined, null, false, IST_TIMEZONE);
       const next = job.nextDate();
       // Format: "20 Apr 2026, 12:00:30 AM IST"
       return next.toFormat("dd MMM yyyy, hh:mm:ss a 'IST'");

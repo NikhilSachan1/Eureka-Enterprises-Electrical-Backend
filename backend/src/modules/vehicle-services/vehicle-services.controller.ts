@@ -27,6 +27,8 @@ import {
 } from '../common/file-upload/constants/files.constants';
 import { ValidateAndUploadFiles } from '../common/file-upload/decorator/file.decorator';
 import { RequestWithTimezone } from './vehicle-services.types';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
+
 @ApiTags('Vehicle Services')
 @ApiBearerAuth('JWT-auth')
 @Controller('vehicle-service')
@@ -34,6 +36,7 @@ export class VehicleServicesController {
   constructor(private readonly vehicleServicesService: VehicleServicesService) {}
 
   @Post()
+  @RequiredPermission('vehicle-service.add')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.SERVICE_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
@@ -108,6 +111,7 @@ export class VehicleServicesController {
   }
 
   @Patch(':id')
+  @RequiredPermission('vehicle-service.edit')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.SERVICE_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
@@ -135,6 +139,7 @@ export class VehicleServicesController {
   }
 
   @Delete('bulk')
+  @RequiredPermission('vehicle-service.delete')
   @ApiOperation({
     summary: 'Bulk delete vehicle services',
     description:
@@ -151,6 +156,7 @@ export class VehicleServicesController {
   }
 
   @Delete(':id')
+  @RequiredPermission('vehicle-service.delete')
   @ApiOperation({
     summary: 'Delete vehicle service record',
     description: 'Permanently deletes a specific vehicle service record by its ID.',

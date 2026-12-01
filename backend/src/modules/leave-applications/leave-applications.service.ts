@@ -1,6 +1,7 @@
 import { assertPayrollMonthsOpen, monthsSpanned } from '../payroll/payroll-lock';
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -1282,6 +1283,9 @@ export class LeaveApplicationsService {
 
         if (!leaveApplication) {
           throw new NotFoundException(LEAVE_APPLICATION_ERRORS.NOT_FOUND);
+        }
+        if (approvalStatus === ApprovalStatus.CANCELLED && leaveApplication.userId !== approvalBy) {
+          throw new ForbiddenException(LEAVE_APPLICATION_ERRORS.LEAVE_CANCEL_OWN_ONLY);
         }
         await assertPayrollMonthsOpen(
           entityManager,

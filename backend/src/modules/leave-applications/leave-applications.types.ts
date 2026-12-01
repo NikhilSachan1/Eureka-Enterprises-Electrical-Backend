@@ -22,7 +22,7 @@ export interface LeaveApplicationGroupResponse {
 }
 
 export interface RequestWithTimezone {
-  user: { id: string };
+  user: { id: string; activeRole?: string };
   timezone: string;
 }
 

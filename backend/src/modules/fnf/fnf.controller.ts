@@ -18,6 +18,7 @@ import { InitiateFnfDto, UpdateFnfDto, UpdateClearanceDto, FnfQueryDto } from '.
 import { FnfDocumentType } from './documents/fnf-document.constants';
 import { RequestWithTimezone } from './fnf.types';
 import { FnfUserInterceptor } from './interceptors/fnf-user.interceptor';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('FNF (Full & Final Settlement)')
 @ApiBearerAuth('JWT-auth')
@@ -26,6 +27,7 @@ export class FnfController {
   constructor(private readonly fnfService: FnfService) {}
 
   @Post('initiate')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Initiate FNF settlement',
     description: 'Initiates a Full & Final (FNF) settlement process for an employee.',
@@ -35,6 +37,7 @@ export class FnfController {
   }
 
   @Get()
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Get all FNF settlements',
     description:
@@ -46,6 +49,7 @@ export class FnfController {
   }
 
   @Get(':id')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Get FNF settlement by ID',
     description: 'Retrieves a specific FNF settlement record by its ID.',
@@ -55,6 +59,7 @@ export class FnfController {
   }
 
   @Post(':id/calculate')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Calculate FNF settlement',
     description: 'Calculates the Full & Final settlement amount for a specific FNF record.',
@@ -64,6 +69,7 @@ export class FnfController {
   }
 
   @Patch(':id')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Update FNF settlement',
     description: 'Updates an existing FNF settlement record with the provided data.',
@@ -77,6 +83,7 @@ export class FnfController {
   }
 
   @Get(':id/clearance')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Get clearance status',
     description: 'Retrieves the clearance status for a specific FNF settlement.',
@@ -86,6 +93,7 @@ export class FnfController {
   }
 
   @Patch(':id/clearance')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Update clearance status',
     description: 'Updates the clearance status for a specific FNF settlement.',
@@ -99,6 +107,7 @@ export class FnfController {
   }
 
   @Post(':id/approve')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Approve FNF settlement',
     description: 'Approves a Full & Final settlement record.',
@@ -108,6 +117,7 @@ export class FnfController {
   }
 
   @Post(':id/complete')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Complete FNF settlement',
     description: 'Marks a Full & Final settlement as completed.',
@@ -117,6 +127,7 @@ export class FnfController {
   }
 
   @Post(':id/cancel')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Cancel FNF settlement',
     description: 'Cancels a Full & Final settlement with optional remarks.',
@@ -130,6 +141,7 @@ export class FnfController {
   }
 
   @Post(':id/generate-documents')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Generate FNF documents',
     description: 'Generates all required documents for a Full & Final settlement.',
@@ -139,6 +151,7 @@ export class FnfController {
   }
 
   @Get(':id/documents/:type')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Download FNF document',
     description: 'Downloads a specific FNF document (PDF) by type for a given settlement.',
@@ -160,6 +173,7 @@ export class FnfController {
   }
 
   @Post(':id/send-documents')
+  @RequiredPermission('employee.change-status')
   @ApiOperation({
     summary: 'Send FNF documents via email',
     description: 'Sends all FNF documents to the employee via email.',

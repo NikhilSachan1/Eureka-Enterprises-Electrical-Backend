@@ -22,6 +22,7 @@ import {
 } from './dto';
 import { SalaryStructureUserInterceptor } from './interceptors/salary-structure-user.interceptor';
 import { SalaryStructureParamUserInterceptor } from './interceptors/salary-structure-param-user.interceptor';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Salary Structures')
 @ApiBearerAuth('JWT-auth')
@@ -30,6 +31,7 @@ export class SalaryStructureController {
   constructor(private readonly salaryStructureService: SalaryStructureService) {}
 
   @Post()
+  @RequiredPermission('salary-structure.edit')
   @ApiOperation({
     summary: 'Create salary structure',
     description: 'Creates a new salary structure for an employee.',
@@ -74,6 +76,7 @@ export class SalaryStructureController {
   }
 
   @Post('food-allowances/company')
+  @RequiredPermission('food-allowance.edit')
   @ApiOperation({
     summary: 'Set the company food allowance from a date',
     description:
@@ -100,6 +103,7 @@ export class SalaryStructureController {
   }
 
   @Patch('food-allowances/:userId')
+  @RequiredPermission('food-allowance.edit')
   @ApiOperation({
     summary: 'Set an employee food allowance',
     description: 'Own monthly amount; null or the company amount = follow the company amount.',
@@ -118,6 +122,7 @@ export class SalaryStructureController {
   }
 
   @Post('apply-payroll-rules')
+  @RequiredPermission('payroll-rules.apply')
   @ApiOperation({
     summary: 'Revise all salary structures under the payroll rules',
     description:
@@ -166,6 +171,7 @@ export class SalaryStructureController {
   }
 
   @Patch(':id')
+  @RequiredPermission('salary-structure.edit')
   @ApiOperation({
     summary: 'Update salary structure',
     description: 'Updates an existing salary structure with the provided data.',
@@ -180,6 +186,7 @@ export class SalaryStructureController {
   }
 
   @Post('increment')
+  @RequiredPermission('salary-structure.add-increment')
   @ApiOperation({
     summary: 'Apply salary increment',
     description:

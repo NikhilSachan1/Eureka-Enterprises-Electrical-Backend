@@ -67,6 +67,7 @@ export class PaymentSheetController {
   // ── direct pay: settle from the source screen + auto-create a COMPLETED sheet ──
   // Same bodies / permissions as expenses/credit, fuel-expenses/credit and bank-transfers, which stay as-is.
   @Post('direct/expense-reimburse')
+  @RequiredPermission('expense.reimburse')
   @ApiOperation({
     summary: 'Reimburse an expense and record it on an auto-created payment sheet',
     description:
@@ -90,6 +91,7 @@ export class PaymentSheetController {
   }
 
   @Post('direct/fuel-expense-reimburse')
+  @RequiredPermission('fuel.reimburse')
   @ApiOperation({
     summary: 'Reimburse a fuel expense and record it on an auto-created payment sheet',
     description:

@@ -2,6 +2,7 @@ import { Controller, Get, Param, Query, Post, Body } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CronLogService } from './cron-log.service';
 import { CronLogQueryDto } from './dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Cron Logs')
 @ApiBearerAuth('JWT-auth')
@@ -10,6 +11,7 @@ export class CronLogController {
   constructor(private readonly cronLogService: CronLogService) {}
 
   @Get()
+  @RequiredPermission('cron.view-list')
   @ApiOperation({
     summary: 'Get all cron logs',
     description: 'Retrieves a paginated list of cron job execution logs with optional filtering.',
@@ -19,6 +21,7 @@ export class CronLogController {
   }
 
   @Get('failures')
+  @RequiredPermission('cron.view-list')
   @ApiOperation({ summary: 'Get recent failed cron jobs' })
   @ApiQuery({ name: 'hours', required: false, description: 'Hours to look back (default: 24)' })
   getRecentFailures(@Query('hours') hours?: number) {
@@ -26,6 +29,7 @@ export class CronLogController {
   }
 
   @Get(':id')
+  @RequiredPermission('cron.view-list')
   @ApiOperation({
     summary: 'Get cron log by ID',
     description: 'Retrieves detailed information about a specific cron job execution log.',
@@ -35,6 +39,7 @@ export class CronLogController {
   }
 
   @Post('cleanup')
+  @RequiredPermission('cron.run')
   @ApiOperation({
     summary: 'Cleanup old cron logs',
     description: 'Deletes cron logs older than the specified retention period (in days).',

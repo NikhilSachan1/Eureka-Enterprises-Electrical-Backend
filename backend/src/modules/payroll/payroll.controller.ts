@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -25,8 +26,13 @@ import {
   GetPayrollRulesVersionsDto,
 } from './dto';
 import { PayrollRulesService } from './payroll-rules.service';
-import { PAYROLL_RESPONSES } from './constants/payroll.constants';
+import { PAYROLL_RESPONSES, PAYROLL_STATUS_PERMISSIONS } from './constants/payroll.constants';
+import { ManagedUsersService } from '../user-delegations/managed-users.service';
 import { PayrollUserInterceptor } from './interceptors/payroll-user.interceptor';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Payroll')
 @ApiBearerAuth('JWT-auth')
@@ -35,9 +41,11 @@ export class PayrollController {
   constructor(
     private readonly payrollService: PayrollService,
     private readonly payrollRulesService: PayrollRulesService,
+    private readonly managedUsersService: ManagedUsersService,
   ) {}
 
   @Post('generate-bulk')
+  @RequiredPermission('payroll.generate')
   @ApiOperation({
     summary: 'Generate payroll for a month',
     description:
@@ -48,6 +56,7 @@ export class PayrollController {
   }
 
   @Post('bulk-cancel')
+  @RequiredPermission('payroll.cancel')
   @ApiOperation({
     summary: 'Bulk cancel payroll',
     description: 'Cancels payroll records (not paid ones). Cancelling unlocks the month.',
@@ -65,12 +74,18 @@ export class PayrollController {
   }
 
   @Post('bulk-status-update')
+  @RequiredAnyPermission('payroll.approve', 'payroll.paid')
   @ApiOperation({
     summary: 'Bulk update payroll status',
     description: 'Moves payroll along DRAFT → APPROVED → PAID.',
   })
   @ApiBody({ type: BulkUpdatePayrollStatusDto })
   async bulkUpdateStatus(@Body() dto: BulkUpdatePayrollStatusDto, @Request() req: any) {
+    const permission = PAYROLL_STATUS_PERMISSIONS[dto.targetStatus];
+    if (!permission) {
+      throw new BadRequestException(`Unsupported target status: ${dto.targetStatus}`);
+    }
+    await this.managedUsersService.assertPermission(req.user.id, req.user.activeRole, permission);
     const result = await this.payrollService.bulkUpdateStatus(
       dto.payrollIds,
       dto.targetStatus,
@@ -125,6 +140,7 @@ export class PayrollController {
   }
 
   @Post('rules/versions')
+  @RequiredPermission('payroll-rules.manage')
   @ApiOperation({
     summary: 'Add a payroll rules version',
     description:
@@ -135,6 +151,7 @@ export class PayrollController {
   }
 
   @Patch('rules/versions/:id')
+  @RequiredPermission('payroll-rules.manage')
   @ApiOperation({
     summary: 'Edit an upcoming payroll rules version',
     description: 'Only a version that has not started and no payroll has used.',
@@ -148,6 +165,7 @@ export class PayrollController {
   }
 
   @Delete('rules/versions/:id')
+  @RequiredPermission('payroll-rules.manage')
   @ApiOperation({
     summary: 'Remove an upcoming payroll rules version',
     description: 'Only a version that has not started and no payroll has used.',
@@ -163,6 +181,7 @@ export class PayrollController {
   }
 
   @Patch(':id')
+  @RequiredPermission('payroll.edit')
   @ApiOperation({
     summary: 'Edit a DRAFT payslip',
     description:

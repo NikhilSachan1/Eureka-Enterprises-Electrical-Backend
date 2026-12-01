@@ -30,6 +30,12 @@ export enum ApprovalStatus {
   NOT_APPLICABLE = 'not_applicable',
 }
 
+/** The permission each decision on `POST /attendance/approval` needs. */
+export const ATTENDANCE_APPROVAL_PERMISSIONS: Partial<Record<ApprovalStatus, string>> = {
+  [ApprovalStatus.APPROVED]: 'attendance.approve',
+  [ApprovalStatus.REJECTED]: 'attendance.reject',
+};
+
 export enum ShiftStatus {
   BEFORE_SHIFT = 'BEFORE_SHIFT',
   DURING_SHIFT = 'DURING_SHIFT',

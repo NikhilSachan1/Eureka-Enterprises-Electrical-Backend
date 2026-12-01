@@ -2,6 +2,10 @@ import { Controller, Post, Get, Patch, Body, Query, Param, ParseUUIDPipe } from 
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ConfigSettingService } from './config-setting.service';
 import { CreateConfigSettingDto, GetConfigSettingDto, UpdateConfigSettingDto } from './dto';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Config Settings')
 @ApiBearerAuth('JWT-auth')
@@ -10,6 +14,7 @@ export class ConfigSettingController {
   constructor(private readonly configSettingService: ConfigSettingService) {}
 
   @Post()
+  @RequiredAnyPermission('configuration.add', 'configuration.edit')
   @ApiOperation({
     summary: 'Create a new config setting',
     description: 'Creates a new configuration setting with the provided details.',
@@ -29,6 +34,7 @@ export class ConfigSettingController {
   }
 
   @Patch(':id')
+  @RequiredPermission('configuration.edit')
   @ApiOperation({
     summary: 'Update a config setting',
     description:

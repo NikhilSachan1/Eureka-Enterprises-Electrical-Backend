@@ -21,6 +21,10 @@ import {
   UpdateUserDto,
 } from './dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('User')
 @ApiBearerAuth('JWT-auth')
@@ -76,6 +80,7 @@ export class UserController {
   }
 
   @Post()
+  @RequiredPermission('employee.add')
   @ApiOperation({
     summary: 'Create employee',
     description: 'Creates a new employee with personal details, documents, and salary structure.',
@@ -221,6 +226,7 @@ export class UserController {
   }
 
   @Patch(':id')
+  @RequiredAnyPermission('employee.edit', 'employee.change-status')
   @ApiOperation({
     summary: 'Update employee',
     description: 'Updates an existing employee with new details and documents.',
@@ -315,6 +321,7 @@ export class UserController {
   }
 
   @Post('resend-password-link')
+  @RequiredPermission('employee.send-password-link')
   @ApiOperation({
     summary: 'Resend password link',
     description: 'Resends the password reset link to specified users via email.',
@@ -325,6 +332,7 @@ export class UserController {
   }
 
   @Delete()
+  @RequiredPermission('employee.delete')
   @ApiOperation({
     summary: 'Bulk delete users',
     description: 'Deletes multiple users at once based on provided user IDs.',
@@ -341,6 +349,7 @@ export class UserController {
   }
 
   @Delete(':id')
+  @RequiredPermission('employee.delete')
   @ApiOperation({
     summary: 'Delete user',
     description: 'Deletes a specific user by their unique identifier.',
