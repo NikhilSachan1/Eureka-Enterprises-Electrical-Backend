@@ -77,9 +77,7 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
   }
 
   for (const key of SALARY_COMPONENT_KEYS) earned[key] = rupees(earned[key]);
-  const holidayBonus = rupees(input.holidayBonus);
-  const componentGross = sumComponents(earned);
-  const gross = componentGross + holidayBonus;
+  const gross = sumComponents(earned);
 
   // PF
   const pfWage = rules.pf.enabled
@@ -107,10 +105,10 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
     lopDays: paise(lopDaysOf(counts)),
     counts,
     monthlyGross: rupees(monthlyGross),
-    lopAmount: Math.max(rupees(fullShareGross) - componentGross, 0),
+    lopAmount: Math.max(rupees(fullShareGross) - gross, 0),
     pfWage,
     esicWage,
-    earnings: { ...earned, holidayBonus, gross },
+    earnings: { ...earned, gross },
     deductions: { employeePf, esic, total: totalDeductions },
     employer: { pfEps, pfEpf, esic: employerEsic },
     netPayable: gross - totalDeductions,

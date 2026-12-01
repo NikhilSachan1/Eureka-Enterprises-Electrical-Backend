@@ -77,8 +77,3 @@ export const PAYROLL_SORT_FIELD_MAPPING: Record<string, string> = {
 export const PAYROLL_DTO_ERRORS = {
   INVALID_PAYROLL_STATUS: 'Invalid payroll status. Please choose from: {payrollStatuses}',
 };
-
-export enum HolidayWorkCompensationType {
-  MONEY = 'MONEY',
-  LEAVE = 'LEAVE',
-}

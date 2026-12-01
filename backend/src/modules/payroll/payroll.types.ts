@@ -1,10 +1,4 @@
-import { HolidayWorkCompensationType, PayrollStatus } from './constants/payroll.constants';
-
-export interface HolidayWorkCompensationConfig {
-  type: HolidayWorkCompensationType;
-  leaveCategory?: string;
-  leavePerHoliday?: number;
-}
+import { PayrollStatus } from './constants/payroll.constants';
 
 export interface BulkPayrollResult {
   message: string;
@@ -44,7 +38,6 @@ export interface FnfSalaryBreakdown {
   specialAllowanceProrated: number;
   grossEarnings: number;
   holidaysWorked: number;
-  holidayBonus: number;
   employeePf: number;
   esic: number;
   totalDeductions: number;

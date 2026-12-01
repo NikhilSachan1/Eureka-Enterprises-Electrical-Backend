@@ -116,6 +116,22 @@ export class SalaryStructureService {
       throw new NotFoundException(SALARY_STRUCTURE_ERRORS.NOT_FOUND);
     }
 
+    // A correction rewrites the structure from its start, so no payroll may use it yet
+    // (a change from a date is an increment). Payroll of a cancelled month does not count.
+    const lock = buildPayrollFromMonthQuery(
+      existing.userId,
+      this.dateTimeService.toDateString(existing.effectiveFrom),
+    );
+    const [payroll] = await this.dataSource.query(lock.query, lock.params);
+    if (payroll) {
+      throw new BadRequestException(
+        SALARY_STRUCTURE_ERRORS.SALARY_EDIT_PAYROLL_EXISTS.replace(
+          '{month}',
+          String(payroll.month),
+        ).replace('{year}', String(payroll.year)),
+      );
+    }
+
     // Store previous values for audit
     const previousValues = this.getSalarySnapshot(existing);
 

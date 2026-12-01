@@ -49,7 +49,6 @@ export function estimateMonthlySalary(
     ],
     rules,
     esicApplicable: gross > 0 && gross <= rules.esic.grossThreshold,
-    holidayBonus: 0,
   });
 
   const employerPf = result.employer.pfEps + result.employer.pfEpf;

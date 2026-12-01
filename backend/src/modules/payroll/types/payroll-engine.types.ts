@@ -80,12 +80,9 @@ export interface PayrollCalculationInput {
   rules: PayrollRules;
   /** ESIC eligibility for the contribution period (decided by the caller) */
   esicApplicable: boolean;
-  /** Extra pay for holidays worked, already in rupees (0 when paid as leave) */
-  holidayBonus: number;
 }
 
 export interface PayrollEarnings extends SalaryComponents {
-  holidayBonus: number;
   gross: number;
 }
 

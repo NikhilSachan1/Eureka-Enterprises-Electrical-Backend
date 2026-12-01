@@ -9,7 +9,8 @@ export interface PayrollCalculationSnapshot {
   employedTo: string;
   segments: PayrollSegment[];
   esicApplicable: boolean;
-  holidayWork: { type: string; days: number; dailyRate: number };
+  /** Holidays worked: compensated in leave by the monthly leave settlement, not in salary */
+  holidayWork: { days: number };
   result: PayrollCalculation;
 }
 

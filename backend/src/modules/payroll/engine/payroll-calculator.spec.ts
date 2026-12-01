@@ -39,16 +39,12 @@ const segment = (
   counts: counts(attendance),
 });
 
-const run = (
-  segments: PayrollSegment[],
-  options: { esic?: boolean; holidayBonus?: number; rules?: PayrollRules } = {},
-) =>
+const run = (segments: PayrollSegment[], options: { esic?: boolean; rules?: PayrollRules } = {}) =>
   calculatePayroll({
     daysInMonth: 31,
     segments,
     rules: options.rules ?? DEFAULT_PAYROLL_RULES,
     esicApplicable: options.esic ?? false,
-    holidayBonus: options.holidayBonus ?? 0,
   });
 
 describe('calculatePayroll', () => {
@@ -134,12 +130,6 @@ describe('calculatePayroll', () => {
     const result = run([segment({ basic: 31000 }, { present: 10 })]);
     expect(result.earnings.basic).toBe(10000);
     expect(result.lopAmount).toBe(0);
-  });
-
-  it('adds the holiday bonus to gross', () => {
-    const result = run([segment({ basic: 31000 }, { present: 31 })], { holidayBonus: 1000 });
-    expect(result.earnings.gross).toBe(32000);
-    expect(result.netPayable).toBe(32000 - result.deductions.employeePf);
   });
 
   it('uses the rules it is given (an older version for an older month)', () => {

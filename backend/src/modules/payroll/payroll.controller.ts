@@ -41,7 +41,7 @@ export class PayrollController {
   @ApiOperation({
     summary: 'Generate payroll for a month',
     description:
-      'Creates payroll for the given employees (or all eligible) for a month that is over, using the payroll rules version in force on the 1st of that month. Each employee needs final attendance for every employed day and no pending leave; those who do not are reported with the reason. Existing payroll is never recalculated: cancel it and generate again.',
+      'Creates DRAFT payroll for the given employees (or all eligible) for a month that is over, using the payroll rules version in force on the 1st of that month. Each employee needs final attendance for every employed day and no pending leave; those who do not are reported with the reason. Existing payroll is never recalculated: cancel it and generate again.',
   })
   async generateBulkPayroll(@Body() dto: GenerateBulkPayrollDto, @Request() req: any) {
     return await this.payrollService.generateBulkPayroll(dto, req?.user?.id);
@@ -67,7 +67,7 @@ export class PayrollController {
   @Post('bulk-status-update')
   @ApiOperation({
     summary: 'Bulk update payroll status',
-    description: 'Moves payroll along DRAFT → GENERATED → APPROVED → PAID.',
+    description: 'Moves payroll along DRAFT → APPROVED → PAID.',
   })
   @ApiBody({ type: BulkUpdatePayrollStatusDto })
   async bulkUpdateStatus(@Body() dto: BulkUpdatePayrollStatusDto, @Request() req: any) {

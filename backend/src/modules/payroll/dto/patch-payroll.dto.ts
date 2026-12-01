@@ -43,13 +43,6 @@ export class PatchPayrollDto {
   @IsNumber()
   @Min(0)
   @Type(() => Number)
-  holidayBonus?: number;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
   employeePf?: number;
 
   @ApiProperty({ required: false })
@@ -58,13 +51,6 @@ export class PatchPayrollDto {
   @Min(0)
   @Type(() => Number)
   esic?: number;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Type(() => Number)
-  lopAmount?: number;
 
   @ApiProperty({ required: false })
   @IsOptional()

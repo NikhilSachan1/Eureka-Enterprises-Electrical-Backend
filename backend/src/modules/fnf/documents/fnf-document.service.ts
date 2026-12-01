@@ -210,11 +210,6 @@ export class FnfDocumentService {
       { label: 'Special Allowance', amount: salaryBreakdown.specialAllowanceProrated || 0 },
     ].filter((item) => item.amount > 0);
 
-    // Add holiday bonus if applicable
-    if (salaryBreakdown.holidayBonus > 0) {
-      earningsItems.push({ label: 'Holiday Bonus', amount: salaryBreakdown.holidayBonus });
-    }
-
     // Build deductions items
     const deductionItems = [
       { label: 'Provident Fund', amount: salaryBreakdown.employeePf || 0 },

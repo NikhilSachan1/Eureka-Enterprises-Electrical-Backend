@@ -24,9 +24,8 @@ import { validatePayrollRules } from './engine/payroll-rules.validator';
 import {
   ESIC_PERIOD_START_MONTHS,
   PAYROLL_RULES_CONFIG_KEY,
-  SALARY_COMPONENT_KEYS,
 } from './constants/payroll-rules.constants';
-import { HolidayWorkCompensationType, PAYROLL_ERRORS } from './constants/payroll.constants';
+import { PAYROLL_ERRORS } from './constants/payroll.constants';
 import {
   buildAttendanceDaysQuery,
   buildLeaveSummaryForPayrollQuery,
@@ -48,7 +47,6 @@ import {
   PayrollWorkOptions,
   PayrollWorkResult,
 } from './types/payroll-snapshot.types';
-import { HolidayWorkCompensationConfig } from './payroll.types';
 
 /**
  * Gathers everything one employee's month depends on — the rules version in force, the salary
@@ -119,21 +117,12 @@ export class PayrollCalculationService {
     }));
     const lastStructure = ranges[ranges.length - 1].structure;
 
-    // Holiday work: paid as money only when the company pays it that way (otherwise the
-    // monthly leave settlement credits leave for it).
+    // Holiday work is not paid in salary: the monthly leave settlement credits leave for it.
     const holidayDates = (await this.getHolidayDates(month, year)).filter(
       (d) => d >= from && d <= to,
     );
     const holidaysWorked = holidaysWorkedOn(resolved.days, holidayDates);
-    const compensation = await this.getHolidayWorkCompensation();
     const days = daysInMonth(month, year);
-    const monthlyGross = SALARY_COMPONENT_KEYS.reduce(
-      (sum, key) => sum + Number(lastStructure[key] || 0),
-      0,
-    );
-    const dailyRate = Math.round((monthlyGross / days) * 100) / 100;
-    const holidayBonus =
-      compensation === HolidayWorkCompensationType.MONEY ? dailyRate * holidaysWorked : 0;
 
     const esicApplicable = await this.isEsicCovered(userId, rulesVersion.rules, month, year, to);
 
@@ -142,7 +131,6 @@ export class PayrollCalculationService {
       segments,
       rules: rulesVersion.rules,
       esicApplicable,
-      holidayBonus,
     });
 
     const leaveDetails = (
@@ -166,7 +154,7 @@ export class PayrollCalculationService {
         employedTo: to,
         segments,
         esicApplicable,
-        holidayWork: { type: compensation, days: holidaysWorked, dailyRate },
+        holidayWork: { days: holidaysWorked },
         result,
       },
     };
@@ -296,23 +284,6 @@ export class PayrollCalculationService {
       this.logger.warn(`Holiday calendar not readable for ${month}/${year}`, error);
       return [];
     }
-  }
-
-  private async getHolidayWorkCompensation(): Promise<HolidayWorkCompensationType> {
-    const configuration = await this.configurationService.findOne({
-      where: {
-        key: CONFIGURATION_KEYS.HOLIDAY_WORK_COMPENSATION,
-        module: CONFIGURATION_MODULES.PAYROLL,
-      },
-    });
-    if (!configuration) return HolidayWorkCompensationType.MONEY;
-    const setting = await this.configSettingService.findOne({
-      where: { configId: configuration.id, isActive: true },
-    });
-    return (
-      (setting?.value as HolidayWorkCompensationConfig | null)?.type ??
-      HolidayWorkCompensationType.MONEY
-    );
   }
 
   private formatDates(dates: string[]): string {

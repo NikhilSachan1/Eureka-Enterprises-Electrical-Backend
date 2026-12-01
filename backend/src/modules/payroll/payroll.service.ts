@@ -51,7 +51,7 @@ export class PayrollService {
     month: number,
     year: number,
     generatedBy: string,
-    initialStatus: PayrollStatus = PayrollStatus.GENERATED,
+    initialStatus: PayrollStatus = PayrollStatus.DRAFT,
   ): Promise<PayrollEntity> {
     this.assertMonthOver(month, year);
 
@@ -67,7 +67,7 @@ export class PayrollService {
   async generateBulkPayroll(
     dto: GenerateBulkPayrollDto,
     generatedBy: string,
-    initialStatus: PayrollStatus = PayrollStatus.GENERATED,
+    initialStatus: PayrollStatus = PayrollStatus.DRAFT,
   ): Promise<BulkPayrollResult> {
     const { month, year, userIds } = dto;
     this.assertMonthOver(month, year);
@@ -156,7 +156,8 @@ export class PayrollService {
 
   /**
    * Manually override individual salary components of a DRAFT payslip.
-   * Re-calculates grossEarnings, totalDeductions and netPayable from the new values.
+   * Re-calculates grossEarnings, totalDeductions and netPayable from the new values. LOP is not
+   * a deduction (absent days are already left out of the earned components), so it is not edited.
    * Every changed field is recorded in manualOverrides with its pre-edit value.
    */
   async patchPayroll(id: string, dto: PatchPayrollDto, editedBy: string): Promise<PayrollEntity> {
@@ -174,10 +175,8 @@ export class PayrollService {
       'conveyanceAllowanceProrated',
       'medicalAllowanceProrated',
       'specialAllowanceProrated',
-      'holidayBonus',
       'employeePf',
       'esic',
-      'lopAmount',
     ] as const;
 
     const now = new Date().toISOString();
@@ -214,9 +213,10 @@ export class PayrollService {
       val('conveyanceAllowanceProrated') +
       val('medicalAllowanceProrated') +
       val('specialAllowanceProrated') +
+      // Only payroll generated before holiday work moved to leave can carry a bonus.
       val('holidayBonus');
 
-    const totalDeductions = val('employeePf') + val('esic') + val('lopAmount');
+    const totalDeductions = val('employeePf') + val('esic');
 
     updates.grossEarnings = grossEarnings;
     updates.totalDeductions = totalDeductions;
@@ -342,7 +342,6 @@ export class PayrollService {
       specialAllowanceProrated: result.earnings.specialAllowance,
       grossEarnings: result.earnings.gross,
       holidaysWorked: work.holidaysWorked,
-      holidayBonus: result.earnings.holidayBonus,
       employeePf: result.deductions.employeePf,
       esic: result.deductions.esic,
       totalDeductions: result.deductions.total,
@@ -388,7 +387,7 @@ export class PayrollService {
       conveyanceAllowanceProrated: result.earnings.conveyanceAllowance,
       medicalAllowanceProrated: result.earnings.medicalAllowance,
       specialAllowanceProrated: result.earnings.specialAllowance,
-      holidayBonus: result.earnings.holidayBonus,
+      holidayBonus: 0,
       pfWage: result.pfWage,
       employeePf: result.deductions.employeePf,
       employerPf: result.employer.pfEps + result.employer.pfEpf,

@@ -25,6 +25,8 @@ export const SALARY_STRUCTURE_ERRORS = {
   ESIC_CONFIG_SETTING_NOT_FOUND: 'ESIC gross limit config setting not found',
   ESIC_NOT_APPLICABLE: 'ESIC is only applicable when gross salary is ≤ ₹{limit}',
   FOOD_ALLOWANCE_EFFECTIVE_FROM_PAST: 'Food allowance effective date cannot be in the past',
+  SALARY_EDIT_PAYROLL_EXISTS:
+    'Payroll for {month}/{year} is already generated with this salary. Use Salary Increment to change the salary from a date.',
   FOOD_ALLOWANCE_CONFIG_NOT_FOUND: 'Food allowance configuration is missing',
   PAYROLL_RULES_INVALID: 'No valid payroll rules are in force on {date}',
   PAYROLL_ALREADY_GENERATED: 'Payroll for {month}/{year} is already generated ({status})',
