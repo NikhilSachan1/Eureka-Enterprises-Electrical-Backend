@@ -501,8 +501,11 @@ export class SalaryStructureService {
     return { message: SALARY_STRUCTURE_RESPONSES.FOOD_ALLOWANCE_UPDATED };
   }
 
-  /** Food allowance from a date: closes the open history row, adds the new one, syncs the user. */
-  private async setFoodAllowance(
+  /**
+   * Food allowance from a date: closes the open history row, adds the new one, syncs the user.
+   * Daily credits read the history, so every change of the amount must go through here.
+   */
+  async setFoodAllowance(
     manager: EntityManager,
     userId: string,
     amount: number | null,

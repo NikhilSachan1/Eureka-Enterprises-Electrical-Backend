@@ -309,6 +309,19 @@ export class UserService {
 
         const user = await this.create(userData, entityManager);
 
+        // Own food allowance: daily credits read the history, so it starts there too.
+        if (userData.foodAllowanceMonthly !== null && userData.foodAllowanceMonthly !== undefined) {
+          await this.salaryStructureService.setFoodAllowance(
+            entityManager,
+            user.id,
+            Number(userData.foodAllowanceMonthly),
+            createdBy,
+            userData.dateOfJoining
+              ? this.dateTimeService.toDateString(new Date(userData.dateOfJoining))
+              : this.dateTimeService.getTodayString(IST_TIMEZONE),
+          );
+        }
+
         // Create user documents for identity docs (isUpdate = false for new employee)
         await this.createUserDocuments(user.id, uploadedFiles, createdBy, entityManager, false);
 
