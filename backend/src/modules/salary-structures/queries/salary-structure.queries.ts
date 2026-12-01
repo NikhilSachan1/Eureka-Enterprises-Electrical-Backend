@@ -1,3 +1,4 @@
+import { CONFIGURATION_KEYS } from 'src/utils/master-constants/master-constants';
 /**
  * Food allowance that was in effect for a given employee on a specific date.
  * Falls back to NULL when no custom row covers that date (caller uses company config).
@@ -109,8 +110,43 @@ export const buildPayrollFromMonthQuery = (userId: string, date: string) => ({
   params: [userId, date],
 });
 
-/** Employees who have their own food allowance instead of the company amount. */
-export const buildCustomFoodAllowanceUsersQuery = () => ({
-  query: `SELECT id FROM users WHERE "deletedAt" IS NULL AND "foodAllowanceMonthly" IS NOT NULL`,
-  params: [] as unknown[],
+/** The food_allowance configuration and its version starting on a date (if any). */
+export const buildCompanyFoodAllowanceVersionQuery = (effectiveFrom: string) => ({
+  query: `
+    SELECT c.id AS "configId",
+           (SELECT cs.id FROM config_settings cs
+             WHERE cs."configId" = c.id AND cs."deletedAt" IS NULL AND cs."contextKey" IS NULL
+               AND cs."effectiveFrom" = $2::date
+             LIMIT 1) AS "versionId"
+      FROM configurations c
+     WHERE c.key = $1 AND c."deletedAt" IS NULL
+     LIMIT 1
+  `,
+  params: [CONFIGURATION_KEYS.FOOD_ALLOWANCE, effectiveFrom],
+});
+
+export const buildInsertCompanyFoodAllowanceQuery = (
+  configId: string,
+  amount: number,
+  effectiveFrom: string,
+  createdBy: string,
+) => ({
+  query: `
+    INSERT INTO config_settings ("configId", value, "effectiveFrom", "isActive", "createdBy", "updatedBy")
+    VALUES ($1, $2::jsonb, $3::date, true, $4, $4)
+  `,
+  params: [configId, JSON.stringify(amount), effectiveFrom, createdBy],
+});
+
+export const buildUpdateCompanyFoodAllowanceQuery = (
+  versionId: string,
+  amount: number,
+  updatedBy: string,
+) => ({
+  query: `
+    UPDATE config_settings
+       SET value = $2::jsonb, "updatedBy" = $3, "updatedAt" = now()
+     WHERE id = $1
+  `,
+  params: [versionId, JSON.stringify(amount), updatedBy],
 });

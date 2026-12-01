@@ -10,7 +10,7 @@ import {
   GetSalaryStructureDto,
   UpdateFoodAllowanceDto,
   ApplyPayrollRulesDto,
-  ResetFoodAllowancesDto,
+  UpdateCompanyFoodAllowanceDto,
 } from './dto';
 import { SalaryStructureEntity } from './entities/salary-structure.entity';
 import { SalaryChangeType } from '../salary-change-logs/constants/salary-change-log.constants';
@@ -27,7 +27,9 @@ import {
   buildFoodAllowanceHistoryQuery,
   buildSalaryHistoryQuery,
   buildPayrollFromMonthQuery,
-  buildCustomFoodAllowanceUsersQuery,
+  buildCompanyFoodAllowanceVersionQuery,
+  buildInsertCompanyFoodAllowanceQuery,
+  buildUpdateCompanyFoodAllowanceQuery,
 } from './queries/salary-structure.queries';
 import {
   FoodAllowanceList,
@@ -46,10 +48,7 @@ import { validatePayrollRules } from '../payroll/engine/payroll-rules.validator'
 import { PayrollRules } from '../payroll/types/payroll-engine.types';
 import { SalaryEstimate } from '../payroll/types/salary-estimate.types';
 import { splitGross } from '../payroll/engine/salary-split';
-import {
-  FoodAllowanceResetResult,
-  PayrollRulesApplyResult,
-} from './types/apply-payroll-rules.types';
+import { PayrollRulesApplyResult } from './types/apply-payroll-rules.types';
 
 @Injectable()
 export class SalaryStructureService {
@@ -404,6 +403,32 @@ export class SalaryStructureService {
     return Number(setting?.value ?? 0) || 0;
   }
 
+  /**
+   * Company monthly food allowance from a date (today or later): a new version of the
+   * food_allowance configuration, or the version already starting that day updated. Employees
+   * without their own amount follow it; daily credits read it by date.
+   */
+  async updateCompanyFoodAllowance(
+    dto: UpdateCompanyFoodAllowanceDto,
+    updatedBy: string,
+    timezone?: string,
+  ): Promise<{ message: string }> {
+    const date = dto.effectiveFrom.slice(0, 10);
+    if (this.dateTimeService.isPastDate(date, timezone)) {
+      throw new BadRequestException(SALARY_STRUCTURE_ERRORS.FOOD_ALLOWANCE_EFFECTIVE_FROM_PAST);
+    }
+    const lookup = buildCompanyFoodAllowanceVersionQuery(date);
+    const [config] = await this.dataSource.query(lookup.query, lookup.params);
+    if (!config) {
+      throw new NotFoundException(SALARY_STRUCTURE_ERRORS.FOOD_ALLOWANCE_CONFIG_NOT_FOUND);
+    }
+    const write = config.versionId
+      ? buildUpdateCompanyFoodAllowanceQuery(config.versionId, dto.amount, updatedBy)
+      : buildInsertCompanyFoodAllowanceQuery(config.configId, dto.amount, date, updatedBy);
+    await this.dataSource.query(write.query, write.params);
+    return { message: SALARY_STRUCTURE_RESPONSES.COMPANY_FOOD_ALLOWANCE_UPDATED };
+  }
+
   /** Every employee on payroll with the food allowance they get. */
   async getFoodAllowances(page = 1, limit = 25, search?: string): Promise<FoodAllowanceList> {
     const companyAmount = await this.getCompanyFoodAllowance();
@@ -434,6 +459,7 @@ export class SalaryStructureService {
     userId: string,
     dto: UpdateFoodAllowanceDto,
     updatedBy: string,
+    timezone?: string,
   ): Promise<{ message: string }> {
     const companyAmount = await this.getCompanyFoodAllowance();
     const amount =
@@ -452,35 +478,11 @@ export class SalaryStructureService {
         userId,
         amount,
         updatedBy,
-        new Date().toISOString().slice(0, 10),
+        this.dateTimeService.getTodayString(timezone),
       );
     });
 
     return { message: SALARY_STRUCTURE_RESPONSES.FOOD_ALLOWANCE_UPDATED };
-  }
-
-  /**
-   * Puts every employee with their own food allowance back on the company amount from a date
-   * (today or later). Daily credits read the dated history, so a future date takes effect then.
-   */
-  async resetFoodAllowancesToCompany(
-    dto: ResetFoodAllowancesDto,
-    updatedBy: string,
-    timezone?: string,
-  ): Promise<FoodAllowanceResetResult> {
-    const date = dto.effectiveFrom.slice(0, 10);
-    if (this.dateTimeService.isPastDate(date, timezone)) {
-      throw new BadRequestException(SALARY_STRUCTURE_ERRORS.FOOD_ALLOWANCE_EFFECTIVE_FROM_PAST);
-    }
-
-    return this.dataSource.transaction(async (manager) => {
-      const { query, params } = buildCustomFoodAllowanceUsersQuery();
-      const users: { id: string }[] = await manager.query(query, params);
-      for (const { id } of users) {
-        await this.setFoodAllowance(manager, id, null, updatedBy, date);
-      }
-      return { reset: users.length };
-    });
   }
 
   /** Food allowance from a date: closes the open history row, adds the new one, syncs the user. */

@@ -11,7 +11,3 @@ export interface PayrollRulesApplyResult {
   unchanged: number;
   skipped: PayrollRulesSkippedEmployee[];
 }
-
-export interface FoodAllowanceResetResult {
-  reset: number;
-}

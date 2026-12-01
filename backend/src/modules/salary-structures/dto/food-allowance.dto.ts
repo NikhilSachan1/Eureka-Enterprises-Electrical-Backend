@@ -14,9 +14,14 @@ export class UpdateFoodAllowanceDto {
   amount: number | null;
 }
 
-export class ResetFoodAllowancesDto {
+export class UpdateCompanyFoodAllowanceDto {
+  @ApiProperty({ description: 'Company monthly food allowance', example: 10000 })
+  @IsNumber()
+  @Min(0)
+  amount: number;
+
   @ApiProperty({
-    description: 'Date the company amount applies from (today or later)',
+    description: 'Date the amount applies from (today or later)',
     example: '2026-12-01',
   })
   @IsDateString()

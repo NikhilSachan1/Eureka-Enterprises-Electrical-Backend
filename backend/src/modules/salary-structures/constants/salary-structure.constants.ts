@@ -25,6 +25,7 @@ export const SALARY_STRUCTURE_ERRORS = {
   ESIC_CONFIG_SETTING_NOT_FOUND: 'ESIC gross limit config setting not found',
   ESIC_NOT_APPLICABLE: 'ESIC is only applicable when gross salary is ≤ ₹{limit}',
   FOOD_ALLOWANCE_EFFECTIVE_FROM_PAST: 'Food allowance effective date cannot be in the past',
+  FOOD_ALLOWANCE_CONFIG_NOT_FOUND: 'Food allowance configuration is missing',
   PAYROLL_RULES_INVALID: 'No valid payroll rules are in force on {date}',
   PAYROLL_ALREADY_GENERATED: 'Payroll for {month}/{year} is already generated ({status})',
 };
@@ -32,6 +33,7 @@ export const SALARY_STRUCTURE_ERRORS = {
 // ==================== Success Messages ====================
 export const SALARY_STRUCTURE_RESPONSES = {
   FOOD_ALLOWANCE_UPDATED: 'Food allowance updated',
+  COMPANY_FOOD_ALLOWANCE_UPDATED: 'Company food allowance updated',
   PAYROLL_RULES_APPLIED: 'Payroll rules applied',
   CREATED: 'Salary structure created successfully',
   UPDATED: 'Salary structure updated successfully',

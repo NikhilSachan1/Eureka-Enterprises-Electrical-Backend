@@ -18,7 +18,7 @@ import {
   GetSalaryStructureDto,
   UpdateFoodAllowanceDto,
   ApplyPayrollRulesDto,
-  ResetFoodAllowancesDto,
+  UpdateCompanyFoodAllowanceDto,
 } from './dto';
 import { SalaryStructureUserInterceptor } from './interceptors/salary-structure-user.interceptor';
 import { SalaryStructureParamUserInterceptor } from './interceptors/salary-structure-param-user.interceptor';
@@ -73,6 +73,23 @@ export class SalaryStructureController {
     return { amount: await this.salaryStructureService.getCompanyFoodAllowance() };
   }
 
+  @Post('food-allowances/company')
+  @ApiOperation({
+    summary: 'Set the company food allowance from a date',
+    description:
+      'Adds a food_allowance configuration version (or updates the one starting that day). Employees without their own amount follow it.',
+  })
+  async updateCompanyFoodAllowance(
+    @Body() dto: UpdateCompanyFoodAllowanceDto,
+    @Request() req: any,
+  ) {
+    return await this.salaryStructureService.updateCompanyFoodAllowance(
+      dto,
+      req?.user?.id,
+      req.timezone,
+    );
+  }
+
   @Get('food-allowances/:userId/history')
   @ApiOperation({
     summary: 'Food allowance change history for one employee',
@@ -92,16 +109,8 @@ export class SalaryStructureController {
     @Body() dto: UpdateFoodAllowanceDto,
     @Request() req: any,
   ) {
-    return await this.salaryStructureService.updateFoodAllowance(userId, dto, req?.user?.id);
-  }
-
-  @Post('food-allowances/reset-to-company')
-  @ApiOperation({
-    summary: 'Reset custom food allowances',
-    description: 'Every employee with an own amount follows the company amount again, from a date.',
-  })
-  async resetFoodAllowancesToCompany(@Body() dto: ResetFoodAllowancesDto, @Request() req: any) {
-    return await this.salaryStructureService.resetFoodAllowancesToCompany(
+    return await this.salaryStructureService.updateFoodAllowance(
+      userId,
       dto,
       req?.user?.id,
       req.timezone,
