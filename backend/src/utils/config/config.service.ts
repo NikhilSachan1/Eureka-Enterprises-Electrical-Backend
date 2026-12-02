@@ -38,6 +38,7 @@ import { VehicleServiceFileEntity } from 'src/modules/vehicle-service-files/enti
 import { SalaryStructureEntity } from 'src/modules/salary-structures/entities/salary-structure.entity';
 import { SalaryChangeLogEntity } from 'src/modules/salary-change-logs/entities/salary-change-log.entity';
 import { PayrollEntity } from 'src/modules/payroll/entities/payroll.entity';
+import { PayrollStatusLogEntity } from 'src/modules/payroll/entities/payroll-status-log.entity';
 import { CronLogEntity } from 'src/modules/cron-logs/entities/cron-log.entity';
 import { RequestAuditLogEntity } from 'src/modules/audit-logs/entities/request-audit-log.entity';
 import { EntityAuditLogEntity } from 'src/modules/audit-logs/entities/entity-audit-log.entity';
@@ -196,6 +197,7 @@ export class ConfigService {
         SalaryStructureEntity,
         SalaryChangeLogEntity,
         PayrollEntity,
+        PayrollStatusLogEntity,
         CronLogEntity,
         RequestAuditLogEntity,
         EntityAuditLogEntity,
