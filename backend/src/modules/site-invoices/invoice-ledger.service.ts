@@ -270,6 +270,10 @@ export class InvoiceLedgerService {
       });
       return `(${each.join(' OR ')})`;
     };
+    const periodStart = ranges.some((r) => !r.from)
+      ? null
+      : ranges.map((r) => r.from as string).sort()[0];
+    const start = periodStart ? `${bind(periodStart)}::date` : null;
     const periodEnd = ranges.some((r) => !r.to)
       ? null
       : ranges
@@ -282,9 +286,10 @@ export class InvoiceLedgerService {
     const invoiceDate = 'i."invoiceDate"::date';
     const transferDate = 't."transferDate"::date';
     return {
-      paidColumns: invoiceLedgerPaidInPeriod.replace('{invoiceInPeriod}', () =>
-        inPeriod(invoiceDate),
-      ),
+      paidColumns: invoiceLedgerPaidInPeriod
+        .replace('{invoiceInPeriod}', () => inPeriod(invoiceDate))
+        .replace('{invoiceBeforePeriod}', () => (start ? `${invoiceDate} < ${start}` : 'FALSE'))
+        .replace('{invoiceAfterPeriod}', () => (end ? `${invoiceDate} > ${end}` : 'FALSE')),
       paidJoin: invoiceLedgerPeriodPaidJoin
         .replace('{transferInPeriod}', () => inPeriod(transferDate))
         .replace('{transferUpToEnd}', () => upToEnd(transferDate)),

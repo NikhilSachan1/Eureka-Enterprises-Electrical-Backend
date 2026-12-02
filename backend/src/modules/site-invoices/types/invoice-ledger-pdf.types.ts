@@ -25,6 +25,8 @@ export interface LedgerPdfRow {
   paymentStatus: string;
   /** Listed only because it was paid / received in the period; its invoice date is outside it. */
   isOutsidePeriod: boolean;
+  /** Where that invoice date falls: BEFORE / AFTER the period, BETWEEN chosen quarters, UNDATED. */
+  outsidePeriodSide: string | null;
   poNumber: string | null;
   siteName: string;
   siteCity: string | null;
