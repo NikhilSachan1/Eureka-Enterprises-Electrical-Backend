@@ -173,6 +173,13 @@ export class InvoiceLedgerDocumentService {
     });
   }
 
+  /** Why a bill dated outside the chosen period is in the ledger: it was paid in the period. */
+  private outsidePeriodNote(side: string | null): string {
+    if (side === 'BEFORE') return 'Earlier bill, paid in this period';
+    if (side === 'AFTER') return 'Later bill, paid in this period';
+    return 'Bill outside the period, paid in it';
+  }
+
   // ─── HTML ───
 
   private row(r: LedgerPdfRow, idx: number, cols: LedgerPdfColumns, paidVerb: string): string {
@@ -250,7 +257,11 @@ export class InvoiceLedgerDocumentService {
         <td>
           <div class="inv">${this.code(r.invoiceNumber)}</div>
           <div class="muted nowrap">${this.fmtDate(r.invoiceDate)}</div>
-          ${r.isOutsidePeriod ? '<div class="muted nowrap">Payment in period</div>' : ''}
+          ${
+            r.isOutsidePeriod
+              ? `<div class="muted nowrap">${this.outsidePeriodNote(r.outsidePeriodSide)}</div>`
+              : ''
+          }
         </td>
         <td class="c">
           <div class="nowrap">${this.esc(r.financialYear ?? '—')}</div>

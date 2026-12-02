@@ -22,7 +22,7 @@ const invoiceTransfersSql = (invoiceId: string) => `
 export const invoiceLedgerPaidAllTime = `
       COALESCE(i."paidTotal", 0)::numeric AS "paidAmount",
       0::numeric                          AS "paidEarlier",
-      false                               AS "isOutsidePeriod"`;
+      NULL::text                          AS "outsidePeriodSide"`;
 
 /**
  * Paid columns of `base` when a period (financial year / quarter / date range) is chosen, read
@@ -31,13 +31,22 @@ export const invoiceLedgerPaidAllTime = `
  *   paidEarlier = received / paid outside the period, up to its end (before it, or in a gap
  *                 between two chosen quarters)
  * Transfers after the period end are left out, so the outstanding is as at the period end.
+ *   outsidePeriodSide = null for a bill dated in the period; for one listed only for its payment
+ *                       in the period: BEFORE (an earlier bill), AFTER (a later bill), BETWEEN
+ *                       (in a gap between two chosen quarters) or UNDATED
  * `{transferInPeriod}` / `{transferUpToEnd}` are conditions on `t."transferDate"`,
- * `{invoiceInPeriod}` one on `i."invoiceDate"`.
+ * `{invoiceInPeriod}` / `{invoiceBeforePeriod}` / `{invoiceAfterPeriod}` on `i."invoiceDate"`.
  */
 export const invoiceLedgerPaidInPeriod = `
       pp."paidInPeriod"                     AS "paidAmount",
       pp."paidToEnd" - pp."paidInPeriod"    AS "paidEarlier",
-      NOT COALESCE({invoiceInPeriod}, false) AS "isOutsidePeriod"`;
+      CASE
+        WHEN COALESCE({invoiceInPeriod}, false) THEN NULL
+        WHEN i."invoiceDate" IS NULL            THEN 'UNDATED'
+        WHEN {invoiceBeforePeriod}              THEN 'BEFORE'
+        WHEN {invoiceAfterPeriod}               THEN 'AFTER'
+        ELSE 'BETWEEN'
+      END                                   AS "outsidePeriodSide"`;
 
 export const invoiceLedgerPeriodPaidJoin = `
     LEFT JOIN LATERAL (
@@ -120,14 +129,21 @@ export const invoiceLedgerCte = `
   ledger AS (
     SELECT
       st.*,
-      -- Status is where the bill stands today, whatever period is chosen: a bill paid off in a
-      -- later year reads PAID even in the year it was raised (its outstanding there is still as
-      -- at that period end).
+      st."outsidePeriodSide" IS NOT NULL AS "isOutsidePeriod",
+      -- Status as at the period end, like the outstanding beside it: a bill raised in FY 25-26
+      -- and cleared in FY 26-27 is PARTIAL in 25-26 and PAID in 26-27. Without a period it is
+      -- where the bill stands today.
+      CASE
+        WHEN st."outstandingAmount" = 0 THEN 'PAID'
+        WHEN st."paidAmount" + st."paidEarlier" + st."advanceAdjusted" > 0 THEN 'PARTIAL'
+        ELSE 'UNPAID'
+      END AS "paymentStatus",
+      -- Where the bill stands today, whatever the period (tells "partly paid then, cleared later").
       CASE
         WHEN ROUND(st."netPayable" - st."advanceAdjusted" - st."paidToDate", 2) <= 0 THEN 'PAID'
         WHEN st."paidToDate" + st."advanceAdjusted" > 0 THEN 'PARTIAL'
         ELSE 'UNPAID'
-      END AS "paymentStatus",
+      END AS "paymentStatusToday",
       CASE WHEN st."gstType" = 'IGST' THEN 0 ELSE ROUND(st."gstAmount" / 2, 2) END AS "cgstAmount",
       CASE WHEN st."gstType" = 'IGST' THEN 0 ELSE st."gstAmount" - ROUND(st."gstAmount" / 2, 2) END AS "sgstAmount",
       CASE WHEN st."gstType" = 'IGST' THEN st."gstAmount" ELSE 0 END AS "igstAmount"
@@ -153,7 +169,8 @@ export const invoiceLedgerPageQuery = `
     f."quarter", f."isGstHold", f."gstPercentage", f."tdsPercentage",
     f."taxableAmount", f."cgstAmount", f."sgstAmount", f."igstAmount", f."gstAmount",
     f."grossAmount", f."tdsAmount", f."advanceAdjusted", f."paidAmount", f."paidEarlier",
-    f."outstandingAmount", f."paymentStatus", f."isOutsidePeriod",
+    f."outstandingAmount", f."paymentStatus", f."paymentStatusToday",
+    f."isOutsidePeriod", f."outsidePeriodSide",
     f."poNumber", f."siteName", f."siteCity", f."siteState", f."companyName", f."partyName",
     pay."payments"
   FROM filtered f
