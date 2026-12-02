@@ -344,6 +344,12 @@ export class InvoiceLedgerService {
 
     const invoice = ['i."deletedAt" IS NULL', `i."partyType" = ${bind(partyType)}`];
     invoice.push(`i."approvalStatus" <> ${bind(FinancialApprovalStatus.REJECTED)}`);
+    // Advances are paid only to vendors; the contractor side has none.
+    const advance = [
+      'a."deletedAt" IS NULL',
+      `a."approvalStatus" = ${bind(FinancialApprovalStatus.APPROVED)}`,
+    ];
+    if (partyType !== PartyType.PURCHASE) advance.push('FALSE');
     const transfer = [
       'bt."deletedAt" IS NULL',
       `bt."partyType" = ${bind(partyType)}`,
@@ -353,11 +359,13 @@ export class InvoiceLedgerService {
       const sites = bind(siteIds);
       invoice.push(`i."siteId" = ANY(${sites}::uuid[])`);
       transfer.push(`bt."siteId" = ANY(${sites}::uuid[])`);
+      advance.push(`a."siteId" = ANY(${sites}::uuid[])`);
     }
     if (query.companyId?.length) {
       const companies = bind(query.companyId);
       invoice.push(`s."companyId" = ANY(${companies}::uuid[])`);
       transfer.push(`s."companyId" = ANY(${companies}::uuid[])`);
+      advance.push(`s."companyId" = ANY(${companies}::uuid[])`);
     }
     if (partyType === PartyType.SALE && query.contractorId?.length) {
       const parties = bind(query.contractorId);
@@ -368,6 +376,7 @@ export class InvoiceLedgerService {
       const parties = bind(query.vendorId);
       invoice.push(`i."vendorId" = ANY(${parties}::uuid[])`);
       transfer.push(`bt."vendorId" = ANY(${parties}::uuid[])`);
+      advance.push(`a."vendorId" = ANY(${parties}::uuid[])`);
     }
     const start = `${bind(period.from)}::date`;
     const end = `${bind(period.to)}::date`;
@@ -375,6 +384,7 @@ export class InvoiceLedgerService {
     const sql = invoiceLedgerBalanceQuery
       .replace('{invoiceWhere}', () => invoice.join(' AND '))
       .replace('{transferWhere}', () => transfer.join(' AND '))
+      .replace('{advanceWhere}', () => advance.join(' AND '))
       .replace(/{start}/g, () => start)
       .replace(/{end}/g, () => end);
     const [row] = await this.dataSource.query(sql, params);
@@ -388,6 +398,7 @@ export class InvoiceLedgerService {
       paidTransfers: toAmount(row?.paidTransfers),
       paidTds: toAmount(row?.paidTds),
       closing: toAmount(row?.closing),
+      advanceUnadjusted: toAmount(row?.advanceUnadjusted),
     };
   }
 
@@ -429,6 +440,7 @@ export class InvoiceLedgerService {
       paidTransfers: 0,
       paidTds: 0,
       closing: 0,
+      advanceUnadjusted: 0,
     };
   }
 
