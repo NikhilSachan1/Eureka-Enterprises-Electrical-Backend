@@ -78,12 +78,16 @@ export class GetInvoiceLedgerDto extends BaseGetDto {
   @IsIn(LEDGER_PAYMENT_STATUSES, { each: true })
   paymentStatus?: LedgerPaymentStatus[];
 
-  @ApiPropertyOptional({ description: 'Invoice date from (inclusive)' })
+  @ApiPropertyOptional({
+    description: 'Period from (inclusive) — applies to invoice dates and payment dates',
+  })
   @IsOptional()
   @IsDateString()
   dateFrom?: string;
 
-  @ApiPropertyOptional({ description: 'Invoice date to (inclusive)' })
+  @ApiPropertyOptional({
+    description: 'Period to (inclusive) — applies to invoice dates and payment dates',
+  })
   @IsOptional()
   @IsDateString()
   dateTo?: string;

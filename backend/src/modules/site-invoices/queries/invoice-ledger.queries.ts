@@ -1,11 +1,64 @@
 /**
+ * Regular (non-GST) bank transfers that paid one invoice. SALE transfers carry the invoice id;
+ * PURCHASE ones reach it through their booking — two indexed lookups (UNION ALL) rather than one
+ * OR, so neither has to scan every transfer.
+ */
+const invoiceTransfersSql = (invoiceId: string) => `
+      SELECT bt."transferDate", bt."transferAmount", bt."createdAt"
+        FROM bank_transfers bt
+       WHERE bt."invoiceId" = ${invoiceId}
+         AND bt."paymentType" = 'REGULAR' AND bt."deletedAt" IS NULL
+      UNION ALL
+      SELECT bt."transferDate", bt."transferAmount", bt."createdAt"
+        FROM book_payments bp
+        JOIN bank_transfers bt ON bt."bookPaymentId" = bp."id"
+       WHERE bp."invoiceId" = ${invoiceId} AND bp."deletedAt" IS NULL
+         AND bt."paymentType" = 'REGULAR' AND bt."deletedAt" IS NULL`;
+
+/**
+ * Paid columns of `base` when no period is chosen: everything paid so far, from the invoice's
+ * running total.
+ */
+export const invoiceLedgerPaidAllTime = `
+      COALESCE(i."paidTotal", 0)::numeric AS "paidAmount",
+      0::numeric                          AS "paidEarlier",
+      false                               AS "isOutsidePeriod"`;
+
+/**
+ * Paid columns of `base` when a period (financial year / quarter / date range) is chosen, read
+ * from the transfers themselves so each counts on its transfer date:
+ *   paidAmount  = received / paid inside the period
+ *   paidEarlier = received / paid outside the period, up to its end (before it, or in a gap
+ *                 between two chosen quarters)
+ * Transfers after the period end are left out, so the outstanding is as at the period end.
+ * `{transferInPeriod}` / `{transferUpToEnd}` are conditions on `t."transferDate"`,
+ * `{invoiceInPeriod}` one on `i."invoiceDate"`.
+ */
+export const invoiceLedgerPaidInPeriod = `
+      pp."paidInPeriod"                     AS "paidAmount",
+      pp."paidToEnd" - pp."paidInPeriod"    AS "paidEarlier",
+      NOT COALESCE({invoiceInPeriod}, false) AS "isOutsidePeriod"`;
+
+export const invoiceLedgerPeriodPaidJoin = `
+    LEFT JOIN LATERAL (
+      SELECT
+        COALESCE(SUM(t."transferAmount") FILTER (WHERE {transferInPeriod}), 0)::numeric AS "paidInPeriod",
+        COALESCE(SUM(t."transferAmount") FILTER (WHERE {transferUpToEnd}), 0)::numeric  AS "paidToEnd"
+      FROM (${invoiceTransfersSql('i."id"')}) t
+    ) pp ON true`;
+
+/**
  * Invoice ledger SQL. `{where}` is filled with the invoice-level conditions and `{ledgerWhere}`
- * with the conditions on computed columns (quarter, payment status); both are built from
+ * with the conditions on computed columns (quarter, payment status); `{paidColumns}` /
+ * `{paidJoin}` with the all-time or the period paid columns above. All are built from
  * whitelisted fragments and bound parameters only.
+ *
+ * With a period, a row is an invoice dated in it, or an invoice from another period that was
+ * paid / received in it (`isOutsidePeriod`) — so the period's payments are all in the ledger.
  *
  * Amount rules match `buildInvoicePaymentSummary`, so the ledger agrees with the invoice screens:
  *   net payable = taxable − TDS + GST (GST left out when it is held)
- *   outstanding = net payable − advances adjusted − paid, never below zero
+ *   outstanding = net payable − advances adjusted − paid earlier − paid, never below zero
  * GST is split by the PO's tax type: CGST_SGST halves it, IGST keeps it whole.
  */
 export const invoiceLedgerCte = `
@@ -24,7 +77,7 @@ export const invoiceLedgerCte = `
       COALESCE(i."taxableAmount", 0)::numeric
         + COALESCE(i."gstAmount", 0)::numeric        AS "grossAmount",
       COALESCE(i."advanceSettledAmount", 0)::numeric AS "advanceAdjusted",
-      COALESCE(i."paidTotal", 0)::numeric            AS "paidAmount",
+      {paidColumns},
       COALESCE(po."gstType", 'CGST_SGST')            AS "gstType",
       po."poNumber",
       s."name"  AS "siteName",
@@ -45,6 +98,7 @@ export const invoiceLedgerCte = `
     LEFT JOIN purchase_orders po ON po."id" = i."poId"
     LEFT JOIN contractors ct     ON ct."id" = i."contractorId"
     LEFT JOIN vendors v          ON v."id" = i."vendorId"
+    {paidJoin}
     WHERE {where}
   ),
   amounts AS (
@@ -57,7 +111,9 @@ export const invoiceLedgerCte = `
   settled AS (
     SELECT
       a.*,
-      GREATEST(ROUND(a."netPayable" - a."advanceAdjusted" - a."paidAmount", 2), 0) AS "outstandingAmount"
+      GREATEST(
+        ROUND(a."netPayable" - a."advanceAdjusted" - a."paidEarlier" - a."paidAmount", 2), 0
+      ) AS "outstandingAmount"
     FROM amounts a
   ),
   ledger AS (
@@ -65,7 +121,7 @@ export const invoiceLedgerCte = `
       st.*,
       CASE
         WHEN st."outstandingAmount" = 0 THEN 'PAID'
-        WHEN st."paidAmount" + st."advanceAdjusted" > 0 THEN 'PARTIAL'
+        WHEN st."paidAmount" + st."paidEarlier" + st."advanceAdjusted" > 0 THEN 'PARTIAL'
         ELSE 'UNPAID'
       END AS "paymentStatus",
       CASE WHEN st."gstType" = 'IGST' THEN 0 ELSE ROUND(st."gstAmount" / 2, 2) END AS "cgstAmount",
@@ -79,9 +135,8 @@ export const invoiceLedgerCte = `
 `;
 
 /**
- * One page of ledger rows with the regular (non-GST) bank transfers that paid each invoice.
- * SALE transfers carry the invoice id; PURCHASE ones reach it through their booking — two indexed
- * lookups (UNION ALL) rather than one OR, so neither has to scan every transfer.
+ * One page of ledger rows with the regular (non-GST) bank transfers that paid each invoice —
+ * with a period, only the ones inside it (`{paymentPeriod}`, a condition on `t."transferDate"`).
  */
 export const invoiceLedgerPageQuery = `
   ${invoiceLedgerCte}
@@ -93,8 +148,8 @@ export const invoiceLedgerPageQuery = `
     END AS "financialYear",
     f."quarter", f."isGstHold", f."gstPercentage", f."tdsPercentage",
     f."taxableAmount", f."cgstAmount", f."sgstAmount", f."igstAmount", f."gstAmount",
-    f."grossAmount", f."tdsAmount", f."advanceAdjusted", f."paidAmount",
-    f."outstandingAmount", f."paymentStatus",
+    f."grossAmount", f."tdsAmount", f."advanceAdjusted", f."paidAmount", f."paidEarlier",
+    f."outstandingAmount", f."paymentStatus", f."isOutsidePeriod",
     f."poNumber", f."siteName", f."siteCity", f."siteState", f."companyName", f."partyName",
     pay."payments"
   FROM filtered f
@@ -106,18 +161,8 @@ export const invoiceLedgerPageQuery = `
       ),
       '[]'::json
     ) AS "payments"
-    FROM (
-      SELECT bt."transferDate", bt."transferAmount", bt."createdAt"
-        FROM bank_transfers bt
-       WHERE bt."invoiceId" = f."id"
-         AND bt."paymentType" = 'REGULAR' AND bt."deletedAt" IS NULL
-      UNION ALL
-      SELECT bt."transferDate", bt."transferAmount", bt."createdAt"
-        FROM book_payments bp
-        JOIN bank_transfers bt ON bt."bookPaymentId" = bp."id"
-       WHERE bp."invoiceId" = f."id" AND bp."deletedAt" IS NULL
-         AND bt."paymentType" = 'REGULAR' AND bt."deletedAt" IS NULL
-    ) t
+    FROM (${invoiceTransfersSql('f."id"')}) t
+    WHERE {paymentPeriod}
   ) pay ON true
   ORDER BY {orderBy}
   LIMIT {limit} OFFSET {offset}
@@ -145,6 +190,7 @@ export const invoiceLedgerSummaryQuery = `
           COALESCE(SUM("tdsAmount"), 0)         AS "tdsAmount",
           COALESCE(SUM("netPayable"), 0)        AS "netPayable",
           COALESCE(SUM("advanceAdjusted"), 0)   AS "advanceAdjusted",
+          COALESCE(SUM("paidEarlier"), 0)       AS "paidEarlier",
           COALESCE(SUM("paidAmount"), 0)        AS "paidAmount",
           COALESCE(SUM("outstandingAmount"), 0) AS "outstandingAmount"
         FROM filtered
@@ -157,7 +203,8 @@ export const invoiceLedgerSummaryQuery = `
           COALESCE(SUM("grossAmount"), 0)                       AS "billed",
           COALESCE(SUM("outstandingAmount"), 0)                 AS "outstanding"
         FROM filtered
-        WHERE "invoiceDate" IS NOT NULL
+        -- Only invoices billed in the period; one here just for its payment adds no billing.
+        WHERE "invoiceDate" IS NOT NULL AND NOT "isOutsidePeriod"
         GROUP BY 1
         ORDER BY 1 DESC
         LIMIT 12
@@ -214,7 +261,10 @@ export const invoiceLedgerSummaryQuery = `
 /**
  * Opening / billed / paid / closing of the party's account, the way Tally keeps it — never
  * narrowed by payment status or search, only by side, party, company, project and period.
- *   + an invoice, on its invoice date, at its full value: taxable + GST − TDS (held GST is still owed)
+ *   + an invoice, on its invoice date, at its gross value: basic + GST (held or not — held GST is
+ *     still owed)
+ *   − the TDS on that invoice, on its invoice date: deducted and deposited on the party's behalf,
+ *     so it settles the account just like a payment
  *   − every approved bank transfer, on its transfer date: invoice payments, advances, GST releases
  * An advance therefore counts the day it was paid; settling it against an invoice later moves no
  * money and is not counted again. `$start` / `$end` may be null (from the beginning / up to now).
@@ -223,8 +273,9 @@ export const invoiceLedgerSummaryQuery = `
 export const invoiceLedgerBalanceQuery = `
   WITH inv AS (
     SELECT i."invoiceDate"::date AS d,
-           COALESCE(i."taxableAmount", 0)::numeric + COALESCE(i."gstAmount", 0)::numeric
-             - COALESCE(i."tdsAmount", 0)::numeric AS amt
+           COALESCE(i."taxableAmount", 0)::numeric AS basic,
+           COALESCE(i."gstAmount", 0)::numeric     AS gst,
+           COALESCE(i."tdsAmount", 0)::numeric     AS tds
       FROM site_invoices i
       INNER JOIN sites s ON s."id" = i."siteId"
      WHERE i."invoiceDate" IS NOT NULL AND {invoiceWhere}
@@ -235,14 +286,30 @@ export const invoiceLedgerBalanceQuery = `
       INNER JOIN sites s ON s."id" = bt."siteId"
      WHERE {transferWhere}
   ),
-  totals AS (
+  before AS (
     SELECT
-      (SELECT COALESCE(SUM(amt), 0) FROM inv WHERE {start} IS NOT NULL AND d < {start})
-        - (SELECT COALESCE(SUM(amt), 0) FROM pay WHERE {start} IS NOT NULL AND d < {start}) AS opening,
-      (SELECT COALESCE(SUM(amt), 0) FROM inv
-        WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})) AS billed,
-      (SELECT COALESCE(SUM(amt), 0) FROM pay
-        WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})) AS paid
+      (SELECT COALESCE(SUM(basic + gst - tds), 0) FROM inv WHERE {start} IS NOT NULL AND d < {start})
+        - (SELECT COALESCE(SUM(amt), 0) FROM pay WHERE {start} IS NOT NULL AND d < {start}) AS opening
+  ),
+  inv_period AS (
+    SELECT
+      COALESCE(SUM(basic), 0) AS "billedBasic",
+      COALESCE(SUM(gst), 0)   AS "billedGst",
+      COALESCE(SUM(tds), 0)   AS "paidTds"
+    FROM inv
+    WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
+  ),
+  pay_period AS (
+    SELECT COALESCE(SUM(amt), 0) AS "paidTransfers"
+    FROM pay
+    WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
   )
-  SELECT opening, billed, paid, opening + billed - paid AS closing FROM totals
+  SELECT
+    b.opening,
+    ip."billedBasic", ip."billedGst",
+    ip."billedBasic" + ip."billedGst"   AS billed,
+    pp."paidTransfers", ip."paidTds",
+    pp."paidTransfers" + ip."paidTds"   AS paid,
+    b.opening + ip."billedBasic" + ip."billedGst" - pp."paidTransfers" - ip."paidTds" AS closing
+  FROM before b, inv_period ip, pay_period pp
 `;

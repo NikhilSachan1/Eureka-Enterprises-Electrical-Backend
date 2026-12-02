@@ -20,6 +20,9 @@ export const LEDGER_AMOUNT_FIELDS = [
   'tdsAmount',
   'netPayable',
   'advanceAdjusted',
+  /** With a period filter: paid / received against the invoice outside the period, up to its end. */
+  'paidEarlier',
+  /** Paid / received — inside the period when a period filter is set, else everything so far. */
   'paidAmount',
   'outstandingAmount',
 ] as const;
