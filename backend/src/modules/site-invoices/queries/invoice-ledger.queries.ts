@@ -78,6 +78,7 @@ export const invoiceLedgerCte = `
         + COALESCE(i."gstAmount", 0)::numeric        AS "grossAmount",
       COALESCE(i."advanceSettledAmount", 0)::numeric AS "advanceAdjusted",
       {paidColumns},
+      COALESCE(i."paidTotal", 0)::numeric            AS "paidToDate",
       COALESCE(po."gstType", 'CGST_SGST')            AS "gstType",
       po."poNumber",
       s."name"  AS "siteName",
@@ -119,9 +120,12 @@ export const invoiceLedgerCte = `
   ledger AS (
     SELECT
       st.*,
+      -- Status is where the bill stands today, whatever period is chosen: a bill paid off in a
+      -- later year reads PAID even in the year it was raised (its outstanding there is still as
+      -- at that period end).
       CASE
-        WHEN st."outstandingAmount" = 0 THEN 'PAID'
-        WHEN st."paidAmount" + st."paidEarlier" + st."advanceAdjusted" > 0 THEN 'PARTIAL'
+        WHEN ROUND(st."netPayable" - st."advanceAdjusted" - st."paidToDate", 2) <= 0 THEN 'PAID'
+        WHEN st."paidToDate" + st."advanceAdjusted" > 0 THEN 'PARTIAL'
         ELSE 'UNPAID'
       END AS "paymentStatus",
       CASE WHEN st."gstType" = 'IGST' THEN 0 ELSE ROUND(st."gstAmount" / 2, 2) END AS "cgstAmount",
