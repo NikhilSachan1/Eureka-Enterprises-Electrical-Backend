@@ -1833,7 +1833,8 @@ export class PaymentSheetService {
         {
           itemStatus: PaymentSheetItemStatus.PAID,
           paidAmount: amount,
-          paidAt: new Date(),
+          // The date picked on Record Payment (vendor: the transfer date), not the click time.
+          paidAt: this.toPaidAt(dto.paidDate ?? dto.transfers?.[0]?.transferDate),
           paidBy: user.id,
           paymentRef,
           utrNumber,
@@ -2022,6 +2023,7 @@ export class PaymentSheetService {
       input.userId,
       Number(input.amount),
       input,
+      input.expenseDate,
     );
     return this.runDirectPayment(
       record,
@@ -2044,6 +2046,7 @@ export class PaymentSheetService {
       input.userId,
       Number(input.fuelAmount),
       input,
+      input.fillDate,
     );
     return this.runDirectPayment(
       record,
@@ -2080,6 +2083,7 @@ export class PaymentSheetService {
       bankSnapshot: await this.vendorBankSnapshot(bookPayment.vendorId),
       paidFromAccountId: dto.paidFromAccountId ?? null,
       utrNumber: dto.utrNumber ?? null,
+      paidAt: this.toPaidAt(dto.transferDate),
       remarks: this.userNote(dto.remarks),
       bookPaymentId: dto.bookPaymentId,
     };
@@ -2103,6 +2107,7 @@ export class PaymentSheetService {
     userId: string,
     amount: number,
     input: { paidFromAccountId?: string; transactionId?: string; description?: string },
+    paidDate: Date | string | null | undefined,
   ): Promise<DirectSheetRecord> {
     return {
       sourceType,
@@ -2114,8 +2119,15 @@ export class PaymentSheetService {
       bankSnapshot: await this.userBankSnapshot(userId),
       paidFromAccountId: input.paidFromAccountId ?? null,
       utrNumber: input.transactionId ?? null,
+      paidAt: this.toPaidAt(paidDate),
       remarks: this.userNote(input.description),
     };
+  }
+
+  /** `paidAt` for a line: the date the user picked (expense / fill / transfer / paid date); now if none. */
+  private toPaidAt(value: Date | string | null | undefined): Date {
+    const date = value ? new Date(value) : null;
+    return date && !isNaN(date.getTime()) ? date : new Date();
   }
 
   private async runDirectPayment(
@@ -2307,7 +2319,7 @@ export class PaymentSheetService {
         {
           itemStatus: PaymentSheetItemStatus.PAID,
           paidAmount: record.amount,
-          paidAt: now,
+          paidAt: record.paidAt,
           paidBy: user.id,
           paymentRef,
           utrNumber: record.utrNumber,

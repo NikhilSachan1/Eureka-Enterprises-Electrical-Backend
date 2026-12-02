@@ -30,6 +30,8 @@ export interface DirectSheetRecord {
   bankSnapshot: BankSnapshot | null;
   paidFromAccountId: string | null;
   utrNumber: string | null;
+  /** When the money went out — the expense / fill / transfer date picked on the form. */
+  paidAt: Date;
   remarks: string | null;
   /** Vendor only: the book payment being settled. */
   bookPaymentId?: string;
