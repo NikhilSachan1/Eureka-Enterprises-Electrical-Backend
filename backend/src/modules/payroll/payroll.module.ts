@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PayrollEntity } from './entities/payroll.entity';
+import { PayrollStatusLogEntity } from './entities/payroll-status-log.entity';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 import { PayrollRepository } from './payroll.repository';
@@ -16,7 +17,7 @@ import { EmailModule } from '../common/email/email.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PayrollEntity]),
+    TypeOrmModule.forFeature([PayrollEntity, PayrollStatusLogEntity]),
     SharedModule,
     ConfigurationsModule,
     ConfigSettingsModule,

@@ -143,8 +143,17 @@ export class PayrollEntity extends BaseEntity {
   @Column({ type: 'timestamp', nullable: true })
   approvedAt: Date;
 
+  @Column({ type: 'uuid', nullable: true })
+  paidBy: string | null;
+
   @Column({ type: 'timestamp', nullable: true })
   paidAt: Date;
+
+  @Column({ type: 'uuid', nullable: true })
+  cancelledBy: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  cancelledAt: Date | null;
 
   @Column({ type: 'text', nullable: true })
   remarks: string;
@@ -171,4 +180,16 @@ export class PayrollEntity extends BaseEntity {
   @ManyToOne(() => UserEntity)
   @JoinColumn({ name: 'approvedBy' })
   approver: UserEntity;
+
+  @ManyToOne(() => UserEntity)
+  @JoinColumn({ name: 'createdBy' })
+  generator: UserEntity;
+
+  @ManyToOne(() => UserEntity)
+  @JoinColumn({ name: 'paidBy' })
+  payer: UserEntity;
+
+  @ManyToOne(() => UserEntity)
+  @JoinColumn({ name: 'cancelledBy' })
+  canceller: UserEntity;
 }

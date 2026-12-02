@@ -6,6 +6,16 @@ export enum PayrollStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** What happened to a payroll, one row per event in payroll_status_logs. */
+export enum PayrollLogAction {
+  GENERATED = 'GENERATED',
+  EDITED = 'EDITED',
+  STATUS_CHANGED = 'STATUS_CHANGED',
+  APPROVED = 'APPROVED',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+}
+
 /** The permission each target status on `POST /payroll/bulk-status-update` needs. */
 export const PAYROLL_STATUS_PERMISSIONS: Partial<Record<PayrollStatus, string>> = {
   [PayrollStatus.APPROVED]: 'payroll.approve',

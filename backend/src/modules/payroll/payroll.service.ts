@@ -15,7 +15,13 @@ import { PayslipService } from './payslip/payslip.service';
 import { PayrollCalculationService } from './payroll-calculation.service';
 import { GenerateBulkPayrollDto, GetPayrollDto, PatchPayrollDto } from './dto';
 import { PayrollEntity } from './entities/payroll.entity';
-import { PayrollStatus, PAYROLL_ERRORS, PAYROLL_RESPONSES } from './constants/payroll.constants';
+import {
+  PayrollLogAction,
+  PayrollStatus,
+  PAYROLL_ERRORS,
+  PAYROLL_RESPONSES,
+} from './constants/payroll.constants';
+import { PayrollLogChanges } from './entities/payroll-status-log.entity';
 import { buildPayrollEligibleUsersQuery } from './queries/payroll.queries';
 import { daysInMonth, monthEnd, monthStart } from './engine/payroll-dates';
 import { PayrollWorkResult } from './types/payroll-snapshot.types';
@@ -61,7 +67,13 @@ export class PayrollService {
     const work = await this.payrollCalculationService.calculate(userId, month, year, {
       strict: true,
     });
-    return this.payrollRepository.create(this.toEntity(work, generatedBy, initialStatus));
+    const payroll = await this.payrollRepository.create(
+      this.toEntity(work, generatedBy, initialStatus),
+    );
+    await this.logActivity(payroll.id, PayrollLogAction.GENERATED, generatedBy, {
+      toStatus: initialStatus,
+    });
+    return payroll;
   }
 
   async generateBulkPayroll(
@@ -144,6 +156,12 @@ export class PayrollService {
     return payroll;
   }
 
+  /** Activity timeline of a payroll (same access as opening it). */
+  async getTimeline(id: string, user: { id: string; role?: string }) {
+    await this.findOneFor(id, user);
+    return this.payrollRepository.findLogs(id);
+  }
+
   /** Employees and drivers may open only their own payroll. */
   async findOneFor(id: string, user: { id: string; role?: string }): Promise<PayrollEntity> {
     const payroll = await this.findOne(id);
@@ -186,6 +204,7 @@ export class PayrollService {
     > = { ...(payroll.manualOverrides ?? {}) };
 
     const updates: Partial<PayrollEntity> = { updatedBy: editedBy };
+    const changes: PayrollLogChanges = {};
 
     for (const field of EDITABLE_FIELDS) {
       if (dto[field] === undefined) continue;
@@ -196,6 +215,7 @@ export class PayrollService {
       const originalValue = overrides[field]?.original ?? current;
       overrides[field] = { original: originalValue, value: incoming, editedBy, editedAt: now };
       (updates as Record<string, unknown>)[field] = incoming;
+      if (incoming !== current) changes[field] = { from: current, to: incoming };
     }
 
     updates.manualOverrides = overrides;
@@ -223,6 +243,12 @@ export class PayrollService {
     updates.netPayable = grossEarnings - totalDeductions;
 
     await this.payrollRepository.update({ id }, updates);
+    await this.logActivity(id, PayrollLogAction.EDITED, editedBy, {
+      fromStatus: payroll.status,
+      toStatus: payroll.status,
+      remarks: dto.remarks ?? null,
+      changes: Object.keys(changes).length ? changes : null,
+    });
     return this.findOne(id);
   }
 
@@ -266,8 +292,15 @@ export class PayrollService {
           status: PayrollStatus.CANCELLED,
           remarks: reason || payroll.remarks,
           updatedBy: cancelledBy,
+          cancelledBy,
+          cancelledAt: new Date(),
         },
       );
+      await this.logActivity(id, PayrollLogAction.CANCELLED, cancelledBy, {
+        fromStatus: payroll.status,
+        toStatus: PayrollStatus.CANCELLED,
+        remarks: reason || null,
+      });
       results.success++;
     }
     return results;
@@ -295,9 +328,16 @@ export class PayrollService {
           update.approvedBy = updatedBy;
           update.approvedAt = new Date();
         } else if (targetStatus === PayrollStatus.PAID) {
+          update.paidBy = updatedBy;
           update.paidAt = new Date();
         }
         await this.payrollRepository.update({ id }, update);
+        if (payroll.status !== targetStatus) {
+          await this.logActivity(id, this.statusLogAction(targetStatus), updatedBy, {
+            fromStatus: payroll.status,
+            toStatus: targetStatus,
+          });
+        }
 
         if (targetStatus === PayrollStatus.PAID) {
           this.payslipService
@@ -403,6 +443,34 @@ export class PayrollService {
       generatedAt: new Date(),
       createdBy: generatedBy,
     };
+  }
+
+  private logActivity(
+    payrollId: string,
+    action: PayrollLogAction,
+    actedBy: string,
+    details: {
+      fromStatus?: string | null;
+      toStatus?: string | null;
+      remarks?: string | null;
+      changes?: PayrollLogChanges | null;
+    } = {},
+  ) {
+    return this.payrollRepository.createLog({
+      payrollId,
+      action,
+      fromStatus: details.fromStatus ?? null,
+      toStatus: details.toStatus ?? null,
+      remarks: details.remarks ?? null,
+      changes: details.changes ?? null,
+      createdBy: actedBy,
+    });
+  }
+
+  private statusLogAction(status: PayrollStatus): PayrollLogAction {
+    if (status === PayrollStatus.APPROVED) return PayrollLogAction.APPROVED;
+    if (status === PayrollStatus.PAID) return PayrollLogAction.PAID;
+    return PayrollLogAction.STATUS_CHANGED;
   }
 
   private findActive(userId: string, month: number, year: number) {

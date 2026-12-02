@@ -174,6 +174,14 @@ export class PayrollController {
     return await this.payrollRulesService.deleteVersion(id, req?.user?.id);
   }
 
+  @Get(':id/timeline')
+  @ApiOperation({
+    summary: 'Activity timeline of a payroll (generated, edited, approved, paid, cancelled)',
+  })
+  async timeline(@Param('id') id: string, @Request() req: any) {
+    return await this.payrollService.getTimeline(id, req?.user);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get payroll by ID' })
   async findOne(@Param('id') id: string, @Request() req: any) {

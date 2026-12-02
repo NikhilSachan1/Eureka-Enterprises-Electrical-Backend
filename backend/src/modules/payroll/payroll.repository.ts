@@ -2,6 +2,7 @@ import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityManager, FindOneOptions, FindOptionsWhere } from 'typeorm';
 import { PayrollEntity } from './entities/payroll.entity';
+import { PayrollStatusLogEntity } from './entities/payroll-status-log.entity';
 import { GetPayrollDto } from './dto';
 import { SortOrder, DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { UtilityService } from 'src/utils/utility/utility.service';
@@ -11,6 +12,8 @@ export class PayrollRepository {
   constructor(
     @InjectRepository(PayrollEntity)
     private readonly repository: Repository<PayrollEntity>,
+    @InjectRepository(PayrollStatusLogEntity)
+    private readonly logRepository: Repository<PayrollStatusLogEntity>,
     private readonly utilityService: UtilityService,
   ) {}
 
@@ -18,6 +21,45 @@ export class PayrollRepository {
     try {
       const repo = entityManager ? entityManager.getRepository(PayrollEntity) : this.repository;
       return await repo.save(data);
+    } catch (error) {
+      throw new InternalServerErrorException(error);
+    }
+  }
+
+  async createLog(data: Partial<PayrollStatusLogEntity>, entityManager?: EntityManager) {
+    try {
+      const repo = entityManager
+        ? entityManager.getRepository(PayrollStatusLogEntity)
+        : this.logRepository;
+      return await repo.save(repo.create(data));
+    } catch (error) {
+      throw new InternalServerErrorException(error);
+    }
+  }
+
+  /** Activity of one payroll, oldest first, with who did each step. */
+  async findLogs(payrollId: string) {
+    try {
+      return await this.logRepository
+        .createQueryBuilder('log')
+        .leftJoin('log.createdByUser', 'actor')
+        .select([
+          'log.id',
+          'log.payrollId',
+          'log.action',
+          'log.fromStatus',
+          'log.toStatus',
+          'log.remarks',
+          'log.changes',
+          'log.createdBy',
+          'log.createdAt',
+          'actor.id',
+          'actor.firstName',
+          'actor.lastName',
+        ])
+        .where('log.payrollId = :payrollId', { payrollId })
+        .orderBy('log.createdAt', 'ASC')
+        .getMany();
     } catch (error) {
       throw new InternalServerErrorException(error);
     }
@@ -41,6 +83,10 @@ export class PayrollRepository {
         .createQueryBuilder('payroll')
         .leftJoinAndSelect('payroll.user', 'user')
         .leftJoinAndSelect('payroll.salaryStructure', 'salary')
+        .leftJoin('payroll.generator', 'generator')
+        .leftJoin('payroll.approver', 'approver')
+        .leftJoin('payroll.payer', 'payer')
+        .leftJoin('payroll.canceller', 'canceller')
         .select([
           'payroll',
           'user.id',
@@ -51,6 +97,12 @@ export class PayrollRepository {
           'salary.id',
           'salary.grossSalary',
           'salary.netSalary',
+          // Who moved it through each status, for the list's status timeline
+          ...['generator', 'approver', 'payer', 'canceller'].flatMap((alias) => [
+            `${alias}.id`,
+            `${alias}.firstName`,
+            `${alias}.lastName`,
+          ]),
         ]);
 
       if (userId) {
