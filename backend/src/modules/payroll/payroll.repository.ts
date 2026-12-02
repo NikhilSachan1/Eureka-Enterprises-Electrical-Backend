@@ -1,8 +1,9 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, EntityManager, FindOneOptions, FindOptionsWhere } from 'typeorm';
+import { Repository, EntityManager, FindOneOptions, FindOptionsWhere, In, Not } from 'typeorm';
 import { PayrollEntity } from './entities/payroll.entity';
 import { PayrollStatusLogEntity } from './entities/payroll-status-log.entity';
+import { PayrollStatus } from './constants/payroll.constants';
 import { GetPayrollDto } from './dto';
 import { SortOrder, DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { UtilityService } from 'src/utils/utility/utility.service';
@@ -130,10 +131,38 @@ export class PayrollRepository {
         )
         .getManyAndCount();
 
-      return this.utilityService.listResponse(records, totalRecords);
+      const withActive = await this.markReplacedByActive(repo, records);
+      return this.utilityService.listResponse(withActive, totalRecords);
     } catch (error) {
       throw new InternalServerErrorException(error);
     }
+  }
+
+  /**
+   * Flags cancelled payroll whose employee already has a non-cancelled payroll for the same
+   * month (it was generated again), so the screen does not offer "generate again" twice.
+   */
+  private async markReplacedByActive(repo: Repository<PayrollEntity>, records: PayrollEntity[]) {
+    const cancelled = records.filter((r) => r.status === PayrollStatus.CANCELLED);
+    if (!cancelled.length) {
+      return records.map((r) => ({ ...r, hasActivePayroll: false }));
+    }
+
+    const active = await repo.find({
+      select: { userId: true, month: true, year: true },
+      where: {
+        userId: In([...new Set(cancelled.map((r) => r.userId))]),
+        status: Not(PayrollStatus.CANCELLED),
+      },
+    });
+    const key = (r: Pick<PayrollEntity, 'userId' | 'month' | 'year'>) =>
+      `${r.userId}:${r.month}:${r.year}`;
+    const activeKeys = new Set(active.map(key));
+
+    return records.map((r) => ({
+      ...r,
+      hasActivePayroll: r.status === PayrollStatus.CANCELLED && activeKeys.has(key(r)),
+    }));
   }
 
   async update(
