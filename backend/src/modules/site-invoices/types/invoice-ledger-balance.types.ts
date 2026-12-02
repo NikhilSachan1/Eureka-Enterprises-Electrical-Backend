@@ -19,4 +19,9 @@ export interface LedgerBalance extends LedgerBalancePeriod {
   paidTransfers: number;
   paidTds: number;
   closing: number;
+  /**
+   * Advances paid by the period end and not yet adjusted against an invoice: in the closing, on
+   * no invoice row. Bridges the invoice-wise outstanding to the closing.
+   */
+  advanceUnadjusted: number;
 }

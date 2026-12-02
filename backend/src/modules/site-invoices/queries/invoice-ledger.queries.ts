@@ -307,13 +307,31 @@ export const invoiceLedgerBalanceQuery = `
     SELECT COALESCE(SUM(amt), 0) AS "paidTransfers"
     FROM pay
     WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
+  ),
+  -- Advances paid by the period end and not yet adjusted against any invoice. They are in the
+  -- closing balance but on no invoice row, so they are what bridges invoice-wise outstanding
+  -- and the account closing.
+  adv AS (
+    SELECT COALESCE(SUM(GREATEST(p.paid - COALESCE(a."settledAmount", 0), 0)), 0) AS "advanceUnadjusted"
+      FROM advance_payments a
+      INNER JOIN sites s ON s."id" = a."siteId"
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(SUM(bt."transferAmount"), 0)::numeric AS paid
+          FROM book_payments bp
+          JOIN bank_transfers bt ON bt."bookPaymentId" = bp."id"
+         WHERE bp."advancePaymentId" = a."id" AND bp."deletedAt" IS NULL
+           AND bt."deletedAt" IS NULL AND bt."approvalStatus" = 'APPROVED'
+           AND ({end} IS NULL OR bt."transferDate"::date <= {end})
+      ) p
+     WHERE {advanceWhere}
   )
   SELECT
+    adv."advanceUnadjusted",
     b.opening,
     ip."billedBasic", ip."billedGst",
     ip."billedBasic" + ip."billedGst"   AS billed,
     pp."paidTransfers", ip."paidTds",
     pp."paidTransfers" + ip."paidTds"   AS paid,
     b.opening + ip."billedBasic" + ip."billedGst" - pp."paidTransfers" - ip."paidTds" AS closing
-  FROM before b, inv_period ip, pay_period pp
+  FROM before b, inv_period ip, pay_period pp, adv
 `;
