@@ -19,12 +19,14 @@ import {
 import { LedgerBalance, LedgerBalancePeriod } from './types/invoice-ledger-balance.types';
 import { InvoiceLedgerDocumentService } from './invoice-ledger-document.service';
 import { LedgerPdfRow } from './types/invoice-ledger-pdf.types';
+import { LedgerStatement, LedgerStatementEntry } from './types/invoice-ledger-statement.types';
 import {
   invoiceLedgerBalanceQuery,
   invoiceLedgerPageQuery,
   invoiceLedgerPaidAllTime,
   invoiceLedgerPaidInPeriod,
   invoiceLedgerPeriodPaidJoin,
+  invoiceLedgerStatementQuery,
   invoiceLedgerSummaryQuery,
 } from './queries/invoice-ledger.queries';
 import { roundInr } from 'src/modules/common/financials/amount-format.helper';
@@ -346,13 +348,134 @@ export class InvoiceLedgerService {
       params.push(value);
       return `$${params.length}`;
     };
+    const { invoice, transfer, advance } = this.buildAccountFilters(
+      query,
+      partyType,
+      siteIds,
+      bind,
+    );
+    const start = `${bind(period.from)}::date`;
+    const end = `${bind(period.to)}::date`;
 
+    const sql = invoiceLedgerBalanceQuery
+      .replace('{invoiceWhere}', () => invoice.join(' AND '))
+      .replace('{transferWhere}', () => transfer.join(' AND '))
+      .replace('{advanceWhere}', () => advance.join(' AND '))
+      .replace(/{start}/g, () => start)
+      .replace(/{end}/g, () => end);
+    const [row] = await this.dataSource.query(sql, params);
+    return {
+      ...period,
+      opening: toAmount(row?.opening),
+      billed: toAmount(row?.billed),
+      billedBasic: toAmount(row?.billedBasic),
+      billedGst: toAmount(row?.billedGst),
+      paid: toAmount(row?.paid),
+      paidTransfers: toAmount(row?.paidTransfers),
+      paidTds: toAmount(row?.paidTds),
+      closing: toAmount(row?.closing),
+      advanceUnadjusted: toAmount(row?.advanceUnadjusted),
+    };
+  }
+
+  /**
+   * The account statement (Marg / Tally style): every bill, TDS, payment and GST transfer of the
+   * party account in date order with a running balance, one page of it, plus opening, totals and
+   * closing. Same scope as the account balance — party, company, project and period; payment
+   * status and search do not apply to an account.
+   */
+  async getStatement(
+    query: GetInvoiceLedgerDto,
+    partyType: PartyType,
+    userId: string,
+    activeRole?: string,
+  ): Promise<LedgerStatement> {
+    const { page = DefaultPaginationValues.PAGE, pageSize = DefaultPaginationValues.PAGE_SIZE } =
+      query;
+    const period = this.resolveBalancePeriod(query);
+    const siteIds = await resolveReadableSiteFilter(
+      this.dataSource,
+      userId,
+      activeRole,
+      query.siteId,
+    );
+    if (siteIds?.length === 0) {
+      return {
+        ...period,
+        opening: 0,
+        totalIn: 0,
+        totalOut: 0,
+        closing: 0,
+        totalRecords: 0,
+        records: [],
+      };
+    }
+
+    const params: unknown[] = [];
+    const bind = (value: unknown) => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+    const { invoice, transfer } = this.buildAccountFilters(query, partyType, siteIds, bind);
+    const start = `${bind(period.from)}::date`;
+    const end = `${bind(period.to)}::date`;
+    const limit = bind(pageSize);
+    const offset = bind((page - 1) * pageSize);
+
+    const sql = invoiceLedgerStatementQuery
+      .replace('{invoiceWhere}', () => invoice.join(' AND '))
+      .replace('{transferWhere}', () => transfer.join(' AND '))
+      .replace(/{start}/g, () => start)
+      .replace(/{end}/g, () => end)
+      .replace('{limit}', () => limit)
+      .replace('{offset}', () => offset);
+    const [row] = await this.dataSource.query(sql, params);
+
+    const opening = toAmount(row?.opening);
+    const totalIn = toAmount(row?.totalIn);
+    const totalOut = toAmount(row?.totalOut);
+    const records: LedgerStatementEntry[] = (row?.records ?? []).map(
+      (r: Record<string, unknown>) => ({
+        date: r.date as string,
+        kind: r.kind as LedgerStatementEntry['kind'],
+        ref: (r.ref as string) ?? null,
+        party: (r.party as string) ?? null,
+        amountIn: toAmount(r.amountIn),
+        amountOut: toAmount(r.amountOut),
+        balance: toAmount(r.balance),
+        info: (r.info as Record<string, unknown>) ?? {},
+      }),
+    );
+    return {
+      ...period,
+      opening,
+      totalIn,
+      totalOut,
+      closing: roundInr(opening + totalIn - totalOut),
+      totalRecords: Number(row?.totalRecords ?? 0),
+      records,
+    };
+  }
+
+  /**
+   * Conditions on invoices (`i`, `s`), approved transfers (`bt`, `s`) and approved advances
+   * (`a`, `s`) for the party account: side, party, company and project. Shared by the account
+   * balance and the account statement so the two always agree.
+   */
+  private buildAccountFilters(
+    query: GetInvoiceLedgerDto,
+    partyType: PartyType,
+    siteIds: string[] | null,
+    bind: (value: unknown) => string,
+  ) {
     const invoice = ['i."deletedAt" IS NULL', `i."partyType" = ${bind(partyType)}`];
     invoice.push(`i."approvalStatus" <> ${bind(FinancialApprovalStatus.REJECTED)}`);
     // Advances are paid only to vendors; the contractor side has none.
     const advance = [
       'a."deletedAt" IS NULL',
-      `a."approvalStatus" = ${bind(FinancialApprovalStatus.APPROVED)}`,
+      // A fixed constant, not bound: the statement uses no advance condition, and an unused bound
+      // parameter would fail ("could not determine data type").
+      `a."approvalStatus" = '${FinancialApprovalStatus.APPROVED}'`,
     ];
     if (partyType !== PartyType.PURCHASE) advance.push('FALSE');
     const transfer = [
@@ -383,28 +506,7 @@ export class InvoiceLedgerService {
       transfer.push(`bt."vendorId" = ANY(${parties}::uuid[])`);
       advance.push(`a."vendorId" = ANY(${parties}::uuid[])`);
     }
-    const start = `${bind(period.from)}::date`;
-    const end = `${bind(period.to)}::date`;
-
-    const sql = invoiceLedgerBalanceQuery
-      .replace('{invoiceWhere}', () => invoice.join(' AND '))
-      .replace('{transferWhere}', () => transfer.join(' AND '))
-      .replace('{advanceWhere}', () => advance.join(' AND '))
-      .replace(/{start}/g, () => start)
-      .replace(/{end}/g, () => end);
-    const [row] = await this.dataSource.query(sql, params);
-    return {
-      ...period,
-      opening: toAmount(row?.opening),
-      billed: toAmount(row?.billed),
-      billedBasic: toAmount(row?.billedBasic),
-      billedGst: toAmount(row?.billedGst),
-      paid: toAmount(row?.paid),
-      paidTransfers: toAmount(row?.paidTransfers),
-      paidTds: toAmount(row?.paidTds),
-      closing: toAmount(row?.closing),
-      advanceUnadjusted: toAmount(row?.advanceUnadjusted),
-    };
+    return { invoice, transfer, advance };
   }
 
   /**

@@ -352,3 +352,103 @@ export const invoiceLedgerBalanceQuery = `
     b.opening + ip."billedBasic" + ip."billedGst" - pp."paidTransfers" - ip."paidTds" AS closing
   FROM before b, inv_period ip, pay_period pp, adv
 `;
+
+/**
+ * Account statement, the way Marg / Tally print a party ledger: every voucher in date order with
+ * a running balance. Same scope and amounts as the balance query above, so its opening and
+ * closing are the account balance:
+ *   BILL    + gross value (basic + GST, held or not), on the invoice date
+ *   TDS     − the bill's TDS, on the invoice date
+ *   PAYMENT − approved bank transfers (invoice payments and advances), one voucher per party,
+ *             date and UTR, so a bulk payment split across bills reads as one line with the bills
+ *             it paid in its narration
+ *   GST     − approved GST transfers (held GST released / received), grouped the same way
+ * Within a day: bills, then TDS, then payments. `{invoiceWhere}` / `{transferWhere}` are the
+ * balance query's; `{start}` / `{end}` may be null. Balance positive = still owed.
+ */
+export const invoiceLedgerStatementQuery = `
+  WITH bills AS (
+    SELECT i."invoiceDate"::date AS d, 0 AS ord, i."createdAt" AS ts, i."id"::text AS uid,
+           'BILL' AS kind, i."invoiceNumber" AS ref, COALESCE(ct."name", v."name") AS party,
+           COALESCE(i."taxableAmount", 0)::numeric + COALESCE(i."gstAmount", 0)::numeric AS "amountIn",
+           0::numeric AS "amountOut",
+           COALESCE(i."tdsAmount", 0)::numeric AS tds,
+           json_build_object(
+             'basic', COALESCE(i."taxableAmount", 0), 'gst', COALESCE(i."gstAmount", 0),
+             'gstPercentage', i."gstPercentage", 'gstType', COALESCE(po."gstType", 'CGST_SGST'),
+             'isGstHold', i."isGstHold", 'tdsPercentage', i."tdsPercentage",
+             'poNumber', po."poNumber", 'siteName', s."name"
+           ) AS info
+      FROM site_invoices i
+      INNER JOIN sites s           ON s."id" = i."siteId"
+      LEFT JOIN purchase_orders po ON po."id" = i."poId"
+      LEFT JOIN contractors ct     ON ct."id" = i."contractorId"
+      LEFT JOIN vendors v          ON v."id" = i."vendorId"
+     WHERE i."invoiceDate" IS NOT NULL AND {invoiceWhere}
+  ),
+  tds AS (
+    SELECT d, 1 AS ord, ts, uid, 'TDS' AS kind, ref, party, 0::numeric AS "amountIn", tds AS "amountOut",
+           json_build_object('basic', info->'basic', 'tdsPercentage', info->'tdsPercentage') AS info
+      FROM bills WHERE tds > 0
+  ),
+  transfers AS (
+    SELECT bt."transferDate"::date AS d, bt."createdAt" AS ts, bt."id"::text AS uid,
+           CASE WHEN bt."paymentType" = 'GST' THEN 'GST' ELSE 'PAYMENT' END AS kind,
+           bt."utrNumber" AS utr, bt."vendorId", bt."contractorId",
+           COALESCE(ct."name", v."name") AS party, bt."transferAmount"::numeric AS amount,
+           COALESCE(i1."invoiceNumber", i2."invoiceNumber",
+                    CASE WHEN ap."advanceNumber" IS NOT NULL THEN 'Advance ' || ap."advanceNumber" END) AS against,
+           cba."bankName" AS bank, cba."accountNumber" AS account
+      FROM bank_transfers bt
+      INNER JOIN sites s                    ON s."id" = bt."siteId"
+      LEFT JOIN site_invoices i1            ON i1."id" = bt."invoiceId"
+      LEFT JOIN book_payments bp            ON bp."id" = bt."bookPaymentId"
+      LEFT JOIN site_invoices i2            ON i2."id" = bp."invoiceId"
+      LEFT JOIN advance_payments ap         ON ap."id" = bp."advancePaymentId"
+      LEFT JOIN company_bank_accounts cba   ON cba."id" = bt."paidFromAccountId"
+      LEFT JOIN contractors ct              ON ct."id" = bt."contractorId"
+      LEFT JOIN vendors v                   ON v."id" = bt."vendorId"
+     WHERE {transferWhere}
+  ),
+  payments AS (
+    SELECT d, 2 AS ord, MIN(ts) AS ts, MIN(uid) AS uid, kind, utr AS ref, party,
+           0::numeric AS "amountIn", SUM(amount) AS "amountOut",
+           json_build_object(
+             'bank', MAX(bank), 'account', MAX(account),
+             'against', json_agg(json_build_object('ref', against, 'amount', amount) ORDER BY ts)
+           ) AS info
+      FROM transfers
+     GROUP BY d, kind, utr, "vendorId", "contractorId", party
+  ),
+  entries AS (
+    SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM bills
+    UNION ALL SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM tds
+    UNION ALL SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM payments
+  ),
+  opening AS (
+    SELECT COALESCE(SUM("amountIn" - "amountOut"), 0) AS opening
+      FROM entries WHERE {start} IS NOT NULL AND d < {start}
+  ),
+  period AS (
+    SELECT * FROM entries
+     WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
+  ),
+  running AS (
+    SELECT p.*,
+           o.opening + SUM(p."amountIn" - p."amountOut")
+             OVER (ORDER BY p.d, p.ord, p.ts, p.uid ROWS UNBOUNDED PRECEDING) AS balance
+      FROM period p CROSS JOIN opening o
+  )
+  SELECT
+    (SELECT opening FROM opening) AS opening,
+    (SELECT COUNT(*)::int FROM period) AS "totalRecords",
+    (SELECT COALESCE(SUM("amountIn"), 0) FROM period) AS "totalIn",
+    (SELECT COALESCE(SUM("amountOut"), 0) FROM period) AS "totalOut",
+    (SELECT COALESCE(json_agg(r ORDER BY r.d, r.ord, r.ts, r.uid), '[]'::json) FROM (
+       SELECT TO_CHAR(d, 'YYYY-MM-DD') AS date, d, ord, ts, uid, kind, ref, party,
+              "amountIn", "amountOut", balance, info
+         FROM running
+        ORDER BY d, ord, ts, uid
+        LIMIT {limit} OFFSET {offset}
+     ) r) AS records
+`;

@@ -90,6 +90,35 @@ export class SiteInvoiceController {
     return await this.ledgerService.getLedger(query, PartyType.SALE, userId, activeRole);
   }
 
+  @Get('ledger/contractor/statement')
+  @RequiredPermission('ledger.contractor.view')
+  @ApiOperation({
+    summary: 'Contractor account statement',
+    description:
+      'Marg / Tally style party ledger: every bill (gross), its TDS, receipt and GST receipt in ' +
+      'date order with a running balance, plus opening, totals and closing. Same scope as the ' +
+      'ledger balance (party, company, project, period); payment status and search do not apply.',
+  })
+  async getContractorStatement(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetInvoiceLedgerDto,
+  ) {
+    return await this.ledgerService.getStatement(query, PartyType.SALE, userId, activeRole);
+  }
+
+  @Get('ledger/vendor/statement')
+  @RequiredPermission('ledger.vendor.view')
+  @ApiOperation({
+    summary: 'Vendor account statement',
+    description: 'Same as the contractor account statement, for the vendor (PURCHASE) account.',
+  })
+  async getVendorStatement(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetInvoiceLedgerDto,
+  ) {
+    return await this.ledgerService.getStatement(query, PartyType.PURCHASE, userId, activeRole);
+  }
+
   @Get('ledger/contractor/pdf')
   @RequiredPermission('ledger.contractor.export')
   @ApiOperation({
