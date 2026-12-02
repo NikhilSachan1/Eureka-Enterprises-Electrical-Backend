@@ -42,7 +42,7 @@ export const LEDGER_INTERACTIVE_SCRIPT = `
   var rows = Array.prototype.slice.call(document.querySelectorAll('tr[data-row]'));
   var nf = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   var STATUSES = [['PAID', 'Paid'], ['PARTIAL', 'Partial'], ['UNPAID', 'Unpaid']];
-  var FIELDS = ['basic', 'cgst', 'sgst', 'igst', 'gst', 'gross', 'tds', 'adv', 'paid', 'out', 'net'];
+  var FIELDS = ['basic', 'cgst', 'sgst', 'igst', 'gst', 'gross', 'tds', 'adv', 'early', 'paid', 'out', 'net'];
 
   function amt(v) { return nf.format(v); }
   function money(v) { return '\\u20B9' + nf.format(v); }
@@ -148,7 +148,7 @@ export const LEDGER_INTERACTIVE_SCRIPT = `
 
     // Calculation panels
     var held = Math.max(round(T.gross - T.tds - T.net), 0);
-    var excess = round(T.out - (T.net - T.adv - T.paid));
+    var excess = round(T.out - (T.net - T.adv - T.early - T.paid));
     var parts = ['cgst', 'sgst', 'igst'];
     var anyPart = false;
     parts.forEach(function (p) {
@@ -157,7 +157,8 @@ export const LEDGER_INTERACTIVE_SCRIPT = `
       setText('c-' + p, money(T[p]));
     });
     setText('c-gst-sign', anyPart ? '' : '+');
-    ['basic', 'gst', 'gross', 'tds', 'net', 'adv', 'paid', 'out'].forEach(function (f) { setText('c-' + f, money(T[f])); });
+    ['basic', 'gst', 'gross', 'tds', 'net', 'adv', 'early', 'paid', 'out'].forEach(function (f) { setText('c-' + f, money(T[f])); });
+    showLine('early', T.early > 0.009);
     setText('c-held', money(held));
     showLine('held', held > 0.009);
     setText('c-excess', money(Math.max(excess, 0)));

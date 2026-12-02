@@ -10,7 +10,13 @@ export interface LedgerBalancePeriod {
  */
 export interface LedgerBalance extends LedgerBalancePeriod {
   opening: number;
+  /** Gross billing in the period: basic + GST (held or not). */
   billed: number;
+  billedBasic: number;
+  billedGst: number;
+  /** Settled in the period: bank transfers + TDS deducted on the period's invoices. */
   paid: number;
+  paidTransfers: number;
+  paidTds: number;
   closing: number;
 }

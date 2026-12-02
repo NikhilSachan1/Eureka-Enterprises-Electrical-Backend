@@ -14,6 +14,7 @@ import {
   LedgerExportFormat,
   LEDGER_SORT_COLUMNS,
   LEDGER_QUARTER_MONTHS,
+  LedgerQuarter,
 } from './constants/invoice-ledger.constants';
 import { LedgerBalance, LedgerBalancePeriod } from './types/invoice-ledger-balance.types';
 import { InvoiceLedgerDocumentService } from './invoice-ledger-document.service';
@@ -21,6 +22,9 @@ import { LedgerPdfRow } from './types/invoice-ledger-pdf.types';
 import {
   invoiceLedgerBalanceQuery,
   invoiceLedgerPageQuery,
+  invoiceLedgerPaidAllTime,
+  invoiceLedgerPaidInPeriod,
+  invoiceLedgerPeriodPaidJoin,
   invoiceLedgerSummaryQuery,
 } from './queries/invoice-ledger.queries';
 import { roundInr } from 'src/modules/common/financials/amount-format.helper';
@@ -169,11 +173,19 @@ export class InvoiceLedgerService {
       return `$${params.length}`;
     };
 
-    const where = this.buildInvoiceWhere(query, partyType, siteIds, bind);
+    const period = this.buildPeriodSql(query, bind);
+    const where = [this.buildInvoiceWhere(query, partyType, siteIds, bind), period.invoiceWhere]
+      .filter(Boolean)
+      .join(' AND ');
     const ledgerWhere = this.buildLedgerWhere(query, bind);
     // Replacer functions, so `$n` placeholders are never read as replacement patterns.
     const fill = (sql: string) =>
-      sql.replace('{where}', () => where).replace('{ledgerWhere}', () => ledgerWhere);
+      sql
+        .replace('{paidColumns}', () => period.paidColumns)
+        .replace('{paidJoin}', () => period.paidJoin)
+        .replace('{where}', () => where)
+        .replace('{ledgerWhere}', () => ledgerWhere)
+        .replace('{paymentPeriod}', () => period.paymentPeriod);
 
     const summaryParams = [...params];
     const orderBy = this.buildOrderBy(query);
@@ -214,14 +226,8 @@ export class InvoiceLedgerService {
 
     // A rejected invoice was never billed; it has no place in the ledger.
     conditions.push(`i."approvalStatus" <> ${bind(FinancialApprovalStatus.REJECTED)}`);
-
-    if (query.financialYear) {
-      const startYear = Number(query.financialYear.slice(0, 4));
-      conditions.push(`i."invoiceDate" >= ${bind(`${startYear}-04-01`)}::date`);
-      conditions.push(`i."invoiceDate" <= ${bind(`${startYear + 1}-03-31`)}::date`);
-    }
-    if (query.dateFrom) conditions.push(`i."invoiceDate" >= ${bind(query.dateFrom)}::date`);
-    if (query.dateTo) conditions.push(`i."invoiceDate" <= ${bind(query.dateTo)}::date`);
+    // The period (financial year / quarter / date range) is applied by `buildPeriodSql`: to the
+    // invoice date and to the payment dates alike.
 
     const search = query.search?.trim();
     if (search) {
@@ -230,6 +236,94 @@ export class InvoiceLedgerService {
     }
 
     return conditions.join(' AND ');
+  }
+
+  /**
+   * The period filter, applied to invoices and payments alike. Without a period every invoice is
+   * listed with everything paid on it so far. With one, the ledger lists the invoices dated in the
+   * period plus older (or later) invoices that were paid / received in it; each row's paid amount
+   * and payment dates are the transfers inside the period, anything paid on it before the period
+   * is shown apart (`paidEarlier`), and transfers after the period end are left out — so the
+   * outstanding is as at the period end.
+   */
+  private buildPeriodSql(query: GetInvoiceLedgerDto, bind: (value: unknown) => string) {
+    const ranges = this.resolvePeriodRanges(query);
+    if (!ranges) {
+      return {
+        paidColumns: invoiceLedgerPaidAllTime,
+        paidJoin: '',
+        invoiceWhere: '',
+        paymentPeriod: 'TRUE',
+      };
+    }
+
+    // Each bound is bound once; the condition text below reuses its placeholder.
+    const bounds = ranges.map((r) => ({
+      from: r.from ? `${bind(r.from)}::date` : null,
+      to: r.to ? `${bind(r.to)}::date` : null,
+    }));
+    const inPeriod = (column: string): string => {
+      if (!bounds.length) return 'FALSE';
+      const each = bounds.map((b) => {
+        const parts = [b.from && `${column} >= ${b.from}`, b.to && `${column} <= ${b.to}`];
+        return `(${parts.filter(Boolean).join(' AND ') || 'TRUE'})`;
+      });
+      return `(${each.join(' OR ')})`;
+    };
+    const periodEnd = ranges.some((r) => !r.to)
+      ? null
+      : ranges
+          .map((r) => r.to as string)
+          .sort()
+          .at(-1);
+    const end = periodEnd ? `${bind(periodEnd)}::date` : null;
+    const upToEnd = (column: string): string => (end ? `${column} <= ${end}` : 'TRUE');
+
+    const invoiceDate = 'i."invoiceDate"::date';
+    const transferDate = 't."transferDate"::date';
+    return {
+      paidColumns: invoiceLedgerPaidInPeriod.replace('{invoiceInPeriod}', () =>
+        inPeriod(invoiceDate),
+      ),
+      paidJoin: invoiceLedgerPeriodPaidJoin
+        .replace('{transferInPeriod}', () => inPeriod(transferDate))
+        .replace('{transferUpToEnd}', () => upToEnd(transferDate)),
+      invoiceWhere: `(${inPeriod(invoiceDate)} OR pp."paidInPeriod" > 0)`,
+      paymentPeriod: inPeriod(transferDate),
+    };
+  }
+
+  /**
+   * The exact date ranges of the period filter: the financial year (or each chosen quarter of it),
+   * narrowed to the date range. Null = no period filter. Empty = the filters do not overlap.
+   */
+  private resolvePeriodRanges(query: GetInvoiceLedgerDto): LedgerBalancePeriod[] | null {
+    if (!query.financialYear && !query.dateFrom && !query.dateTo) return null;
+
+    let ranges: LedgerBalancePeriod[] = [{ from: null, to: null }];
+    if (query.financialYear) {
+      const startYear = Number(query.financialYear.slice(0, 4));
+      ranges = query.quarter?.length
+        ? [...new Set(query.quarter)].map((q) => this.quarterRange(startYear, q))
+        : [{ from: `${startYear}-04-01`, to: `${startYear + 1}-03-31` }];
+    }
+    return ranges
+      .map((r) => ({
+        from: query.dateFrom && (!r.from || query.dateFrom > r.from) ? query.dateFrom : r.from,
+        to: query.dateTo && (!r.to || query.dateTo < r.to) ? query.dateTo : r.to,
+      }))
+      .filter((r) => !r.from || !r.to || r.from <= r.to);
+  }
+
+  /** First and last day of an FY quarter, e.g. FY 2025-26 Q4 → 2026-01-01 … 2026-03-31. */
+  private quarterRange(startYear: number, quarter: LedgerQuarter): LedgerBalancePeriod {
+    const { from: m1, to: m2 } = LEDGER_QUARTER_MONTHS[quarter];
+    const year = m1 >= 4 ? startYear : startYear + 1;
+    const last = new Date(Date.UTC(year, m2, 0)).getUTCDate();
+    return {
+      from: `${year}-${String(m1).padStart(2, '0')}-01`,
+      to: `${year}-${String(m2).padStart(2, '0')}-${last}`,
+    };
   }
 
   /**
@@ -288,7 +382,11 @@ export class InvoiceLedgerService {
       ...period,
       opening: toAmount(row?.opening),
       billed: toAmount(row?.billed),
+      billedBasic: toAmount(row?.billedBasic),
+      billedGst: toAmount(row?.billedGst),
       paid: toAmount(row?.paid),
+      paidTransfers: toAmount(row?.paidTransfers),
+      paidTds: toAmount(row?.paidTds),
       closing: toAmount(row?.closing),
     };
   }
@@ -306,15 +404,7 @@ export class InvoiceLedgerService {
       from = `${startYear}-04-01`;
       to = `${startYear + 1}-03-31`;
       if (query.quarter?.length) {
-        const bounds = query.quarter.map((q) => {
-          const { from: m1, to: m2 } = LEDGER_QUARTER_MONTHS[q];
-          const year = m1 >= 4 ? startYear : startYear + 1;
-          const last = new Date(Date.UTC(year, m2, 0)).getUTCDate();
-          return {
-            from: `${year}-${String(m1).padStart(2, '0')}-01`,
-            to: `${year}-${String(m2).padStart(2, '0')}-${last}`,
-          };
-        });
+        const bounds = query.quarter.map((q) => this.quarterRange(startYear, q));
         from = bounds.map((b) => b.from).sort()[0];
         to =
           bounds
@@ -329,12 +419,26 @@ export class InvoiceLedgerService {
   }
 
   private emptyBalance(period: LedgerBalancePeriod): LedgerBalance {
-    return { ...period, opening: 0, billed: 0, paid: 0, closing: 0 };
+    return {
+      ...period,
+      opening: 0,
+      billed: 0,
+      billedBasic: 0,
+      billedGst: 0,
+      paid: 0,
+      paidTransfers: 0,
+      paidTds: 0,
+      closing: 0,
+    };
   }
 
   private buildLedgerWhere(query: GetInvoiceLedgerDto, bind: (value: unknown) => string): string {
     const conditions = ['TRUE'];
-    if (query.quarter?.length) conditions.push(`"quarter" = ANY(${bind(query.quarter)}::text[])`);
+    // With a financial year the quarters are part of the period (`buildPeriodSql`); without one a
+    // quarter means that quarter of any year, read from the invoice date.
+    if (query.quarter?.length && !query.financialYear) {
+      conditions.push(`"quarter" = ANY(${bind(query.quarter)}::text[])`);
+    }
     if (query.paymentStatus?.length) {
       conditions.push(`"paymentStatus" = ANY(${bind(query.paymentStatus)}::text[])`);
     }

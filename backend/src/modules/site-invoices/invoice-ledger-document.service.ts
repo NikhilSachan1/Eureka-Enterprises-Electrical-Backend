@@ -193,6 +193,7 @@ export class InvoiceLedgerDocumentService {
         ? `${this.share(r.paidAmount, netPayable)} ${paidVerb}`
         : '',
       transfers ? `${transfers} ${transfers === 1 ? 'transfer' : 'transfers'}` : '',
+      r.paidEarlier > 0 ? `${this.amount(r.paidEarlier)} earlier` : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -229,6 +230,7 @@ export class InvoiceLedgerDocumentService {
       ['gross', r.grossAmount],
       ['tds', r.tdsAmount],
       ['adv', cols.advance ? r.advanceAdjusted : 0],
+      ['early', r.paidEarlier],
       ['paid', r.paidAmount],
       ['out', r.outstandingAmount],
       ['net', this.netPayableOf(r)],
@@ -248,6 +250,7 @@ export class InvoiceLedgerDocumentService {
         <td>
           <div class="inv">${this.code(r.invoiceNumber)}</div>
           <div class="muted nowrap">${this.fmtDate(r.invoiceDate)}</div>
+          ${r.isOutsidePeriod ? '<div class="muted nowrap">Payment in period</div>' : ''}
         </td>
         <td class="c">
           <div class="nowrap">${this.esc(r.financialYear ?? '—')}</div>
@@ -290,7 +293,8 @@ export class InvoiceLedgerDocumentService {
     const advance = isVendor ? t.advanceAdjusted : 0;
     // Outstanding never goes below zero per invoice, so an invoice paid above its net payable
     // leaves a gap between "net − advance − paid" and the outstanding; it is shown, not hidden.
-    const excessPaid = t.outstandingAmount - (t.netPayable - advance - t.paidAmount);
+    const paidEarlier = t.paidEarlier ?? 0;
+    const excessPaid = t.outstandingAmount - (t.netPayable - advance - paidEarlier - t.paidAmount);
 
     const line = (
       sign: string,
@@ -362,6 +366,12 @@ export class InvoiceLedgerDocumentService {
             tone: '#0284c7',
           })
         : '',
+      line('−', `${paidLabel} before this period`, 'c-early', paidEarlier, {
+        note: 'On invoices listed here, before the chosen period',
+        tone: '#16a34a',
+        lineKey: 'early',
+        show: paidEarlier > 0.009,
+      }),
       line('−', paidLabel, 'c-paid', t.paidAmount, {
         note: `${this.share(t.paidAmount, t.netPayable)} of net payable ${paidLabel.toLowerCase()}`,
         noteKey: 'c-paid-note',
@@ -445,10 +455,16 @@ export class InvoiceLedgerDocumentService {
         '+',
         isVendor ? 'Purchases' : 'Sales',
         b.billed,
-        'invoices (incl. GST, less TDS)',
+        `Basic ${this.money(b.billedBasic)} + GST ${this.money(b.billedGst)}`,
         'bill',
       )}
-      ${box('−', paidLabel, b.paid, 'bank transfers, advances included', 'paid')}
+      ${box(
+        '−',
+        `${paidLabel} + TDS`,
+        b.paid,
+        `Transfers ${this.money(b.paidTransfers)} + TDS ${this.money(b.paidTds)}`,
+        'paid',
+      )}
       ${box('=', 'Closing balance', b.closing, `as on ${to}`, 'close')}
     </div>
     <div class="bal-note">${meaning} ${scope}</div>

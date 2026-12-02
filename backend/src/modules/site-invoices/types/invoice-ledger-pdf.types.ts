@@ -18,9 +18,13 @@ export interface LedgerPdfRow {
   grossAmount: number;
   tdsAmount: number;
   advanceAdjusted: number;
+  /** Paid / received outside the chosen period, up to its end; 0 without a period filter. */
+  paidEarlier: number;
   paidAmount: number;
   outstandingAmount: number;
   paymentStatus: string;
+  /** Listed only because it was paid / received in the period; its invoice date is outside it. */
+  isOutsidePeriod: boolean;
   poNumber: string | null;
   siteName: string;
   siteCity: string | null;
