@@ -365,6 +365,8 @@ export const invoiceLedgerBalanceQuery = `
  *   GST     − approved GST transfers (held GST released / received), grouped the same way
  * Within a day: bills, then TDS, then payments. `{invoiceWhere}` / `{transferWhere}` are the
  * balance query's; `{start}` / `{end}` may be null. Balance positive = still owed.
+ * The running balance is always worked out oldest first; `{dir}` (ASC / DESC) only orders the
+ * page, so newest-first still shows each line's true balance.
  */
 export const invoiceLedgerStatementQuery = `
   WITH bills AS (
@@ -377,10 +379,12 @@ export const invoiceLedgerStatementQuery = `
              'basic', COALESCE(i."taxableAmount", 0), 'gst', COALESCE(i."gstAmount", 0),
              'gstPercentage', i."gstPercentage", 'gstType', COALESCE(po."gstType", 'CGST_SGST'),
              'isGstHold', i."isGstHold", 'tdsPercentage', i."tdsPercentage",
-             'poNumber', po."poNumber", 'siteName', s."name"
+             'poNumber', po."poNumber", 'siteName', s."name", 'siteCity', s."city",
+             'siteState', s."state", 'companyName', c."name"
            ) AS info
       FROM site_invoices i
       INNER JOIN sites s           ON s."id" = i."siteId"
+      LEFT JOIN companies c        ON c."id" = s."companyId"
       LEFT JOIN purchase_orders po ON po."id" = i."poId"
       LEFT JOIN contractors ct     ON ct."id" = i."contractorId"
       LEFT JOIN vendors v          ON v."id" = i."vendorId"
@@ -388,7 +392,11 @@ export const invoiceLedgerStatementQuery = `
   ),
   tds AS (
     SELECT d, 1 AS ord, ts, uid, 'TDS' AS kind, ref, party, 0::numeric AS "amountIn", tds AS "amountOut",
-           json_build_object('basic', info->'basic', 'tdsPercentage', info->'tdsPercentage') AS info
+           json_build_object(
+             'basic', info->'basic', 'tdsPercentage', info->'tdsPercentage',
+             'siteName', info->'siteName', 'siteCity', info->'siteCity',
+             'siteState', info->'siteState', 'companyName', info->'companyName'
+           ) AS info
       FROM bills WHERE tds > 0
   ),
   transfers AS (
@@ -398,9 +406,13 @@ export const invoiceLedgerStatementQuery = `
            COALESCE(ct."name", v."name") AS party, bt."transferAmount"::numeric AS amount,
            COALESCE(i1."invoiceNumber", i2."invoiceNumber",
                     CASE WHEN ap."advanceNumber" IS NOT NULL THEN 'Advance ' || ap."advanceNumber" END) AS against,
-           cba."bankName" AS bank, cba."accountNumber" AS account
+           cba."bankName" AS bank, cba."accountNumber" AS account,
+           jsonb_build_object(
+             'siteName', s."name", 'siteCity', s."city", 'siteState', s."state", 'companyName', c."name"
+           ) AS site
       FROM bank_transfers bt
       INNER JOIN sites s                    ON s."id" = bt."siteId"
+      LEFT JOIN companies c                 ON c."id" = s."companyId"
       LEFT JOIN site_invoices i1            ON i1."id" = bt."invoiceId"
       LEFT JOIN book_payments bp            ON bp."id" = bt."bookPaymentId"
       LEFT JOIN site_invoices i2            ON i2."id" = bp."invoiceId"
@@ -415,7 +427,9 @@ export const invoiceLedgerStatementQuery = `
            0::numeric AS "amountIn", SUM(amount) AS "amountOut",
            json_build_object(
              'bank', MAX(bank), 'account', MAX(account),
-             'against', json_agg(json_build_object('ref', against, 'amount', amount) ORDER BY ts)
+             'against', json_agg(json_build_object('ref', against, 'amount', amount) ORDER BY ts),
+             -- One bank transfer can pay bills of several projects.
+             'sites', jsonb_agg(DISTINCT site)
            ) AS info
       FROM transfers
      GROUP BY d, kind, utr, "vendorId", "contractorId", party
@@ -444,11 +458,11 @@ export const invoiceLedgerStatementQuery = `
     (SELECT COUNT(*)::int FROM period) AS "totalRecords",
     (SELECT COALESCE(SUM("amountIn"), 0) FROM period) AS "totalIn",
     (SELECT COALESCE(SUM("amountOut"), 0) FROM period) AS "totalOut",
-    (SELECT COALESCE(json_agg(r ORDER BY r.d, r.ord, r.ts, r.uid), '[]'::json) FROM (
+    (SELECT COALESCE(json_agg(r ORDER BY r.d {dir}, r.ord {dir}, r.ts {dir}, r.uid {dir}), '[]'::json) FROM (
        SELECT TO_CHAR(d, 'YYYY-MM-DD') AS date, d, ord, ts, uid, kind, ref, party,
               "amountIn", "amountOut", balance, info
          FROM running
-        ORDER BY d, ord, ts, uid
+        ORDER BY d {dir}, ord {dir}, ts {dir}, uid {dir}
         LIMIT {limit} OFFSET {offset}
      ) r) AS records
 `;
