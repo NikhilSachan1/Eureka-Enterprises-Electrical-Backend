@@ -245,7 +245,7 @@ export class PayrollService {
     }
 
     updates.manualOverrides = overrides;
-    if (dto.remarks !== undefined) updates.remarks = dto.remarks;
+    // The reason lives on the EDITED log (payroll.remarks is the cancellation reason).
 
     // Recompute from the values that will be persisted (some may come from the DTO, rest from payroll)
     const val = (f: string) =>

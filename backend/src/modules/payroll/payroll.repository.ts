@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityManager, FindOneOptions, FindOptionsWhere, In, Not } from 'typeorm';
 import { PayrollEntity } from './entities/payroll.entity';
 import { PayrollStatusLogEntity } from './entities/payroll-status-log.entity';
-import { PayrollStatus } from './constants/payroll.constants';
+import { PayrollLogAction, PayrollStatus } from './constants/payroll.constants';
 import { GetPayrollDto } from './dto';
 import { SortOrder, DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { UtilityService } from 'src/utils/utility/utility.service';
@@ -132,7 +132,8 @@ export class PayrollRepository {
         .getManyAndCount();
 
       const withActive = await this.markReplacedByActive(repo, records);
-      return this.utilityService.listResponse(withActive, totalRecords);
+      const withEdits = await this.attachLastEdit(withActive);
+      return this.utilityService.listResponse(withEdits, totalRecords);
     } catch (error) {
       throw new InternalServerErrorException(error);
     }
@@ -163,6 +164,46 @@ export class PayrollRepository {
       ...r,
       hasActivePayroll: r.status === PayrollStatus.CANCELLED && activeKeys.has(key(r)),
     }));
+  }
+
+  /**
+   * Latest manual edit of each payroll since it was (re)generated: who, when, the reason and the
+   * number of edits, so the list can show that a payslip was changed by hand and why.
+   */
+  private async attachLastEdit<T extends Pick<PayrollEntity, 'id'>>(records: T[]) {
+    if (!records.length) return records.map((r) => ({ ...r, lastEdit: null }));
+
+    const rows: {
+      payrollId: string;
+      at: Date;
+      remarks: string | null;
+      by: string | null;
+      edits: number;
+    }[] = await this.logRepository.query(
+      `SELECT DISTINCT ON (l."payrollId")
+              l."payrollId" AS "payrollId",
+              l."createdAt" AS at,
+              l.remarks,
+              NULLIF(TRIM(CONCAT(u."firstName", ' ', u."lastName")), '') AS by,
+              (COUNT(*) OVER (PARTITION BY l."payrollId"))::int AS edits
+         FROM payroll_status_logs l
+         JOIN payroll p ON p.id = l."payrollId"
+         LEFT JOIN users u ON u.id = l."createdBy"
+        WHERE l."payrollId" = ANY($1)
+          AND l.action = $2
+          AND l."createdAt" >= p."generatedAt"
+        ORDER BY l."payrollId", l."createdAt" DESC`,
+      [records.map((r) => r.id), PayrollLogAction.EDITED],
+    );
+    const byPayroll = new Map(rows.map((r) => [r.payrollId, r]));
+
+    return records.map((r) => {
+      const row = byPayroll.get(r.id);
+      return {
+        ...r,
+        lastEdit: row ? { at: row.at, by: row.by, remarks: row.remarks, edits: row.edits } : null,
+      };
+    });
   }
 
   async update(
