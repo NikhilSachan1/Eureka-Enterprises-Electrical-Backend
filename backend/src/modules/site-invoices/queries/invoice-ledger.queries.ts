@@ -280,12 +280,27 @@ export const invoiceLedgerSummaryQuery = `
 `;
 
 /**
+ * When an invoice's TDS lands in the party account: the date it was released (the TDS challan's
+ * deposit date — what the books post the TDS journal on), or the invoice date while it is not yet
+ * released. Contractor (SALE) TDS has no challan, so it stays on the invoice date. Expects the
+ * invoice as `i`; gives `tr."tdsDate"` and `tr.challan` (the challan's UTR, null until released).
+ */
+const tdsReleaseJoin = `
+      LEFT JOIN LATERAL (
+        SELECT MAX(p."paymentDate")::date AS "tdsDate", MAX(p."utrNumber") AS challan
+          FROM tds_register_entries r
+          JOIN tds_payments p ON p."id" = r."tdsPaymentId" AND p."deletedAt" IS NULL
+         WHERE r."invoiceId" = i."id" AND r."deletedAt" IS NULL
+      ) tr ON true`;
+
+/**
  * Opening / billed / paid / closing of the party's account, the way Tally keeps it — never
  * narrowed by payment status or search, only by side, party, company, project and period.
  *   + an invoice, on its invoice date, at its gross value: basic + GST (held or not — held GST is
  *     still owed)
- *   − the TDS on that invoice, on its invoice date: deducted and deposited on the party's behalf,
- *     so it settles the account just like a payment
+ *   − the TDS on that invoice, on the date it was released (challan), or on the invoice date
+ *     until then: deducted and deposited on the party's behalf, so it settles the account just
+ *     like a payment
  *   − every approved bank transfer, on its transfer date: invoice payments, advances, GST releases
  * An advance therefore counts the day it was paid; settling it against an invoice later moves no
  * money and is not counted again. `$start` / `$end` may be null (from the beginning / up to now).
@@ -294,11 +309,13 @@ export const invoiceLedgerSummaryQuery = `
 export const invoiceLedgerBalanceQuery = `
   WITH inv AS (
     SELECT i."invoiceDate"::date AS d,
+           COALESCE(tr."tdsDate", i."invoiceDate"::date) AS tdsd,
            COALESCE(i."taxableAmount", 0)::numeric AS basic,
            COALESCE(i."gstAmount", 0)::numeric     AS gst,
            COALESCE(i."tdsAmount", 0)::numeric     AS tds
       FROM site_invoices i
       INNER JOIN sites s ON s."id" = i."siteId"
+      ${tdsReleaseJoin}
      WHERE i."invoiceDate" IS NOT NULL AND {invoiceWhere}
   ),
   pay AS (
@@ -309,14 +326,16 @@ export const invoiceLedgerBalanceQuery = `
   ),
   before AS (
     SELECT
-      (SELECT COALESCE(SUM(basic + gst - tds), 0) FROM inv WHERE {start} IS NOT NULL AND d < {start})
+      (SELECT COALESCE(SUM(basic + gst), 0) FROM inv WHERE {start} IS NOT NULL AND d < {start})
+        - (SELECT COALESCE(SUM(tds), 0) FROM inv WHERE {start} IS NOT NULL AND tdsd < {start})
         - (SELECT COALESCE(SUM(amt), 0) FROM pay WHERE {start} IS NOT NULL AND d < {start}) AS opening
   ),
   inv_period AS (
     SELECT
       COALESCE(SUM(basic), 0) AS "billedBasic",
       COALESCE(SUM(gst), 0)   AS "billedGst",
-      COALESCE(SUM(tds), 0)   AS "paidTds"
+      (SELECT COALESCE(SUM(tds), 0) FROM inv
+        WHERE ({start} IS NULL OR tdsd >= {start}) AND ({end} IS NULL OR tdsd <= {end})) AS "paidTds"
     FROM inv
     WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
   ),
@@ -358,7 +377,8 @@ export const invoiceLedgerBalanceQuery = `
  * a running balance. Same scope and amounts as the balance query above, so its opening and
  * closing are the account balance:
  *   BILL    + gross value (basic + GST, held or not), on the invoice date
- *   TDS     − the bill's TDS, on the invoice date
+ *   TDS     − TDS, one journal per party and date: on the date it was released (challan), or on
+ *             the invoice date until then
  *   PAYMENT − approved bank transfers (invoice payments and advances), one voucher per party,
  *             date and UTR, so a bulk payment split across bills reads as one line with the bills
  *             it paid in its narration
@@ -375,6 +395,7 @@ export const invoiceLedgerStatementQuery = `
            COALESCE(i."taxableAmount", 0)::numeric + COALESCE(i."gstAmount", 0)::numeric AS "amountIn",
            0::numeric AS "amountOut",
            COALESCE(i."tdsAmount", 0)::numeric AS tds,
+           COALESCE(tr."tdsDate", i."invoiceDate"::date) AS tdsd, tr.challan,
            json_build_object(
              'basic', COALESCE(i."taxableAmount", 0), 'gst', COALESCE(i."gstAmount", 0),
              'gstPercentage', i."gstPercentage", 'gstType', COALESCE(po."gstType", 'CGST_SGST'),
@@ -388,16 +409,28 @@ export const invoiceLedgerStatementQuery = `
       LEFT JOIN purchase_orders po ON po."id" = i."poId"
       LEFT JOIN contractors ct     ON ct."id" = i."contractorId"
       LEFT JOIN vendors v          ON v."id" = i."vendorId"
+      ${tdsReleaseJoin}
      WHERE i."invoiceDate" IS NOT NULL AND {invoiceWhere}
   ),
+  -- One TDS journal per party and date, as the books post it: every bill whose TDS was released
+  -- that day (or, until released, whose invoice is of that day), each with its TDS and PO.
   tds AS (
-    SELECT d, 1 AS ord, ts, uid, 'TDS' AS kind, ref, party, 0::numeric AS "amountIn", tds AS "amountOut",
+    SELECT tdsd AS d, 1 AS ord, MIN(ts) AS ts, MIN(uid) AS uid, 'TDS' AS kind,
+           COALESCE(MAX(challan), CASE WHEN COUNT(*) = 1 THEN MIN(ref) END) AS ref, party,
+           0::numeric AS "amountIn", SUM(tds) AS "amountOut",
            json_build_object(
-             'basic', info->'basic', 'tdsPercentage', info->'tdsPercentage', 'poNumber', info->'poNumber',
-             'siteName', info->'siteName', 'siteCity', info->'siteCity',
-             'siteState', info->'siteState', 'companyName', info->'companyName'
+             'released', bool_and(challan IS NOT NULL),
+             'against', json_agg(json_build_object(
+               'ref', ref, 'amount', tds, 'po', info->>'poNumber',
+               'basic', info->'basic', 'tdsPercentage', info->'tdsPercentage'
+             ) ORDER BY ts),
+             'sites', jsonb_agg(DISTINCT jsonb_build_object(
+               'siteName', info->>'siteName', 'siteCity', info->>'siteCity',
+               'siteState', info->>'siteState', 'companyName', info->>'companyName'
+             ))
            ) AS info
       FROM bills WHERE tds > 0
+     GROUP BY tdsd, party
   ),
   transfers AS (
     SELECT bt."transferDate"::date AS d, bt."createdAt" AS ts, bt."id"::text AS uid,
@@ -428,7 +461,7 @@ export const invoiceLedgerStatementQuery = `
            0::numeric AS "amountIn", SUM(amount) AS "amountOut",
            json_build_object(
              'bank', MAX(bank), 'account', MAX(account),
-             'against', json_agg(json_build_object('ref', against, 'amount', amount) ORDER BY ts),
+             'against', json_agg(json_build_object('ref', against, 'amount', amount, 'po', "poNumber") ORDER BY ts),
              -- One bank transfer can pay bills of several projects.
              'sites', jsonb_agg(DISTINCT site),
              'poNumbers', COALESCE(
