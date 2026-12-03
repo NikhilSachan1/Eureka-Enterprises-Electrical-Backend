@@ -9,6 +9,8 @@ export enum PayrollStatus {
 /** What happened to a payroll, one row per event in payroll_status_logs. */
 export enum PayrollLogAction {
   GENERATED = 'GENERATED',
+  /** Generated again over a cancelled payroll of the same month (same row, new figures). */
+  REGENERATED = 'REGENERATED',
   EDITED = 'EDITED',
   STATUS_CHANGED = 'STATUS_CHANGED',
   APPROVED = 'APPROVED',

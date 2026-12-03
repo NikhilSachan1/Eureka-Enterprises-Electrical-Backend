@@ -51,6 +51,8 @@ export class PayrollService {
   /**
    * Payroll of one employee for a month that is over. Everything it was worked out from (rules
    * version, structures, attendance counts) is stored with it; it is never recalculated in place.
+   * A cancelled payroll of the same month is generated over (same row, new figures, approval /
+   * payment / cancellation cleared) so a month never shows two payslips; the log keeps history.
    */
   async generateForUser(
     userId: string,
@@ -67,9 +69,33 @@ export class PayrollService {
     const work = await this.payrollCalculationService.calculate(userId, month, year, {
       strict: true,
     });
-    const payroll = await this.payrollRepository.create(
-      this.toEntity(work, generatedBy, initialStatus),
-    );
+    const fresh = this.toEntity(work, generatedBy, initialStatus);
+
+    const cancelled = await this.findLatestCancelled(userId, month, year);
+    if (cancelled) {
+      await this.payrollRepository.update(
+        { id: cancelled.id },
+        {
+          ...fresh,
+          approvedBy: null,
+          approvedAt: null,
+          paidBy: null,
+          paidAt: null,
+          cancelledBy: null,
+          cancelledAt: null,
+          remarks: null,
+          manualOverrides: null,
+          updatedBy: generatedBy,
+        },
+      );
+      await this.logActivity(cancelled.id, PayrollLogAction.REGENERATED, generatedBy, {
+        fromStatus: PayrollStatus.CANCELLED,
+        toStatus: initialStatus,
+      });
+      return this.findOne(cancelled.id);
+    }
+
+    const payroll = await this.payrollRepository.create(fresh);
     await this.logActivity(payroll.id, PayrollLogAction.GENERATED, generatedBy, {
       toStatus: initialStatus,
     });
@@ -476,6 +502,13 @@ export class PayrollService {
   private findActive(userId: string, month: number, year: number) {
     return this.payrollRepository.findOne({
       where: { userId, month, year, status: Not(PayrollStatus.CANCELLED) },
+    });
+  }
+
+  private findLatestCancelled(userId: string, month: number, year: number) {
+    return this.payrollRepository.findOne({
+      where: { userId, month, year, status: PayrollStatus.CANCELLED },
+      order: { cancelledAt: { direction: 'DESC', nulls: 'LAST' }, updatedAt: 'DESC' },
     });
   }
 
