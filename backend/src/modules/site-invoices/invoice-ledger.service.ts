@@ -428,7 +428,8 @@ export class InvoiceLedgerService {
       .replace(/{start}/g, () => start)
       .replace(/{end}/g, () => end)
       .replace('{limit}', () => limit)
-      .replace('{offset}', () => offset);
+      .replace('{offset}', () => offset)
+      .replace(/{dir}/g, () => this.statementDirection(query));
     const [row] = await this.dataSource.query(sql, params);
 
     const opening = toAmount(row?.opening);
@@ -455,6 +456,11 @@ export class InvoiceLedgerService {
       totalRecords: Number(row?.totalRecords ?? 0),
       records,
     };
+  }
+
+  /** A ledger reads oldest first; newest first only when the date column is sorted that way. */
+  private statementDirection(query: GetInvoiceLedgerDto): 'ASC' | 'DESC' {
+    return query.sortField === 'date' && query.sortOrder === 'DESC' ? 'DESC' : 'ASC';
   }
 
   /**
