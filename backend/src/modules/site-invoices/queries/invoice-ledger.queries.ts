@@ -393,7 +393,7 @@ export const invoiceLedgerStatementQuery = `
   tds AS (
     SELECT d, 1 AS ord, ts, uid, 'TDS' AS kind, ref, party, 0::numeric AS "amountIn", tds AS "amountOut",
            json_build_object(
-             'basic', info->'basic', 'tdsPercentage', info->'tdsPercentage',
+             'basic', info->'basic', 'tdsPercentage', info->'tdsPercentage', 'poNumber', info->'poNumber',
              'siteName', info->'siteName', 'siteCity', info->'siteCity',
              'siteState', info->'siteState', 'companyName', info->'companyName'
            ) AS info
@@ -406,7 +406,7 @@ export const invoiceLedgerStatementQuery = `
            COALESCE(ct."name", v."name") AS party, bt."transferAmount"::numeric AS amount,
            COALESCE(i1."invoiceNumber", i2."invoiceNumber",
                     CASE WHEN ap."advanceNumber" IS NOT NULL THEN 'Advance ' || ap."advanceNumber" END) AS against,
-           cba."bankName" AS bank, cba."accountNumber" AS account,
+           cba."bankName" AS bank, cba."accountNumber" AS account, tpo."poNumber" AS "poNumber",
            jsonb_build_object(
              'siteName', s."name", 'siteCity', s."city", 'siteState', s."state", 'companyName', c."name"
            ) AS site
@@ -418,6 +418,7 @@ export const invoiceLedgerStatementQuery = `
       LEFT JOIN site_invoices i2            ON i2."id" = bp."invoiceId"
       LEFT JOIN advance_payments ap         ON ap."id" = bp."advancePaymentId"
       LEFT JOIN company_bank_accounts cba   ON cba."id" = bt."paidFromAccountId"
+      LEFT JOIN purchase_orders tpo         ON tpo."id" = bt."poId"
       LEFT JOIN contractors ct              ON ct."id" = bt."contractorId"
       LEFT JOIN vendors v                   ON v."id" = bt."vendorId"
      WHERE {transferWhere}
@@ -429,7 +430,10 @@ export const invoiceLedgerStatementQuery = `
              'bank', MAX(bank), 'account', MAX(account),
              'against', json_agg(json_build_object('ref', against, 'amount', amount) ORDER BY ts),
              -- One bank transfer can pay bills of several projects.
-             'sites', jsonb_agg(DISTINCT site)
+             'sites', jsonb_agg(DISTINCT site),
+             'poNumbers', COALESCE(
+               jsonb_agg(DISTINCT "poNumber") FILTER (WHERE "poNumber" IS NOT NULL), '[]'::jsonb
+             )
            ) AS info
       FROM transfers
      GROUP BY d, kind, utr, "vendorId", "contractorId", party
