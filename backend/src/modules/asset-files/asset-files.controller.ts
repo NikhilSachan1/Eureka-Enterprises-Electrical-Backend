@@ -8,6 +8,7 @@ import {
 } from '../common/file-upload/constants/files.constants';
 import { ValidateAndUploadFiles } from '../common/file-upload/decorator/file.decorator';
 import { UpdateAssetFileDto } from './dto/update-asset-file.dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Asset Events')
 @ApiBearerAuth('JWT-auth')
@@ -16,6 +17,7 @@ export class AssetFilesController {
   constructor(private readonly assetFilesService: AssetFilesService) {}
 
   @Post()
+  @RequiredPermission('asset.edit')
   @ApiOperation({
     summary: 'Upload asset files',
     description:

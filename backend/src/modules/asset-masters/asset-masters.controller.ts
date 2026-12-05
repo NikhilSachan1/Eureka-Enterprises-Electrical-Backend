@@ -37,16 +37,29 @@ import {
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { ValidateAndUploadFiles } from '../common/file-upload/decorator/file.decorator';
 import { AssetActionDto } from './dto/asset-action.dto';
+import {
+  ASSET_ACTION_DEFAULT_PERMISSION,
+  ASSET_ACTION_PERMISSIONS,
+} from './constants/asset-masters.constants';
+import { ManagedUsersService } from '../user-delegations/managed-users.service';
 import { GenerateAssetReportDto } from './dto/generate-asset-report.dto';
 import { Public } from '../auth/decorators/public.decorator';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Asset Management')
 @ApiBearerAuth('JWT-auth')
 @Controller('assets')
 export class AssetMastersController {
-  constructor(private readonly assetMastersService: AssetMastersService) {}
+  constructor(
+    private readonly assetMastersService: AssetMastersService,
+    private readonly managedUsersService: ManagedUsersService,
+  ) {}
 
   @Post()
+  @RequiredPermission('asset.add')
   @ApiOperation({
     summary: 'Create a new asset',
     description:
@@ -74,6 +87,21 @@ export class AssetMastersController {
   }
 
   @Post('action')
+  @RequiredAnyPermission(
+    'asset.handover-initiate',
+    'asset.handover-accepted',
+    'asset.handover-rejected',
+    'asset.handover-cancelled',
+    'asset.return-initiate',
+    'asset.return-cancelled',
+    'asset.return-accepted',
+    'asset.return-rejected',
+    'asset.deallocate',
+    'asset.retire',
+    'asset.edit',
+    'asset.mark-lost',
+    'asset.mark-recovered',
+  )
   @ApiOperation({
     summary: 'Perform an action on an asset',
     description:
@@ -85,13 +113,18 @@ export class AssetMastersController {
     type: AssetActionDto,
     required: true,
   })
-  action(
+  async action(
     @Request()
     { user: { id: createdBy, activeRole } }: { user: { id: string; activeRole?: string } },
     @Body() assetActionDto: AssetActionDto,
     @ValidateAndUploadFiles(FILE_UPLOAD_FOLDER_NAMES.ASSET_FILES)
     { assetFiles }: { assetFiles: string[] } = { assetFiles: [] },
   ) {
+    await this.managedUsersService.assertPermission(
+      createdBy,
+      activeRole,
+      ASSET_ACTION_PERMISSIONS[assetActionDto.action] ?? ASSET_ACTION_DEFAULT_PERMISSION,
+    );
     return this.assetMastersService.action(
       { ...assetActionDto, fromUserId: createdBy, activeRole },
       assetFiles,
@@ -100,6 +133,7 @@ export class AssetMastersController {
   }
 
   @Post('report/pdf')
+  @RequiredPermission('asset.export')
   @ApiOperation({
     summary: 'Generate an Asset Report PDF for selected assets',
     description:
@@ -172,6 +206,7 @@ export class AssetMastersController {
   }
 
   @Patch(':id')
+  @RequiredPermission('asset.edit')
   @ApiOperation({
     summary: 'Update an asset',
     description:
@@ -194,6 +229,7 @@ export class AssetMastersController {
   }
 
   @Delete(':id')
+  @RequiredPermission('asset.delete')
   @ApiOperation({
     summary: 'Delete an asset',
     description: 'Permanently deletes a specific asset by ID. This action cannot be undone.',
@@ -206,6 +242,7 @@ export class AssetMastersController {
   }
 
   @Delete()
+  @RequiredPermission('asset.delete')
   @ApiOperation({
     summary: 'Bulk delete assets',
     description: 'Deletes multiple assets at once based on the provided list of asset IDs.',
@@ -225,6 +262,7 @@ export class AssetMastersController {
   // ==================== LOST / RECOVERED FLOW ====================
 
   @Post(':assetMasterId/mark-lost')
+  @RequiredPermission('asset.mark-lost')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.ASSET_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: MarkLostDto })
@@ -247,6 +285,7 @@ export class AssetMastersController {
   }
 
   @Post(':assetMasterId/mark-recovered')
+  @RequiredPermission('asset.mark-recovered')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.ASSET_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: MarkRecoveredDto })

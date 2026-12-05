@@ -22,6 +22,10 @@ import {
 import { VehicleLogUserInterceptor } from './interceptors/vehicle-log-user.interceptor';
 import { RequestWithTimezone } from './vehicle-logs.types';
 import { Roles } from '../roles/constants/role.constants';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Vehicle Logs')
 @ApiBearerAuth('JWT-auth')
@@ -30,6 +34,7 @@ export class VehicleLogsController {
   constructor(private readonly vehicleLogsService: VehicleLogsService) {}
 
   @Post()
+  @RequiredAnyPermission('vehicle-reading.add', 'vehicle-reading.force')
   @UseInterceptors(
     VehicleLogUserInterceptor,
     FileFieldsInterceptor([
@@ -140,6 +145,7 @@ export class VehicleLogsController {
   }
 
   @Patch(':id')
+  @RequiredPermission('vehicle-reading.edit')
   @UseInterceptors(
     FileFieldsInterceptor([
       { name: FIELD_NAMES.VEHICLE_LOG_START_ODOMETER, maxCount: 2 },

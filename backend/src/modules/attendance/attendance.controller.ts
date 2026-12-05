@@ -10,7 +10,10 @@ import {
   Query,
   UseInterceptors,
 } from '@nestjs/common';
-import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 import { AttendanceService } from './attendance.service';
 import {
   AttendanceActionDto,
@@ -22,7 +25,12 @@ import {
   AttendanceHistoryDto,
 } from './dto';
 import { DetectSource } from './decorators';
-import { AttendanceType } from './constants/attendance.constants';
+import {
+  ApprovalStatus,
+  ATTENDANCE_APPROVAL_PERMISSIONS,
+  AttendanceType,
+} from './constants/attendance.constants';
+import { ManagedUsersService } from '../user-delegations/managed-users.service';
 import { EntrySourceType } from 'src/utils/master-constants/master-constants';
 import { ApiBearerAuth, ApiTags, ApiResponse, ApiOperation } from '@nestjs/swagger';
 import { AttendanceUserInterceptor } from './interceptors/attendance-user.interceptor';
@@ -35,9 +43,13 @@ import { Roles } from 'src/modules/roles/constants/role.constants';
 @ApiBearerAuth('JWT-auth')
 @Controller('attendance')
 export class AttendanceController {
-  constructor(private readonly attendanceService: AttendanceService) {}
+  constructor(
+    private readonly attendanceService: AttendanceService,
+    private readonly managedUsersService: ManagedUsersService,
+  ) {}
 
   @Post('action')
+  @RequiredPermission('attendance.apply')
   @ApiOperation({
     summary: 'Mark attendance',
     description: 'Marks attendance for an employee with clock-in/clock-out action.',
@@ -56,6 +68,7 @@ export class AttendanceController {
   }
 
   @Post(':attendanceId/regularize')
+  @RequiredPermission('attendance.regularize')
   @ApiOperation({
     summary: 'Regularize attendance',
     description: 'Regularizes an existing attendance record with corrected time entries.',
@@ -76,6 +89,7 @@ export class AttendanceController {
   }
 
   @Post('force')
+  @RequiredPermission('attendance.force')
   @ApiOperation({
     summary: 'Force attendance',
     description: 'Forces attendance entries for multiple employees in bulk.',
@@ -156,14 +170,24 @@ export class AttendanceController {
   }
 
   @Post('approval')
+  @RequiredAnyPermission('attendance.approve', 'attendance.reject')
   @ApiOperation({
     summary: 'Approve attendance',
     description: 'Approves or rejects attendance records in bulk.',
   })
   async attendanceApproval(
-    @Request() { user: { id: approvalBy } }: { user: { id: string } },
+    @Request()
+    { user: { id: approvalBy, activeRole } }: { user: { id: string; activeRole?: string } },
     @Body() attendanceApprovalDto: AttendanceBulkApprovalDto,
   ) {
+    const statuses = new Set(attendanceApprovalDto.approvals.map((a) => a.approvalStatus));
+    for (const status of statuses) {
+      await this.managedUsersService.assertPermission(
+        approvalBy,
+        activeRole,
+        ATTENDANCE_APPROVAL_PERMISSIONS[status as ApprovalStatus],
+      );
+    }
     return this.attendanceService.handleBulkAttendanceApproval({
       ...attendanceApprovalDto,
       approvalBy,

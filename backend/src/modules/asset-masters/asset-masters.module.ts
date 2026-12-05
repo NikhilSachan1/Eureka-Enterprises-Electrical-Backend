@@ -15,6 +15,7 @@ import { ExpenseTrackerModule } from '../expense-tracker/expense-tracker.module'
 import { WhatsAppModule } from '../common/whatsapp/whatsapp.module';
 import { EmailModule } from '../common/email/email.module';
 import { UsersModule } from '../users/user.module';
+import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { UsersModule } from '../users/user.module';
     EmailModule,
     UsersModule,
     FilesModule,
+    UserDelegationModule,
   ],
   controllers: [AssetMastersController],
   providers: [

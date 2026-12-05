@@ -2,6 +2,7 @@ import { Controller, Post, Body, Get, Query, Patch, Param, Delete } from '@nestj
 import { RoleService } from './role.service';
 import { CreateRoleDto, GetAllRoleDto, UpdateRoleDto, DeleteRoleDto } from './dto';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Roles')
 @ApiBearerAuth('JWT-auth')
@@ -10,6 +11,7 @@ export class RoleController {
   constructor(private readonly roleService: RoleService) {}
 
   @Post()
+  @RequiredPermission('permission.role.add')
   @ApiOperation({
     summary: 'Create role',
     description: 'Creates a new role with the specified name and permissions.',
@@ -28,6 +30,7 @@ export class RoleController {
   }
 
   @Patch(':id')
+  @RequiredPermission('permission.role.edit')
   @ApiOperation({
     summary: 'Update role',
     description: 'Updates an existing role with the provided data.',
@@ -37,6 +40,7 @@ export class RoleController {
   }
 
   @Delete('bulk')
+  @RequiredPermission('permission.role.delete')
   @ApiOperation({
     summary: 'Bulk delete roles',
     description: 'Deletes multiple roles at once based on provided role IDs.',

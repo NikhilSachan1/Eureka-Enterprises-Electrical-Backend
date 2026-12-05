@@ -133,7 +133,7 @@ export class AdvancePaymentController {
   }
 
   @Post(':id/reject')
-  @RequiredPermission('financials.advance-payments.approve')
+  @RequiredPermission('financials.advance-payments.reject')
   @ApiOperation({ summary: 'Reject an advance payment (reason required)' })
   async reject(
     @Param('id', ParseUUIDPipe) id: string,

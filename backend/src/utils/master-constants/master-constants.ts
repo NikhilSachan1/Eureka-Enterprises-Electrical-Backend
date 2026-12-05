@@ -63,16 +63,12 @@ export const CONFIGURATION_KEYS = {
   VEHICLE_SERVICE_DUE_STATUSES: 'vehicle_service_due_statuses',
   // SALARY
   SALARY_INCREMENT_TYPES: 'salary_increment_types',
-  SALARY_COMPONENTS: 'salary_components',
-  ESIC_GROSS_LIMIT: 'esic_gross_limit',
-  PF_PERCENTAGE: 'pf_percentage',
-  PROFESSIONAL_TAX_SLABS: 'professional_tax_slabs',
-  // BONUS
-  BONUS_TYPES: 'bonus_types',
-  BONUS_STATUSES: 'bonus_statuses',
   // PAYROLL
   PAYROLL_STATUSES: 'payroll_statuses',
-  PAYROLL_GENERATION_DAY: 'payroll_generation_day',
+  /** Versioned PF / ESIC rules (see payroll engine) */
+  PAYROLL_RULES: 'payroll_rules',
+  /** Monthly food allowance credited day by day to the expense wallet (versioned) */
+  FOOD_ALLOWANCE: 'food_allowance',
   PAYROLL_WORKING_DAYS_CALCULATION: 'payroll_working_days_calculation',
   HOLIDAY_WORK_COMPENSATION: 'holiday_work_compensation',
   // CARD
@@ -122,7 +118,6 @@ export const CONFIGURATION_MODULES = {
   ASSET: 'asset',
   VEHICLE: 'vehicle',
   SALARY: 'salary',
-  BONUS: 'bonus',
   PAYROLL: 'payroll',
   CARD: 'card',
   FNF: 'fnf',

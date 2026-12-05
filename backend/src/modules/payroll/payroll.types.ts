@@ -1,70 +1,55 @@
-import { HolidayWorkCompensationType } from './constants/payroll.constants';
-export interface WorkingDaysConfig {
-  excludeSundays: boolean;
-  excludeSaturdays: boolean;
-  useHolidayCalendar: boolean;
-  defaultWorkingDays: number;
+import { PayrollStatus } from './constants/payroll.constants';
+
+export interface BulkPayrollResult {
+  message: string;
+  success: number;
+  failed: number;
+  skipped: number;
+  errors: { userId: string; error: string }[];
 }
 
-export interface AttendanceSummary {
-  presentDays: number;
-  absentDays: number;
-  halfDays: number;
-  paidLeaveDays: number;
-  unpaidLeaveDays: number;
-  holidays: number;
-}
+/** Allowed status moves (cancel has its own endpoint). */
+export const PAYROLL_STATUS_TRANSITIONS: Record<PayrollStatus, PayrollStatus[]> = {
+  [PayrollStatus.DRAFT]: [PayrollStatus.GENERATED, PayrollStatus.APPROVED, PayrollStatus.CANCELLED],
+  [PayrollStatus.GENERATED]: [PayrollStatus.APPROVED, PayrollStatus.CANCELLED],
+  [PayrollStatus.APPROVED]: [PayrollStatus.PAID, PayrollStatus.CANCELLED],
+  [PayrollStatus.PAID]: [],
+  [PayrollStatus.CANCELLED]: [],
+};
 
-export interface LeaveSummaryItem {
-  leaveCategory: string;
-  leaveType: string;
-  count: number;
-}
-
-export interface HolidayWorkCompensationConfig {
-  type: HolidayWorkCompensationType;
-  leaveCategory?: string;
-  leavePerHoliday?: number;
-}
-
-// FNF Salary Calculation Types
+// ==================== Full & final ====================
 export interface FnfSalaryCalculationInput {
   userId: string;
   lastWorkingDate: Date;
 }
 
+/** Exit-month salary up to the last working date (same engine as payroll). */
 export interface FnfSalaryBreakdown {
-  // Days
   totalDaysInMonth: number;
-  totalWorkingDaysInMonth: number;
+  /** Paid days up to the last working date */
   daysWorked: number;
-  prorateMultiplier: number;
-  // Earnings (pro-rated)
+  payDays: number;
+  lopDays: number;
+  lopAmount: number;
   basicProrated: number;
   hraProrated: number;
-  foodAllowanceProrated: number;
   conveyanceAllowanceProrated: number;
   medicalAllowanceProrated: number;
   specialAllowanceProrated: number;
   grossEarnings: number;
-  // Holiday Work Compensation
   holidaysWorked: number;
-  holidayBonus: number;
-  // Deductions (pro-rated)
-  employeePfProrated: number;
-  tdsProrated: number;
-  esicProrated: number;
-  professionalTaxProrated: number;
-  lopDeduction: number;
+  employeePf: number;
+  esic: number;
   totalDeductions: number;
-  // Attendance
   presentDays: number;
   absentDays: number;
   halfDays: number;
   paidLeaveDays: number;
   unpaidLeaveDays: number;
   holidays: number;
-  // Net
   netSalary: number;
+  /** Monthly gross ÷ days in month */
   dailySalary: number;
+  /** Days counted as worked although attendance was not final yet */
+  unsettledDates: string[];
 }

@@ -6,13 +6,20 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigSettingRepository } from './config-setting.repository';
-import { EntityManager, FindManyOptions, FindOneOptions } from 'typeorm';
+import { DataSource, EntityManager, FindManyOptions, FindOneOptions } from 'typeorm';
+import { InjectDataSource } from '@nestjs/typeorm';
 import { ConfigSettingEntity } from './entities/config-setting.entity';
 import { CreateConfigSettingDto, GetConfigSettingDto, UpdateConfigSettingDto } from './dto';
 import { ConfigurationService } from '../configurations/configuration.service';
 import { ValueTypeValidator } from './utils/value-type-validator';
 import { CONFIG_SETTING_ERRORS } from './constants/config-setting.constants';
-import { CONFIGURATION_MODULES } from 'src/utils/master-constants/master-constants';
+import {
+  CONFIGURATION_KEYS,
+  CONFIGURATION_MODULES,
+} from 'src/utils/master-constants/master-constants';
+import { validatePayrollRules } from '../payroll/engine/payroll-rules.validator';
+import { buildRulesVersionInUseQuery } from '../payroll/queries/payroll.queries';
+import { PAYROLL_ERRORS } from '../payroll/constants/payroll.constants';
 import { UtilityService } from 'src/utils/utility/utility.service';
 
 @Injectable()
@@ -22,6 +29,7 @@ export class ConfigSettingService {
     @Inject(forwardRef(() => ConfigurationService))
     private readonly configurationService: ConfigurationService,
     private readonly utilityService: UtilityService,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
   async create(
@@ -29,7 +37,9 @@ export class ConfigSettingService {
     entityManager?: EntityManager,
   ): Promise<ConfigSettingEntity> {
     const configuration = await this.validateAndGetConfiguration(createDto.configId, entityManager);
+    this.assertConfigurationEditable(configuration, createDto.isSystemOperation);
     ValueTypeValidator.validate(createDto.value, configuration.valueType, configuration.key);
+    this.validatePayrollRulesValue(configuration.key, createDto.value);
     return await this.performUpsert(createDto, entityManager);
   }
 
@@ -44,10 +54,13 @@ export class ConfigSettingService {
       where: { id },
       relations: ['configuration'],
     });
+    this.assertConfigurationEditable(configuration);
 
     if (updateDto.value !== undefined) {
       ValueTypeValidator.validate(updateDto.value, configuration.valueType, configuration.key);
+      this.validatePayrollRulesValue(configuration.key, updateDto.value);
     }
+    await this.assertPayrollRulesVersionEditable(configuration.key, id, updateDto);
 
     const updateData: Partial<ConfigSettingEntity> = {
       ...updateDto,
@@ -75,6 +88,43 @@ export class ConfigSettingService {
       throw new NotFoundException(CONFIG_SETTING_ERRORS.NOT_FOUND);
     }
     return configSetting;
+  }
+
+  /** Locked configurations (isEditable false) change only through their own screen or system jobs. */
+  private assertConfigurationEditable(
+    configuration: { isEditable: boolean },
+    isSystemOperation?: boolean,
+  ): void {
+    if (!configuration.isEditable && !isSystemOperation) {
+      throw new BadRequestException(CONFIG_SETTING_ERRORS.CONFIG_LOCKED);
+    }
+  }
+
+  /** A payroll rules version must be complete and sensible before any payroll can use it. */
+  private validatePayrollRulesValue(key: string, value: unknown): void {
+    if (key !== CONFIGURATION_KEYS.PAYROLL_RULES) return;
+    const problems = validatePayrollRules(value);
+    if (problems.length) {
+      throw new BadRequestException(
+        PAYROLL_ERRORS.INVALID_PAYROLL_RULES.replace('{problems}', problems.join('; ')),
+      );
+    }
+  }
+
+  /**
+   * A rules version that payroll was generated with stays as it was (the payslips quote it); a
+   * change is a new version with its own effective date. Closing it (effectiveTo) is allowed.
+   */
+  private async assertPayrollRulesVersionEditable(
+    key: string,
+    id: string,
+    updateDto: UpdateConfigSettingDto,
+  ): Promise<void> {
+    if (key !== CONFIGURATION_KEYS.PAYROLL_RULES) return;
+    if (updateDto.value === undefined && updateDto.effectiveFrom === undefined) return;
+    const { query, params } = buildRulesVersionInUseQuery(id);
+    const [used] = await this.dataSource.query(query, params);
+    if (used) throw new BadRequestException(PAYROLL_ERRORS.RULES_VERSION_IN_USE);
   }
 
   private async validateAndGetConfiguration(configId: string, entityManager?: EntityManager) {

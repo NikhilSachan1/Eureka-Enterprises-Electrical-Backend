@@ -8,6 +8,10 @@ import {
   CardActionDto,
 } from './dto';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Cards')
 @ApiBearerAuth('JWT-auth')
@@ -16,6 +20,7 @@ export class CardsController {
   constructor(private readonly cardsService: CardsService) {}
 
   @Post()
+  @RequiredPermission('petro-card.add')
   @ApiOperation({
     summary: 'Create a new card',
     description: 'Creates a new card record with the provided details.',
@@ -37,6 +42,7 @@ export class CardsController {
   }
 
   @Patch(':id')
+  @RequiredPermission('petro-card.edit')
   @ApiOperation({
     summary: 'Update a card',
     description: 'Updates an existing card with the provided information.',
@@ -50,6 +56,12 @@ export class CardsController {
   }
 
   @Post('action')
+  @RequiredAnyPermission(
+    'petro-card.link-vehicle',
+    'petro-card.unlink-vehicle',
+    'vehicle.link-petro-card',
+    'vehicle.unlink-petro-card',
+  )
   @ApiOperation({
     summary: 'Perform card action',
     description: 'Executes a specific action on a card (e.g., activate, deactivate, renew).',
@@ -63,6 +75,7 @@ export class CardsController {
   }
 
   @Delete('bulk')
+  @RequiredPermission('petro-card.delete')
   @ApiOperation({
     summary: 'Bulk delete cards',
     description: 'Deletes multiple cards at once based on the provided card IDs.',

@@ -21,6 +21,7 @@ import {
 } from './dto';
 import { AuthenticatedRequest } from './announcement.types';
 import { AnnouncementUserInterceptor } from './interceptors';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Announcements')
 @ApiBearerAuth('JWT-auth')
@@ -29,6 +30,7 @@ export class AnnouncementController {
   constructor(private readonly announcementService: AnnouncementService) {}
 
   @Post()
+  @RequiredPermission('announcement.add')
   @ApiOperation({
     summary: 'Create a new announcement',
     description:
@@ -82,6 +84,7 @@ export class AnnouncementController {
   }
 
   @Patch(':id')
+  @RequiredPermission('announcement.edit')
   @ApiOperation({
     summary: 'Update an announcement',
     description:
@@ -114,6 +117,7 @@ export class AnnouncementController {
   }
 
   @Delete('bulk')
+  @RequiredPermission('announcement.delete')
   @ApiOperation({
     summary: 'Delete multiple announcements',
     description:

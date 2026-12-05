@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   IsEmail,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   IsDateString,
@@ -262,4 +263,22 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsString()
   whatsappNumber?: string;
+  // ==================== Food allowance ====================
+
+  @ApiProperty({
+    description:
+      'Own monthly food allowance (credited day by day to the expense wallet). Empty = the company amount (Configurations → food_allowance).',
+    required: false,
+    nullable: true,
+    example: 900,
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null || value === 'null' || value === undefined
+      ? null
+      : Number(value),
+  )
+  @IsNumber()
+  @Min(0)
+  foodAllowanceMonthly?: number | null;
 }

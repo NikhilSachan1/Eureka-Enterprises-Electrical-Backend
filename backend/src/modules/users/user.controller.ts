@@ -21,6 +21,10 @@ import {
   UpdateUserDto,
 } from './dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('User')
 @ApiBearerAuth('JWT-auth')
@@ -76,6 +80,7 @@ export class UserController {
   }
 
   @Post()
+  @RequiredPermission('employee.add')
   @ApiOperation({
     summary: 'Create employee',
     description: 'Creates a new employee with personal details, documents, and salary structure.',
@@ -158,12 +163,6 @@ export class UserController {
               description: 'House Rent Allowance',
               default: 0,
             },
-            foodAllowance: {
-              type: 'number',
-              example: 2000,
-              description: 'Food Allowance',
-              default: 0,
-            },
             conveyanceAllowance: {
               type: 'number',
               example: 1600,
@@ -182,30 +181,11 @@ export class UserController {
               description: 'Special Allowance',
               default: 0,
             },
-            employeePf: {
-              type: 'number',
-              example: 3000,
-              description: 'Employee PF contribution',
-              default: 0,
-            },
-            employerPf: {
-              type: 'number',
-              example: 3000,
-              description: 'Employer PF contribution',
-              default: 0,
-            },
-            tds: { type: 'number', example: 2000, description: 'TDS', default: 0 },
-            esic: {
-              type: 'number',
-              example: 0,
-              description: 'ESIC deduction amount',
-              default: 0,
-            },
-            professionalTax: {
-              type: 'number',
-              example: 200,
-              description: 'Professional Tax',
-              default: 0,
+            pfApplicable: {
+              type: 'boolean',
+              example: true,
+              description: 'PF deducted (amounts from the payroll rules)',
+              default: true,
             },
           },
         },
@@ -246,6 +226,7 @@ export class UserController {
   }
 
   @Patch(':id')
+  @RequiredAnyPermission('employee.edit', 'employee.change-status')
   @ApiOperation({
     summary: 'Update employee',
     description: 'Updates an existing employee with new details and documents.',
@@ -340,6 +321,7 @@ export class UserController {
   }
 
   @Post('resend-password-link')
+  @RequiredPermission('employee.send-password-link')
   @ApiOperation({
     summary: 'Resend password link',
     description: 'Resends the password reset link to specified users via email.',
@@ -350,6 +332,7 @@ export class UserController {
   }
 
   @Delete()
+  @RequiredPermission('employee.delete')
   @ApiOperation({
     summary: 'Bulk delete users',
     description: 'Deletes multiple users at once based on provided user IDs.',
@@ -366,6 +349,7 @@ export class UserController {
   }
 
   @Delete(':id')
+  @RequiredPermission('employee.delete')
   @ApiOperation({
     summary: 'Delete user',
     description: 'Deletes a specific user by their unique identifier.',

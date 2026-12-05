@@ -40,7 +40,10 @@ import {
 import { EntrySourceType } from 'src/utils/master-constants/master-constants';
 import { DetectSource } from './decorators/source-detector.decorator';
 import { FuelManagedScopeInterceptor } from 'src/modules/user-delegations/interceptors/managed-scope.interceptor';
-import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 import { RequestWithTimezone } from './fuel-expense.types';
 
 @ApiTags('Fuel Expense')
@@ -50,6 +53,7 @@ export class FuelExpenseController {
   constructor(private readonly fuelExpenseService: FuelExpenseService) {}
 
   @Post()
+  @RequiredPermission('fuel.add')
   @ApiOperation({
     summary: 'Create fuel expense entry',
     description:
@@ -85,6 +89,7 @@ export class FuelExpenseController {
   }
 
   @Post('force')
+  @RequiredPermission('fuel.force')
   @ApiOperation({
     summary: 'Force create fuel expense entry',
     description:
@@ -116,6 +121,7 @@ export class FuelExpenseController {
   }
 
   @Post('credit')
+  @RequiredAnyPermission('fuel.add', 'fuel.reimburse')
   @ApiOperation({
     summary: 'Create credit fuel expense entry',
     description:
@@ -145,6 +151,7 @@ export class FuelExpenseController {
   }
 
   @Patch(':id')
+  @RequiredPermission('fuel.edit')
   @ApiOperation({
     summary: 'Edit fuel expense entry',
     description:
@@ -241,6 +248,7 @@ export class FuelExpenseController {
   }
 
   @Delete(':id')
+  @RequiredPermission('fuel.delete')
   @ApiOperation({
     summary: 'Delete fuel expense entry',
     description: 'Deletes a specific fuel expense entry by its ID.',
@@ -253,6 +261,7 @@ export class FuelExpenseController {
   }
 
   @Delete()
+  @RequiredPermission('fuel.delete')
   @ApiOperation({
     summary: 'Bulk delete fuel expense entries',
     description: 'Deletes multiple fuel expense entries in bulk based on the provided expense IDs.',

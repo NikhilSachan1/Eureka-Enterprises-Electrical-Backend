@@ -103,6 +103,10 @@ export class UserEntity extends BaseEntity {
   @Column({ type: 'boolean', default: false })
   noticePeriodWaived: boolean;
 
+  /** Own monthly food allowance; null = the `food_allowance` configuration amount. */
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  foodAllowanceMonthly: number | null;
+
   // ==================== Education Details ====================
   @Column({ type: 'varchar', length: 100, nullable: true })
   degree: string;

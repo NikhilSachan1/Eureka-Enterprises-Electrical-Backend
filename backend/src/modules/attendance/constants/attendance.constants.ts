@@ -30,6 +30,12 @@ export enum ApprovalStatus {
   NOT_APPLICABLE = 'not_applicable',
 }
 
+/** The permission each decision on `POST /attendance/approval` needs. */
+export const ATTENDANCE_APPROVAL_PERMISSIONS: Partial<Record<ApprovalStatus, string>> = {
+  [ApprovalStatus.APPROVED]: 'attendance.approve',
+  [ApprovalStatus.REJECTED]: 'attendance.reject',
+};
+
 export enum ShiftStatus {
   BEFORE_SHIFT = 'BEFORE_SHIFT',
   DURING_SHIFT = 'DURING_SHIFT',
@@ -43,8 +49,6 @@ export const ATTENDANCE_ERRORS = {
   DELETE_SAME_DAY_NOT_ALLOWED:
     "Today's attendance cannot be deleted — it would be recreated as absent by the end-of-day job. Regularize it instead.",
   DELETE_FUTURE_DATE_NOT_ALLOWED: 'Attendance for a future date cannot be deleted.',
-  DELETE_PAYROLL_EXISTS:
-    'Attendance for {month}/{year} cannot be deleted — payroll for that month has already been {status}. Cancel the payroll first.',
   ALREADY_CHECKED_IN: 'Already checked in for today',
   NOT_CHECKED_IN: 'Not checked in yet',
   ALREADY_CHECKED_OUT: 'Already checked out',

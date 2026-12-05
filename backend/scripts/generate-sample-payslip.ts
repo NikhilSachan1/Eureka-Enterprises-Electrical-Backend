@@ -42,12 +42,10 @@ const samplePayslipData: PayslipData = {
   },
   attendance: {
     totalDays: 31,
-    workingDays: 23,
     presentDays: 21,
     paidLeaves: 2,
     lopDays: 0,
     holidays: 2,
-    weekoffs: 8,
     holidaysWorked: 0,
     paidDays: 23,
   },
@@ -76,7 +74,6 @@ const samplePayslipData: PayslipData = {
     totalDeductions: 15000,
     netPayable: 111517,
     netPayableInWords: 'One Lakh Eleven Thousand Five Hundred Seventeen Rupees Only',
-    holidayLeavesCredited: 0,
   },
   leaveBalance: {
     earned: 12,
@@ -132,11 +129,6 @@ async function generateSamplePayslip() {
       `   Total Deductions: ₹${samplePayslipData.deductions.total.toLocaleString('en-IN')}`,
     );
     console.log(`   Net Payable: ₹${samplePayslipData.summary.netPayable.toLocaleString('en-IN')}`);
-    if (samplePayslipData.summary.holidayLeavesCredited) {
-      console.log(
-        `   Holiday Leaves Credited: ${samplePayslipData.summary.holidayLeavesCredited} day(s)`,
-      );
-    }
   } finally {
     await browser.close();
   }

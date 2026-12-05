@@ -36,6 +36,7 @@ export const LEAVE_APPLICATION_ERRORS = {
     'Attendance status is not allowed when leave date is future date',
   LEAVE_CANCELLATION_NOT_ALLOWED:
     'Leave cancellation is not allowed after leave date is passed or current date, for cancellation contact the Admin or HR',
+  LEAVE_CANCEL_OWN_ONLY: 'You can cancel only your own leave application',
   LEAVE_REJECTED_CANNOT_BE_APPROVED:
     'Rejected leave application cannot be approved, ask employee to reapply the leave application',
   ATTENDANCE_ALREADY_EXISTS:
@@ -76,6 +77,12 @@ export enum ApprovalStatus {
   PENDING = 'pending',
   CANCELLED = 'cancelled',
 }
+
+/** The permission each decision on `POST /leave/approval` needs. Cancel needs none: own leave only. */
+export const LEAVE_APPROVAL_PERMISSIONS: Partial<Record<ApprovalStatus, string>> = {
+  [ApprovalStatus.APPROVED]: 'leave.approve',
+  [ApprovalStatus.REJECTED]: 'leave.reject',
+};
 
 export enum LeaveApplicationType {
   SELF = 'self',

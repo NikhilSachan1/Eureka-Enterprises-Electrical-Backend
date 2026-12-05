@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -13,19 +15,24 @@ import {
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { PayrollService } from './payroll.service';
-import { PayslipService } from './payslip/payslip.service';
 import {
-  GeneratePayrollDto,
   GenerateBulkPayrollDto,
   GetPayrollDto,
-  UpdatePayrollDto,
-  GetSalaryReportDto,
+  GetPayrollRulesDto,
   BulkCancelPayrollDto,
   BulkUpdatePayrollStatusDto,
+  PatchPayrollDto,
+  SavePayrollRulesVersionDto,
+  GetPayrollRulesVersionsDto,
 } from './dto';
-import { PAYROLL_RESPONSES } from './constants/payroll.constants';
+import { PayrollRulesService } from './payroll-rules.service';
+import { PAYROLL_RESPONSES, PAYROLL_STATUS_PERMISSIONS } from './constants/payroll.constants';
+import { ManagedUsersService } from '../user-delegations/managed-users.service';
 import { PayrollUserInterceptor } from './interceptors/payroll-user.interceptor';
-import { PayrollPayslipUserInterceptor } from './interceptors/payroll-payslip-user.interceptor';
+import {
+  RequiredAnyPermission,
+  RequiredPermission,
+} from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Payroll')
 @ApiBearerAuth('JWT-auth')
@@ -33,44 +40,30 @@ import { PayrollPayslipUserInterceptor } from './interceptors/payroll-payslip-us
 export class PayrollController {
   constructor(
     private readonly payrollService: PayrollService,
-    private readonly payslipService: PayslipService, // Kept for send-payslip endpoint
+    private readonly payrollRulesService: PayrollRulesService,
+    private readonly managedUsersService: ManagedUsersService,
   ) {}
 
-  @Post('generate')
-  @ApiOperation({
-    summary: 'Generate payroll',
-    description:
-      'Creates a new payroll row for one user and period. Fails if a non-cancelled payroll already exists for that user/month. To move existing rows (e.g. DRAFT → GENERATED or APPROVED), use PATCH :id or POST bulk-status-update — do not call generate again.',
-  })
-  async generatePayroll(@Body() generateDto: GeneratePayrollDto, @Request() req: any) {
-    const generatedBy = req?.user?.id;
-    return await this.payrollService.generatePayroll(generateDto, generatedBy);
-  }
-
   @Post('generate-bulk')
+  @RequiredPermission('payroll.generate')
   @ApiOperation({
-    summary: 'Generate bulk payroll',
+    summary: 'Generate payroll for a month',
     description:
-      'Creates new payroll rows for many users for one month/year (skips rows that already exist). It does not change status on existing DRAFT rows. For DRAFT → GENERATED or DRAFT → APPROVED, use POST bulk-status-update with the existing payroll IDs.',
+      'Creates DRAFT payroll for the given employees (or all eligible) for a month that is over, using the payroll rules version in force on the 1st of that month. Each employee needs final attendance for every employed day and no pending leave; those who do not are reported with the reason. Existing payroll is never recalculated: cancel it and generate again.',
   })
-  async generateBulkPayroll(@Body() generateDto: GenerateBulkPayrollDto, @Request() req: any) {
-    const generatedBy = req?.user?.id;
-    return await this.payrollService.generateBulkPayroll(generateDto, generatedBy);
+  async generateBulkPayroll(@Body() dto: GenerateBulkPayrollDto, @Request() req: any) {
+    return await this.payrollService.generateBulkPayroll(dto, req?.user?.id);
   }
 
   @Post('bulk-cancel')
+  @RequiredPermission('payroll.cancel')
   @ApiOperation({
     summary: 'Bulk cancel payroll',
-    description: 'Cancels multiple payroll records in bulk with an optional reason.',
+    description: 'Cancels payroll records (not paid ones). Cancelling unlocks the month.',
   })
   @ApiBody({ type: BulkCancelPayrollDto })
-  async bulkCancel(@Body() bulkCancelDto: BulkCancelPayrollDto, @Request() req: any) {
-    const cancelledBy = req?.user?.id;
-    const result = await this.payrollService.bulkCancel(
-      bulkCancelDto.payrollIds,
-      cancelledBy,
-      bulkCancelDto.reason,
-    );
+  async bulkCancel(@Body() dto: BulkCancelPayrollDto, @Request() req: any) {
+    const result = await this.payrollService.bulkCancel(dto.payrollIds, req?.user?.id, dto.reason);
     return {
       message: PAYROLL_RESPONSES.BULK_CANCELLED.replace(
         '{success}',
@@ -81,18 +74,22 @@ export class PayrollController {
   }
 
   @Post('bulk-status-update')
+  @RequiredAnyPermission('payroll.approve', 'payroll.paid')
   @ApiOperation({
     summary: 'Bulk update payroll status',
-    description:
-      'Updates status on existing payroll rows (e.g. DRAFT → GENERATED → APPROVED → PAID). Use this after monthly cron or manual generate has created DRAFT rows; do not use generate-bulk to re-run the same month.',
+    description: 'Moves payroll along DRAFT → APPROVED → PAID.',
   })
   @ApiBody({ type: BulkUpdatePayrollStatusDto })
-  async bulkUpdateStatus(@Body() bulkUpdateDto: BulkUpdatePayrollStatusDto, @Request() req: any) {
-    const updatedBy = req?.user?.id;
+  async bulkUpdateStatus(@Body() dto: BulkUpdatePayrollStatusDto, @Request() req: any) {
+    const permission = PAYROLL_STATUS_PERMISSIONS[dto.targetStatus];
+    if (!permission) {
+      throw new BadRequestException(`Unsupported target status: ${dto.targetStatus}`);
+    }
+    await this.managedUsersService.assertPermission(req.user.id, req.user.activeRole, permission);
     const result = await this.payrollService.bulkUpdateStatus(
-      bulkUpdateDto.payrollIds,
-      bulkUpdateDto.targetStatus,
-      updatedBy,
+      dto.payrollIds,
+      dto.targetStatus,
+      req?.user?.id,
     );
     return {
       message: PAYROLL_RESPONSES.BULK_STATUS_UPDATED.replace(
@@ -106,108 +103,110 @@ export class PayrollController {
   @Get()
   @ApiOperation({
     summary: 'Get all payroll records',
-    description: 'Retrieves a paginated list of payroll records with optional filtering.',
+    description: 'Paginated payroll list. Employees and drivers see only their own.',
   })
   @UseInterceptors(PayrollUserInterceptor)
   async findAll(@Query() query: GetPayrollDto) {
     return await this.payrollService.findAll(query);
   }
 
-  @Get('summary/:month/:year')
+  @Get('rules')
   @ApiOperation({
-    summary: 'Get payroll summary',
-    description: 'Retrieves payroll summary statistics for a specific month and year.',
+    summary: 'Payroll rules in force',
+    description:
+      'PF / ESIC rules version in force on a date (default today). The salary screens use it to preview deductions.',
   })
-  async getSummary(@Param('month') month: string, @Param('year') year: string) {
-    return await this.payrollService.getSummary(parseInt(month), parseInt(year));
+  async getRules(@Query() query: GetPayrollRulesDto) {
+    return await this.payrollService.getRules(query.date);
   }
 
-  @Get('salary-report')
+  @Get('rules/versions')
   @ApiOperation({
-    summary: 'Get salary report',
-    description: 'Generates a salary report with optional filtering by date range and employees.',
+    summary: 'Payroll rules versions (paginated)',
+    description:
+      'Versions newest first with period, status (current / upcoming / past) and payroll usage. Rule values are fetched per version.',
   })
-  async getSalaryReport(@Query() query: GetSalaryReportDto) {
-    return await this.payrollService.getSalaryReport(query);
+  async getRulesVersions(@Query() query: GetPayrollRulesVersionsDto) {
+    return await this.payrollRulesService.listVersions(query.page ?? 1, query.limit ?? 10);
   }
 
-  @Get('user/:userId/:month/:year')
+  @Get('rules/versions/:id')
   @ApiOperation({
-    summary: 'Get payroll by user and period',
-    description: 'Retrieves payroll record for a specific user, month, and year.',
+    summary: 'One payroll rules version',
+    description: 'Its rules, period, status and usage, plus the rules of the version before it.',
   })
-  @UseInterceptors(PayrollPayslipUserInterceptor)
-  async findByUserMonthYear(
-    @Param('userId') userId: string,
-    @Param('month') month: string,
-    @Param('year') year: string,
+  async getRulesVersion(@Param('id') id: string) {
+    return await this.payrollRulesService.getVersion(id);
+  }
+
+  @Post('rules/versions')
+  @RequiredPermission('payroll-rules.manage')
+  @ApiOperation({
+    summary: 'Add a payroll rules version',
+    description:
+      'Starts on its effective date (today or later) and runs until the next version starts.',
+  })
+  async createRulesVersion(@Body() dto: SavePayrollRulesVersionDto, @Request() req: any) {
+    return await this.payrollRulesService.createVersion(dto, req?.user?.id, req.timezone);
+  }
+
+  @Patch('rules/versions/:id')
+  @RequiredPermission('payroll-rules.manage')
+  @ApiOperation({
+    summary: 'Edit an upcoming payroll rules version',
+    description: 'Only a version that has not started and no payroll has used.',
+  })
+  async updateRulesVersion(
+    @Param('id') id: string,
+    @Body() dto: SavePayrollRulesVersionDto,
+    @Request() req: any,
   ) {
-    return await this.payrollService.findByUserMonthYear(userId, parseInt(month), parseInt(year));
+    return await this.payrollRulesService.updateVersion(id, dto, req?.user?.id, req.timezone);
   }
 
-  @Get('user/:userId/:month/:year/payslip')
+  @Delete('rules/versions/:id')
+  @RequiredPermission('payroll-rules.manage')
   @ApiOperation({
-    summary: 'Download payslip by user and period',
-    description: 'Downloads the payslip PDF for a specific user, month, and year.',
+    summary: 'Remove an upcoming payroll rules version',
+    description: 'Only a version that has not started and no payroll has used.',
   })
-  @UseInterceptors(PayrollPayslipUserInterceptor)
-  @ApiProduces('application/pdf')
-  async downloadPayslipByUserMonthYear(
-    @Param('userId') userId: string,
-    @Param('month') month: string,
-    @Param('year') year: string,
-    @Res() res: Response,
-  ) {
-    const { pdfBuffer, filename } = await this.payrollService.generatePayslipPdfByUserMonthYear(
-      userId,
-      parseInt(month),
-      parseInt(year),
-    );
-    this.sendPdfResponse(res, pdfBuffer, filename);
+  async deleteRulesVersion(@Param('id') id: string, @Request() req: any) {
+    return await this.payrollRulesService.deleteVersion(id, req?.user?.id);
+  }
+
+  @Get(':id/timeline')
+  @ApiOperation({
+    summary: 'Activity timeline of a payroll (generated, edited, approved, paid, cancelled)',
+  })
+  async timeline(@Param('id') id: string, @Request() req: any) {
+    return await this.payrollService.getTimeline(id, req?.user);
   }
 
   @Get(':id')
-  @ApiOperation({
-    summary: 'Get payroll by ID',
-    description: 'Retrieves a specific payroll record by its ID.',
-  })
-  async findOne(@Param('id') id: string) {
-    return await this.payrollService.findOne(id);
+  @ApiOperation({ summary: 'Get payroll by ID' })
+  async findOne(@Param('id') id: string, @Request() req: any) {
+    return await this.payrollService.findOneFor(id, req?.user);
   }
 
   @Patch(':id')
+  @RequiredPermission('payroll.edit')
   @ApiOperation({
-    summary: 'Update payroll',
-    description: 'Updates an existing payroll record with the provided data.',
+    summary: 'Edit a DRAFT payslip',
+    description:
+      'Manually override individual salary components on a DRAFT payslip. ' +
+      'Only DRAFT records can be edited. Totals are recalculated automatically. ' +
+      'Every changed field is logged in manualOverrides with the original value.',
   })
-  @ApiBody({ type: UpdatePayrollDto })
-  async update(@Param('id') id: string, @Body() updateDto: UpdatePayrollDto, @Request() req: any) {
-    const updatedBy = req?.user?.id;
-    return await this.payrollService.update(id, updateDto, updatedBy);
+  async patch(@Param('id') id: string, @Body() dto: PatchPayrollDto, @Request() req: any) {
+    return await this.payrollService.patchPayroll(id, dto, req?.user?.id);
   }
 
   @Get(':id/payslip')
-  @ApiOperation({
-    summary: 'Download payslip by payroll ID',
-    description: 'Downloads the payslip PDF for a specific payroll record.',
-  })
+  @ApiOperation({ summary: 'Download payslip PDF' })
   @ApiProduces('application/pdf')
-  async downloadPayslip(@Param('id') id: string, @Res() res: Response) {
+  async downloadPayslip(@Param('id') id: string, @Request() req: any, @Res() res: Response) {
+    await this.payrollService.findOneFor(id, req?.user);
     const { pdfBuffer, filename } = await this.payrollService.generatePayslipPdf(id);
-    this.sendPdfResponse(res, pdfBuffer, filename);
-  }
-
-  @Post(':id/send-payslip')
-  @ApiOperation({
-    summary: 'Send payslip via email',
-    description: 'Generates and sends the payslip PDF to the employee via email.',
-  })
-  async sendPayslip(@Param('id') id: string) {
-    await this.payslipService.generateAndSendPayslip({ payrollId: id, sendEmail: true });
-    return { message: 'Payslip sent successfully' };
-  }
-
-  private sendPdfResponse(res: Response, pdfBuffer: Buffer, filename: string): void {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${filename}"`,

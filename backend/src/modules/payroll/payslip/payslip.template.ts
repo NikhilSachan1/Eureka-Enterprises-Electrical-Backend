@@ -13,8 +13,7 @@ export const generatePayslipHTML = (data: PayslipData): string => {
     }).format(amount);
   };
 
-  // Calculate paid days (present + paid leaves)
-  const paidDays = attendance.paidDays || attendance.presentDays + attendance.paidLeaves;
+  const paidDays = attendance.paidDays;
 
   return `
 <!DOCTYPE html>
@@ -456,6 +455,10 @@ export const generatePayslipHTML = (data: PayslipData): string => {
           </div>
           <div class="attendance-row">
             <div class="attendance-item">
+              <span class="label">Days in Month:</span>
+              <span class="value">${attendance.totalDays}</span>
+            </div>
+            <div class="attendance-item">
               <span class="label">Paid Days:</span>
               <span class="value">${paidDays}</span>
             </div>
@@ -581,11 +584,6 @@ export const generatePayslipHTML = (data: PayslipData): string => {
           <span class="amount">${formatCurrency(summary.netPayable)}</span>
         </div>
         <div class="net-summary-words">${summary.netPayableInWords}</div>
-        ${
-          summary.holidayLeavesCredited && summary.holidayLeavesCredited > 0
-            ? `<div class="holiday-credit">🎁 Holiday Leaves Credited: ${summary.holidayLeavesCredited} Day(s)</div>`
-            : ''
-        }
       </div>
     </div>
     

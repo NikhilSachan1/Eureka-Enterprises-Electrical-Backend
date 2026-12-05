@@ -21,6 +21,10 @@ export class ConfigurationEntity extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   isEditable: boolean;
 
+  /** False for configurations managed on their own screen (e.g. payroll rules). */
+  @Column({ type: 'boolean', default: true })
+  isDeletable: boolean;
+
   @Column({ type: 'text', nullable: true })
   description: string;
 

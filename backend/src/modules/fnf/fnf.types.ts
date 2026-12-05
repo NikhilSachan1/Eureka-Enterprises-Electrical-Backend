@@ -1,3 +1,5 @@
+import { FnfSalaryBreakdown } from '../payroll/payroll.types';
+
 export interface FnfSettings {
   noticePeriod: {
     enabled: boolean;
@@ -43,38 +45,7 @@ export interface FnfSettings {
   };
 }
 
-export interface FnfSalaryBreakdown {
-  totalDaysInMonth: number;
-  totalWorkingDaysInMonth: number;
-  daysWorked: number;
-  prorateMultiplier: number;
-  basicProrated: number;
-  hraProrated: number;
-  foodAllowanceProrated: number;
-  conveyanceAllowanceProrated: number;
-  medicalAllowanceProrated: number;
-  specialAllowanceProrated: number;
-  grossEarnings: number;
-  // Holiday Work Compensation
-  holidaysWorked: number;
-  holidayBonus: number;
-  // Deductions
-  employeePfProrated: number;
-  tdsProrated: number;
-  esicProrated: number;
-  professionalTaxProrated: number;
-  lopDeduction: number;
-  totalDeductions: number;
-  // Attendance
-  presentDays: number;
-  absentDays: number;
-  halfDays: number;
-  paidLeaveDays: number;
-  unpaidLeaveDays: number;
-  holidays: number;
-  netSalary: number;
-  dailySalary: number;
-}
+export type { FnfSalaryBreakdown };
 
 export interface ExpenseSettlementResult {
   // Expense Settlement
