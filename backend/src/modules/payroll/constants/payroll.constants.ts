@@ -74,6 +74,7 @@ export const PAYROLL_RESPONSES = {
   UPDATED: 'Payroll updated successfully',
   DELETED: 'Payroll deleted successfully',
   BULK_GENERATED: 'Bulk payroll generation completed. Success: {success}, Failed: {failed}',
+  BULK_EDITED: 'Payslips updated. Success: {success}, Failed: {failed}',
   BULK_CANCELLED: 'Bulk payroll cancellation completed. Success: {success}, Failed: {failed}',
   BULK_STATUS_UPDATED: 'Bulk payroll status update completed. Success: {success}, Failed: {failed}',
 };

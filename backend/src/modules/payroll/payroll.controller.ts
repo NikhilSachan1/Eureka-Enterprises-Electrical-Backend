@@ -19,9 +19,11 @@ import {
   GenerateBulkPayrollDto,
   GetPayrollDto,
   GetPayrollRulesDto,
+  GetPayrollMonthSummaryDto,
   BulkCancelPayrollDto,
   BulkUpdatePayrollStatusDto,
   PatchPayrollDto,
+  BulkEditPayrollDto,
   SavePayrollRulesVersionDto,
   GetPayrollRulesVersionsDto,
 } from './dto';
@@ -73,6 +75,26 @@ export class PayrollController {
     };
   }
 
+  @Post('bulk-edit')
+  @RequiredPermission('payroll.edit')
+  @ApiOperation({
+    summary: 'Edit many DRAFT payslips at once',
+    description:
+      'Same as PATCH /payroll/:id for each item (only DRAFT, totals recalculated, each change ' +
+      'logged with the shared reason). One failing payslip does not stop the others.',
+  })
+  @ApiBody({ type: BulkEditPayrollDto })
+  async bulkEdit(@Body() dto: BulkEditPayrollDto, @Request() req: any) {
+    const result = await this.payrollService.bulkEdit(dto, req?.user?.id);
+    return {
+      message: PAYROLL_RESPONSES.BULK_EDITED.replace('{success}', String(result.success)).replace(
+        '{failed}',
+        String(result.failed),
+      ),
+      ...result,
+    };
+  }
+
   @Post('bulk-status-update')
   @RequiredAnyPermission('payroll.approve', 'payroll.paid')
   @ApiOperation({
@@ -108,6 +130,17 @@ export class PayrollController {
   @UseInterceptors(PayrollUserInterceptor)
   async findAll(@Query() query: GetPayrollDto) {
     return await this.payrollService.findAll(query);
+  }
+
+  @Get('month-summary')
+  @RequiredAnyPermission('payroll.generate', 'payroll.edit', 'payroll.approve', 'payroll.paid')
+  @ApiOperation({
+    summary: 'Where the payroll of a month stands',
+    description:
+      'Eligible employees, who has no payroll yet, payslips per status (with hand-edited drafts) and the net payable, for the generate → review → approve → pay flow of the payslip screen.',
+  })
+  async getMonthSummary(@Query() query: GetPayrollMonthSummaryDto) {
+    return await this.payrollService.getMonthSummary(query.month, query.year);
   }
 
   @Get('rules')

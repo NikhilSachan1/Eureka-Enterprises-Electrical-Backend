@@ -1,4 +1,5 @@
 import { UserStatus } from 'src/modules/users/constants/user.constants';
+import { PayrollStatus } from '../constants/payroll.constants';
 
 export const buildPayrollEmployeeQuery = (userId: string) => ({
   query: `
@@ -146,4 +147,30 @@ export const buildRulesVersionInUseQuery = (versionId: string) => ({
      LIMIT 1
   `,
   params: [versionId],
+});
+
+/** Payroll of a month per status: how many, how many edited by hand, and the net payable. */
+export const buildPayrollMonthStatusQuery = (month: number, year: number) => ({
+  query: `
+    SELECT p.status,
+           COUNT(*)::int AS count,
+           COUNT(*) FILTER (
+             WHERE p."manualOverrides" IS NOT NULL AND p."manualOverrides" <> '{}'::jsonb
+           )::int AS edited,
+           COALESCE(SUM(p."netPayable"), 0)::float AS "netPayable"
+      FROM payroll p
+     WHERE p.month = $1 AND p.year = $2 AND p."deletedAt" IS NULL
+     GROUP BY p.status
+  `,
+  params: [month, year],
+});
+
+/** Employees with a payroll (not cancelled) for the month. */
+export const buildPayrollMonthActiveUsersQuery = (month: number, year: number) => ({
+  query: `
+    SELECT DISTINCT p."userId"
+      FROM payroll p
+     WHERE p.month = $1 AND p.year = $2 AND p."deletedAt" IS NULL AND p.status <> $3
+  `,
+  params: [month, year, PayrollStatus.CANCELLED],
 });

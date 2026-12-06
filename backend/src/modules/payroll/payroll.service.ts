@@ -13,7 +13,7 @@ import { Roles } from 'src/modules/roles/constants/role.constants';
 import { PayrollRepository } from './payroll.repository';
 import { PayslipService } from './payslip/payslip.service';
 import { PayrollCalculationService } from './payroll-calculation.service';
-import { GenerateBulkPayrollDto, GetPayrollDto, PatchPayrollDto } from './dto';
+import { BulkEditPayrollDto, GenerateBulkPayrollDto, GetPayrollDto, PatchPayrollDto } from './dto';
 import { PayrollEntity } from './entities/payroll.entity';
 import {
   PayrollLogAction,
@@ -22,7 +22,11 @@ import {
   PAYROLL_RESPONSES,
 } from './constants/payroll.constants';
 import { PayrollLogChanges } from './entities/payroll-status-log.entity';
-import { buildPayrollEligibleUsersQuery } from './queries/payroll.queries';
+import {
+  buildPayrollEligibleUsersQuery,
+  buildPayrollMonthActiveUsersQuery,
+  buildPayrollMonthStatusQuery,
+} from './queries/payroll.queries';
 import { daysInMonth, monthEnd, monthStart } from './engine/payroll-dates';
 import { PayrollWorkResult } from './types/payroll-snapshot.types';
 import { PayrollRulesVersion } from './types/payroll-engine.types';
@@ -31,6 +35,7 @@ import {
   FnfSalaryBreakdown,
   FnfSalaryCalculationInput,
   PAYROLL_STATUS_TRANSITIONS,
+  PayrollMonthSummary,
 } from './payroll.types';
 
 @Injectable()
@@ -169,6 +174,48 @@ export class PayrollService {
     );
   }
 
+  /** Where the payroll of a month stands, for the payslip screen's month workflow. */
+  async getMonthSummary(month: number, year: number): Promise<PayrollMonthSummary> {
+    const status = buildPayrollMonthStatusQuery(month, year);
+    const active = buildPayrollMonthActiveUsersQuery(month, year);
+    const [eligibleUsers, statusRows, activeRows] = await Promise.all([
+      this.eligibleUsers(month, year),
+      this.dataSource.query(status.query, status.params),
+      this.dataSource.query(active.query, active.params),
+    ]);
+
+    const counts = Object.fromEntries(
+      Object.values(PayrollStatus).map((key) => [key, 0]),
+    ) as Record<PayrollStatus, number>;
+    let editedDrafts = 0;
+    let netPayable = 0;
+    let paidNet = 0;
+    for (const row of statusRows as {
+      status: PayrollStatus;
+      count: number;
+      edited: number;
+      netPayable: number;
+    }[]) {
+      counts[row.status] = row.count;
+      if (row.status === PayrollStatus.DRAFT) editedDrafts = row.edited;
+      if (row.status !== PayrollStatus.CANCELLED) netPayable += row.netPayable;
+      if (row.status === PayrollStatus.PAID) paidNet = row.netPayable;
+    }
+
+    const withPayroll = new Set((activeRows as { userId: string }[]).map((r) => r.userId));
+    return {
+      month,
+      year,
+      monthOver: monthEnd(month, year) < this.dateTimeService.getTodayString(),
+      eligible: eligibleUsers.length,
+      pendingUserIds: eligibleUsers.map((u) => u.userId).filter((id) => !withPayroll.has(id)),
+      counts,
+      editedDrafts,
+      netPayable: Math.round(netPayable * 100) / 100,
+      paidNet: Math.round(paidNet * 100) / 100,
+    };
+  }
+
   async findAll(options: GetPayrollDto) {
     return await this.payrollRepository.findAll(options);
   }
@@ -276,6 +323,24 @@ export class PayrollService {
       changes: Object.keys(changes).length ? changes : null,
     });
     return this.findOne(id);
+  }
+
+  /** PATCH of many DRAFT payslips with one reason; each one succeeds or fails on its own. */
+  async bulkEdit(
+    dto: BulkEditPayrollDto,
+    editedBy: string,
+  ): Promise<{ success: number; failed: number; errors: { id: string; error: string }[] }> {
+    const results = { success: 0, failed: 0, errors: [] as { id: string; error: string }[] };
+    for (const { id, ...amounts } of dto.items) {
+      try {
+        await this.patchPayroll(id, { ...amounts, remarks: dto.remarks }, editedBy);
+        results.success++;
+      } catch (error) {
+        results.failed++;
+        results.errors.push({ id, error: error.message });
+      }
+    }
+    return results;
   }
 
   async generatePayslipPdf(payrollId: string): Promise<{ pdfBuffer: Buffer; filename: string }> {

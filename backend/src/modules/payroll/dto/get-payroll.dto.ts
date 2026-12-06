@@ -30,6 +30,21 @@ export class GetPayrollDto extends BaseGetDto {
   status?: PayrollStatus;
 }
 
+export class GetPayrollMonthSummaryDto {
+  @ApiProperty({ description: 'Month (1-12)', example: 11 })
+  @IsNumber()
+  @Min(1)
+  @Max(12)
+  @Type(() => Number)
+  month: number;
+
+  @ApiProperty({ description: 'Year', example: 2026 })
+  @IsNumber()
+  @Min(2020)
+  @Type(() => Number)
+  year: number;
+}
+
 export class GetPayrollRulesDto {
   @ApiProperty({ description: 'Date (YYYY-MM-DD); default today', required: false })
   @IsOptional()
