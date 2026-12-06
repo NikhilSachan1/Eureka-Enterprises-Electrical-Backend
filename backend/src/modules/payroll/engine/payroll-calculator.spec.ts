@@ -85,10 +85,26 @@ describe('calculatePayroll', () => {
     expect(result.earnings.basic).toBe(31000);
   });
 
-  it('caps PF wages at ₹15,000 and splits the employer share', () => {
+  it('caps PF wages at ₹15,000 and pays the whole employer share into PF', () => {
     const result = run([segment({ basic: 23500, hra: 23500 }, { present: 31 })]);
     expect(result.pfWage).toBe(15000);
     expect(result.deductions.employeePf).toBe(1800);
+    expect(result.employer.pfEps).toBe(0);
+    expect(result.employer.pfEpf).toBe(1800);
+  });
+
+  it('still splits the employer share for a rules version that has EPS', () => {
+    const rules: PayrollRules = {
+      ...DEFAULT_PAYROLL_RULES,
+      pf: {
+        ...DEFAULT_PAYROLL_RULES.pf,
+        employerEpsRate: 8.33,
+        employerEpfRate: 3.67,
+        epsWageCeiling: 15000,
+      },
+    };
+    const result = run([segment({ basic: 23500, hra: 23500 }, { present: 31 })], { rules });
+    expect(result.employer.pfEps + result.employer.pfEpf).toBe(1800);
     expect(result.employer.pfEps).toBe(1250);
     expect(result.employer.pfEpf).toBe(550);
   });
