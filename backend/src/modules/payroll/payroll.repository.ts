@@ -1,6 +1,14 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, EntityManager, FindOneOptions, FindOptionsWhere, In, Not } from 'typeorm';
+import {
+  Brackets,
+  Repository,
+  EntityManager,
+  FindOneOptions,
+  FindOptionsWhere,
+  In,
+  Not,
+} from 'typeorm';
 import { PayrollEntity } from './entities/payroll.entity';
 import { PayrollStatusLogEntity } from './entities/payroll-status-log.entity';
 import { PayrollLogAction, PayrollStatus } from './constants/payroll.constants';
@@ -78,7 +86,8 @@ export class PayrollRepository {
   async findAll(options: GetPayrollDto, entityManager?: EntityManager) {
     try {
       const repo = entityManager ? entityManager.getRepository(PayrollEntity) : this.repository;
-      const { pageSize, page, sortOrder, sortField, userId, month, year, status } = options;
+      const { pageSize, page, sortOrder, sortField, userId, month, year, status, financialYear } =
+        options;
 
       const queryBuilder = repo
         .createQueryBuilder('payroll')
@@ -126,6 +135,20 @@ export class PayrollRepository {
 
       if (status) {
         queryBuilder.andWhere('payroll.status = :status', { status });
+      }
+
+      if (financialYear) {
+        // April to December of the first year, January to March of the next.
+        const fyStartYear = Number(financialYear.slice(0, 4));
+        queryBuilder.andWhere(
+          new Brackets((fy) => {
+            fy.where('(payroll.year = :fyStartYear AND payroll.month >= 4)', {
+              fyStartYear,
+            }).orWhere('(payroll.year = :fyEndYear AND payroll.month <= 3)', {
+              fyEndYear: fyStartYear + 1,
+            });
+          }),
+        );
       }
 
       const [records, totalRecords] = await queryBuilder

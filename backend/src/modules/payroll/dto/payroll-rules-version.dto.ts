@@ -33,4 +33,22 @@ export class GetPayrollRulesVersionsDto {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  @ApiProperty({
+    required: false,
+    example: '2026-04-01',
+    description: 'Only versions still in force on or after this date',
+  })
+  @IsOptional()
+  @IsDateString()
+  fromDate?: string;
+
+  @ApiProperty({
+    required: false,
+    example: '2027-03-31',
+    description: 'Only versions that start on or before this date',
+  })
+  @IsOptional()
+  @IsDateString()
+  toDate?: string;
 }

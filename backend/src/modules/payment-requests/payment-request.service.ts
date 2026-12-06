@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { DataSource, IsNull, In, ILike } from 'typeorm';
+import { DataSource, IsNull, In, ILike, Raw } from 'typeorm';
 import { PaymentRequestEntity } from './entities/payment-request.entity';
 import { SiteInvoiceEntity } from 'src/modules/site-invoices/entities/site-invoice.entity';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
@@ -271,10 +271,20 @@ export class PaymentRequestService {
       companyName,
       vendorId,
       vendorName,
+      dateFrom,
+      dateTo,
       page = 1,
       pageSize = 10,
     } = query;
     const where: any = { deletedAt: IsNull() };
+    // The day a request was raised, in IST (createdAt is a timestamp).
+    if (dateFrom || dateTo) {
+      where.createdAt = Raw(
+        (column) =>
+          `(${column} AT TIME ZONE 'Asia/Kolkata')::date BETWEEN COALESCE(CAST(:dateFrom AS date), '-infinity'::date) AND COALESCE(CAST(:dateTo AS date), 'infinity'::date)`,
+        { dateFrom: dateFrom ?? null, dateTo: dateTo ?? null },
+      );
+    }
     const siteIds = await resolveReadableSiteFilter(this.dataSource, userId, activeRole, siteId);
     if (siteIds?.length === 0) return { records: [], totalRecords: 0 };
     if (siteIds) where.siteId = In(siteIds);

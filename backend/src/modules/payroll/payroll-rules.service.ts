@@ -34,9 +34,20 @@ export class PayrollRulesService {
     private readonly dateTimeService: DateTimeService,
   ) {}
 
-  async listVersions(page = 1, limit = 10): Promise<PayrollRulesVersionsPage> {
+  async listVersions(
+    page = 1,
+    limit = 10,
+    fromDate: string | null = null,
+    toDate: string | null = null,
+  ): Promise<PayrollRulesVersionsPage> {
     const rows: PayrollRulesVersionSummaryRow[] = await this.run(
-      buildRulesVersionsPageQuery(this.dateTimeService.getTodayString(), page, limit),
+      buildRulesVersionsPageQuery(
+        this.dateTimeService.getTodayString(),
+        page,
+        limit,
+        fromDate,
+        toDate,
+      ),
     );
     return {
       records: rows.map((row) => this.toSummary(row)),
