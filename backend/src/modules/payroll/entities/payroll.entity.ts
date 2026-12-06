@@ -1,6 +1,7 @@
 import { Entity, Column, ManyToOne, JoinColumn, Index } from 'typeorm';
 import { BaseEntity } from 'src/utils/base-entity/base-entity';
 import { UserEntity } from 'src/modules/users/entities/user.entity';
+import { CompanyBankAccountEntity } from 'src/modules/company-bank-accounts/entities/company-bank-account.entity';
 import { SalaryStructureEntity } from '../../salary-structures/entities/salary-structure.entity';
 import { PayrollStatus } from '../constants/payroll.constants';
 import { PayrollCalculationSnapshot } from '../types/payroll-snapshot.types';
@@ -149,6 +150,14 @@ export class PayrollEntity extends BaseEntity {
   @Column({ type: 'timestamp', nullable: true })
   paidAt: Date;
 
+  /** Company bank account the salary was paid from. */
+  @Column({ type: 'uuid', nullable: true })
+  paidFromAccountId: string | null;
+
+  /** Date the salary was paid on (YYYY-MM-DD); paidAt is when it was recorded. */
+  @Column({ type: 'date', nullable: true })
+  paidOn: string | null;
+
   @Column({ type: 'uuid', nullable: true })
   cancelledBy: string | null;
 
@@ -192,4 +201,8 @@ export class PayrollEntity extends BaseEntity {
   @ManyToOne(() => UserEntity)
   @JoinColumn({ name: 'cancelledBy' })
   canceller: UserEntity;
+
+  @ManyToOne(() => CompanyBankAccountEntity, { createForeignKeyConstraints: false })
+  @JoinColumn({ name: 'paidFromAccountId' })
+  paidFromAccount: CompanyBankAccountEntity | null;
 }

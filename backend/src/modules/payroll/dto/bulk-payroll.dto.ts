@@ -1,5 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { PayrollStatus } from '../constants/payroll.constants';
 
 export class BulkCancelPayrollDto {
@@ -44,4 +52,21 @@ export class BulkUpdatePayrollStatusDto {
   })
   @IsEnum(PayrollStatus)
   targetStatus: PayrollStatus;
+
+  @ApiProperty({
+    description: 'Company bank account the salary was paid from (required for PAID)',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  paidFromAccountId?: string;
+
+  @ApiProperty({
+    description: 'Date the salary was paid on, YYYY-MM-DD (required for PAID)',
+    required: false,
+    example: '2026-12-05',
+  })
+  @IsOptional()
+  @IsDateString()
+  paidOn?: string;
 }

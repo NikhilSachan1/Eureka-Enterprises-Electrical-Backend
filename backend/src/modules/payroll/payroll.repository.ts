@@ -88,6 +88,7 @@ export class PayrollRepository {
         .leftJoin('payroll.approver', 'approver')
         .leftJoin('payroll.payer', 'payer')
         .leftJoin('payroll.canceller', 'canceller')
+        .leftJoin('payroll.paidFromAccount', 'paidFromAccount')
         .select([
           'payroll',
           'user.id',
@@ -98,6 +99,11 @@ export class PayrollRepository {
           'salary.id',
           'salary.grossSalary',
           'salary.netSalary',
+          // Account the salary was paid from, for the list's Paid step
+          'paidFromAccount.id',
+          'paidFromAccount.accountName',
+          'paidFromAccount.bankName',
+          'paidFromAccount.accountNumber',
           // Who moved it through each status, for the list's status timeline
           ...['generator', 'approver', 'payer', 'canceller'].flatMap((alias) => [
             `${alias}.id`,

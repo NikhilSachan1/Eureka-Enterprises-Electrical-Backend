@@ -25,6 +25,10 @@ export const PAYROLL_STATUS_PERMISSIONS: Partial<Record<PayrollStatus, string>> 
 };
 
 export const PAYROLL_ERRORS = {
+  PAYMENT_DETAILS_REQUIRED:
+    'Choose the bank account the salary was paid from and the date it was paid on.',
+  PAID_FROM_ACCOUNT_NOT_FOUND: 'Bank account not found or not active.',
+  PAID_ON_IN_FUTURE: 'Paid on date cannot be in the future.',
   NOT_FOUND: 'Payroll record not found',
   USER_NOT_FOUND: 'User not found',
   EMPLOYEE_CANNOT_SPECIFY_USER_ID:

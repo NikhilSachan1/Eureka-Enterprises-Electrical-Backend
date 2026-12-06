@@ -45,6 +45,17 @@ export class GetPayrollMonthSummaryDto {
   year: number;
 }
 
+export class GetPayrollBankReportDto extends GetPayrollMonthSummaryDto {
+  @ApiProperty({
+    description:
+      'Company bank account the salaries are paid from (default: the default active account)',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
+}
+
 export class GetPayrollRulesDto {
   @ApiProperty({ description: 'Date (YYYY-MM-DD); default today', required: false })
   @IsOptional()

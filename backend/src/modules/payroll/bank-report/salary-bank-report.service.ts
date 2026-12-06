@@ -26,11 +26,15 @@ export class SalaryBankReportService {
     private readonly utilityService: UtilityService,
   ) {}
 
-  async generate(month: number, year: number): Promise<{ pdfBuffer: Buffer; filename: string }> {
+  async generate(
+    month: number,
+    year: number,
+    accountId?: string,
+  ): Promise<{ pdfBuffer: Buffer; filename: string }> {
     const monthName = this.utilityService.getMonthName(month);
     const report = buildPayrollBankReportQuery(month, year);
     const drafts = buildPayrollDraftCountQuery(month, year);
-    const debit = buildSalaryDebitAccountQuery();
+    const debit = buildSalaryDebitAccountQuery(accountId);
     const banks = buildBankNameLabelsQuery();
     const [rows, draftRows, debitRows, bankRows] = (await Promise.all([
       this.dataSource.query(report.query, report.params),
@@ -43,6 +47,9 @@ export class SalaryBankReportService {
       SalaryDebitAccount[],
       { value: string; label: string }[],
     ];
+    if (accountId && !debitRows[0]) {
+      throw new BadRequestException(SALARY_BANK_REPORT.ERRORS.ACCOUNT_NOT_FOUND);
+    }
     const bankLabels = new Map(bankRows.map((bank) => [bank.value, bank.label]));
     const bankLabel = (code: string | null): string | null =>
       code ? bankLabels.get(code) ?? this.humanize(code) : null;

@@ -20,6 +20,7 @@ import {
   GetPayrollDto,
   GetPayrollRulesDto,
   GetPayrollMonthSummaryDto,
+  GetPayrollBankReportDto,
   BulkCancelPayrollDto,
   BulkUpdatePayrollStatusDto,
   PatchPayrollDto,
@@ -114,6 +115,7 @@ export class PayrollController {
       dto.payrollIds,
       dto.targetStatus,
       req?.user?.id,
+      { paidFromAccountId: dto.paidFromAccountId, paidOn: dto.paidOn },
     );
     return {
       message: PAYROLL_RESPONSES.BULK_STATUS_UPDATED.replace(
@@ -153,10 +155,11 @@ export class PayrollController {
       'Salary transfer letter for the bank: the company debit account (default active company bank account), every approved or paid payslip of the month with the employee bank account and IFSC, the total and the total in words. Drafts are left out and counted in a note.',
   })
   @ApiProduces('application/pdf')
-  async downloadBankReport(@Query() query: GetPayrollMonthSummaryDto, @Res() res: Response) {
+  async downloadBankReport(@Query() query: GetPayrollBankReportDto, @Res() res: Response) {
     const { pdfBuffer, filename } = await this.salaryBankReportService.generate(
       query.month,
       query.year,
+      query.accountId,
     );
     res.set({
       'Content-Type': 'application/pdf',

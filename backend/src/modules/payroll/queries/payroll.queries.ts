@@ -206,16 +206,20 @@ export const buildPayrollDraftCountQuery = (month: number, year: number) => ({
   params: [month, year, PayrollStatus.DRAFT, PayrollStatus.GENERATED],
 });
 
-/** Company account salaries are paid from: the default active one. */
-export const buildSalaryDebitAccountQuery = () => ({
+/**
+ * Company account salaries are paid from: the one asked for, else the default active one.
+ */
+export const buildSalaryDebitAccountQuery = (accountId?: string) => ({
   query: `
-    SELECT a."accountHolderName", a."bankName", a."accountNumber", a."ifscCode", a."branchName"
+    SELECT a.id, a."accountName", a."accountHolderName", a."bankName", a."accountNumber",
+           a."ifscCode", a."branchName"
       FROM company_bank_accounts a
      WHERE a."deletedAt" IS NULL AND a."isActive" = true
+       AND ($1::uuid IS NULL OR a.id = $1::uuid)
      ORDER BY a."isDefault" DESC, a."createdAt" ASC
      LIMIT 1
   `,
-  params: [] as unknown[],
+  params: [accountId ?? null] as unknown[],
 });
 
 /** Labels of the bank name codes stored on users and company accounts (e.g. hdfc → HDFC Bank). */

@@ -26,6 +26,7 @@ import {
   buildPayrollEligibleUsersQuery,
   buildPayrollMonthActiveUsersQuery,
   buildPayrollMonthStatusQuery,
+  buildSalaryDebitAccountQuery,
 } from './queries/payroll.queries';
 import { daysInMonth, monthEnd, monthStart } from './engine/payroll-dates';
 import { PayrollWorkResult } from './types/payroll-snapshot.types';
@@ -401,11 +402,13 @@ export class PayrollService {
     payrollIds: string[],
     targetStatus: PayrollStatus,
     updatedBy: string,
+    payment: { paidFromAccountId?: string; paidOn?: string } = {},
   ): Promise<{ success: number; failed: number; errors: { id: string; error: string }[] }> {
     if (!payrollIds?.length) throw new BadRequestException(PAYROLL_ERRORS.NO_PAYROLL_IDS_PROVIDED);
     if (targetStatus === PayrollStatus.CANCELLED) {
       throw new BadRequestException(PAYROLL_ERRORS.CANNOT_UPDATE_TO_CANCELLED);
     }
+    const paidNote = targetStatus === PayrollStatus.PAID ? await this.paymentNote(payment) : null;
 
     const results = { success: 0, failed: 0, errors: [] as { id: string; error: string }[] };
     for (const id of payrollIds) {
@@ -421,12 +424,15 @@ export class PayrollService {
         } else if (targetStatus === PayrollStatus.PAID) {
           update.paidBy = updatedBy;
           update.paidAt = new Date();
+          update.paidFromAccountId = payment.paidFromAccountId;
+          update.paidOn = payment.paidOn;
         }
         await this.payrollRepository.update({ id }, update);
         if (payroll.status !== targetStatus) {
           await this.logActivity(id, this.statusLogAction(targetStatus), updatedBy, {
             fromStatus: payroll.status,
             toStatus: targetStatus,
+            remarks: paidNote,
           });
         }
 
@@ -442,6 +448,32 @@ export class PayrollService {
       }
     }
     return results;
+  }
+
+  /**
+   * Checks the payment details of a PAID move and words them for the activity log:
+   * "Paid from HDFC Current A/c (A/c ••1234) on 05 Dec 2026".
+   */
+  private async paymentNote(payment: { paidFromAccountId?: string; paidOn?: string }) {
+    const { paidFromAccountId, paidOn } = payment;
+    if (!paidFromAccountId || !paidOn) {
+      throw new BadRequestException(PAYROLL_ERRORS.PAYMENT_DETAILS_REQUIRED);
+    }
+    if (paidOn.slice(0, 10) > this.dateTimeService.getTodayString()) {
+      throw new BadRequestException(PAYROLL_ERRORS.PAID_ON_IN_FUTURE);
+    }
+    const { query, params } = buildSalaryDebitAccountQuery(paidFromAccountId);
+    const [account] = (await this.dataSource.query(query, params)) as {
+      id: string;
+      accountName: string;
+      accountNumber: string;
+    }[];
+    if (!account || account.id !== paidFromAccountId) {
+      throw new BadRequestException(PAYROLL_ERRORS.PAID_FROM_ACCOUNT_NOT_FOUND);
+    }
+    const [y, m, d] = paidOn.slice(0, 10).split('-').map(Number);
+    const date = `${String(d).padStart(2, '0')} ${this.utilityService.getMonthName(m, true)} ${y}`;
+    return `Paid from ${account.accountName} (A/c ••${account.accountNumber.slice(-4)}) on ${date}`;
   }
 
   // ==================== Full & final ====================
