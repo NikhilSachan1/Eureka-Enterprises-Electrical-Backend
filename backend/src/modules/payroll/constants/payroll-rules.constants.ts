@@ -21,10 +21,11 @@ export const DEFAULT_PAYROLL_RULES: PayrollRules = {
   pf: {
     enabled: true,
     employeeRate: 12,
-    employerEpsRate: 8.33,
-    employerEpfRate: 3.67,
+    // The whole employer share goes to PF; nothing to pension (EPS).
+    employerEpsRate: 0,
+    employerEpfRate: 12,
     wageCeiling: 15000,
-    epsWageCeiling: 15000,
+    epsWageCeiling: 0,
   },
   esic: {
     enabled: true,
