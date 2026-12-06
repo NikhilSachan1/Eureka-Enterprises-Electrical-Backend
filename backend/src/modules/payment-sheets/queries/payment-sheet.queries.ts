@@ -131,3 +131,52 @@ export const bookPaymentInvoiceDetailQuery = (bookPaymentIds: string[]) => {
     params: [bookPaymentIds],
   };
 };
+
+/** New payment details of a paid line, as written to its ledger entry. */
+interface CorrectedPayment {
+  utrNumber: string | null;
+  paidDate: string;
+  paidFromAccountId: string | null;
+  updatedBy: string;
+}
+
+/** Expense / fuel credit entry of a paid line: UTR, date and paid-from account corrected. */
+export const correctSettlementEntryQuery = (
+  table: 'expenses' | 'fuel_expenses',
+  entryId: string,
+  p: CorrectedPayment,
+) => {
+  const dateColumn = table === 'expenses' ? 'expenseDate' : 'fillDate';
+  return {
+    query: `
+      UPDATE "${table}"
+      SET "transactionId" = $2, "${dateColumn}" = $3::date, "paidFromAccountId" = $4,
+          "updatedBy" = $5, "updatedAt" = now()
+      WHERE "id" = $1 AND "transactionType" = 'credit' AND "deletedAt" IS NULL
+      RETURNING "id"
+    `,
+    params: [entryId, p.utrNumber, p.paidDate, p.paidFromAccountId, p.updatedBy],
+  };
+};
+
+/** Wallet recharge of a paid line: reference, date and paid-from account corrected. */
+export const correctWalletRechargeQuery = (itemId: string, p: CorrectedPayment) => ({
+  query: `
+    UPDATE "petro_card_wallet_recharges"
+    SET "referenceNumber" = $2, "rechargeDate" = $3::date, "paidFromAccountId" = $4,
+        "updatedBy" = $5, "updatedAt" = now()
+    WHERE "paymentSheetItemId" = $1 AND "deletedAt" IS NULL
+    RETURNING "id"
+  `,
+  params: [itemId, p.utrNumber, p.paidDate, p.paidFromAccountId, p.updatedBy],
+});
+
+/** "HDFC Current (A/c ••1234)" labels of company bank accounts, for the history note. */
+export const companyAccountLabelsQuery = (accountIds: string[]) => ({
+  query: `
+    SELECT a."id", a."accountName", a."accountNumber", a."isActive"
+    FROM "company_bank_accounts" a
+    WHERE a."id" = ANY($1) AND a."deletedAt" IS NULL
+  `,
+  params: [accountIds],
+});

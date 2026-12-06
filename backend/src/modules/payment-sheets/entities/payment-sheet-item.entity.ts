@@ -83,6 +83,11 @@ export class PaymentSheetItemEntity extends BaseEntity {
   @JoinColumn({ name: 'paidFromAccountId' })
   paidFromAccount: CompanyBankAccountEntity | null;
 
+  // The ledger entry the payment was written to (expense / fuel credit entry), so its UTR / date /
+  // account can be corrected later. Vendor lines use their allocations; wallet lines the recharge.
+  @Column({ type: 'uuid', nullable: true })
+  settlementEntryId: string | null;
+
   @Column({ type: 'text', nullable: true })
   holdReason: string | null;
 

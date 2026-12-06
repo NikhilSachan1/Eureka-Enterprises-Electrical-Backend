@@ -2,7 +2,10 @@ import { Entity, Column, Index } from 'typeorm';
 import { BaseEntity } from 'src/utils/base-entity/base-entity';
 
 /** Field changed by an edit: value before and after. */
-export type PayrollLogChanges = Record<string, { from: number; to: number }>;
+export type PayrollLogChanges = Record<
+  string,
+  { from: number | string | null; to: number | string | null }
+>;
 
 /**
  * Activity trail of a payroll — one row per event (generated, edited, approved, paid,

@@ -39,6 +39,7 @@ import {
   EditItemAmountDto,
   StageActionDto,
   PayItemDto,
+  EditItemPaymentDto,
   QueryPaymentSheetDto,
   VerifyItemsDto,
   UnverifyItemsDto,
@@ -322,6 +323,22 @@ export class PaymentSheetController {
     @GetUser() user: ActingUser,
   ) {
     return this.service.payItem(id, itemId, dto, user);
+  }
+
+  @Post(':id/items/:itemId/payment-details')
+  @RequiredPermission(PAYMENT_SHEET_PERMISSIONS.ITEM_PAY)
+  @ApiOperation({
+    summary: 'Correct the UTR / paid date / paid-from account of a paid item',
+    description:
+      'Also corrects the record the payment was written to (expense / fuel entry, wallet recharge, vendor bank transfer and its payment advice). Amounts never change.',
+  })
+  editPayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: EditItemPaymentDto,
+    @GetUser() user: ActingUser,
+  ) {
+    return this.service.editItemPayment(id, itemId, dto, user);
   }
 
   @Post(':id/items/:itemId/hold')

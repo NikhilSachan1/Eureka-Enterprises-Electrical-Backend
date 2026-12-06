@@ -1,4 +1,6 @@
 export const BANK_TRANSFER_ERRORS = {
+  CANNOT_CHANGE_FINANCIAL_YEAR:
+    'The new transfer date is in a different financial year. Pick a date in the same financial year.',
   NOT_FOUND: 'Bank transfer not found.',
   INVOICE_NOT_FOUND: 'Invoice not found.',
   INVOICE_NOT_APPROVED: 'Invoice must be approved before creating a bank transfer.',

@@ -455,25 +455,108 @@ export class PayrollService {
    * "Paid from HDFC Current A/c (A/c ••1234) on 05 Dec 2026".
    */
   private async paymentNote(payment: { paidFromAccountId?: string; paidOn?: string }) {
-    const { paidFromAccountId, paidOn } = payment;
+    const { account, paidOn } = await this.checkPayment(payment);
+    return `Paid from ${account} on ${this.dateLabel(paidOn)}`;
+  }
+
+  /**
+   * Corrects the bank account and paid-on date of payslips that are already paid (a wrong
+   * bank or date picked at Mark as Paid). Amounts and status stay as they are; each change is
+   * logged with the old and new values and the reason.
+   */
+  async editPaymentDetails(
+    payrollIds: string[],
+    payment: { paidFromAccountId: string; paidOn: string },
+    reason: string,
+    updatedBy: string,
+  ): Promise<{ success: number; failed: number; errors: { id: string; error: string }[] }> {
+    if (!payrollIds?.length) throw new BadRequestException(PAYROLL_ERRORS.NO_PAYROLL_IDS_PROVIDED);
+    const why = reason?.trim();
+    if (!why) throw new BadRequestException(PAYROLL_ERRORS.REASON_REQUIRED);
+    const { account, paidOn } = await this.checkPayment(payment);
+
+    const labels = new Map<string, string>([[payment.paidFromAccountId, account]]);
+    const results = { success: 0, failed: 0, errors: [] as { id: string; error: string }[] };
+    for (const id of payrollIds) {
+      try {
+        const payroll = await this.payrollRepository.findOne({ where: { id } });
+        if (!payroll) throw new BadRequestException(PAYROLL_ERRORS.NOT_FOUND);
+        if (payroll.status !== PayrollStatus.PAID) {
+          throw new BadRequestException(PAYROLL_ERRORS.NOT_PAID);
+        }
+
+        const changes: PayrollLogChanges = {};
+        if (payroll.paidFromAccountId !== payment.paidFromAccountId) {
+          changes.paidFrom = {
+            from: await this.accountLabel(payroll.paidFromAccountId, labels),
+            to: account,
+          };
+        }
+        const oldPaidOn = payroll.paidOn ? String(payroll.paidOn).slice(0, 10) : null;
+        if (oldPaidOn !== paidOn) {
+          changes.paidOn = {
+            from: oldPaidOn ? this.dateLabel(oldPaidOn) : null,
+            to: this.dateLabel(paidOn),
+          };
+        }
+        if (Object.keys(changes).length) {
+          await this.payrollRepository.update(
+            { id },
+            { paidFromAccountId: payment.paidFromAccountId, paidOn, updatedBy },
+          );
+          await this.logActivity(id, PayrollLogAction.PAYMENT_EDITED, updatedBy, {
+            remarks: why,
+            changes,
+          });
+        }
+        results.success++;
+      } catch (error) {
+        results.failed++;
+        results.errors.push({ id, error: error.message });
+      }
+    }
+    return results;
+  }
+
+  /** Checks the bank account and paid-on date of a payment; gives the account's label. */
+  private async checkPayment(payment: { paidFromAccountId?: string; paidOn?: string }) {
+    const { paidFromAccountId } = payment;
+    const paidOn = payment.paidOn?.slice(0, 10);
     if (!paidFromAccountId || !paidOn) {
       throw new BadRequestException(PAYROLL_ERRORS.PAYMENT_DETAILS_REQUIRED);
     }
-    if (paidOn.slice(0, 10) > this.dateTimeService.getTodayString()) {
+    if (paidOn > this.dateTimeService.getTodayString()) {
       throw new BadRequestException(PAYROLL_ERRORS.PAID_ON_IN_FUTURE);
     }
-    const { query, params } = buildSalaryDebitAccountQuery(paidFromAccountId);
+    const account = await this.accountLabel(paidFromAccountId);
+    if (!account) throw new BadRequestException(PAYROLL_ERRORS.PAID_FROM_ACCOUNT_NOT_FOUND);
+    return { account, paidOn };
+  }
+
+  /** "HDFC Current A/c (A/c ••1234)"; null when the account is unknown. */
+  private async accountLabel(
+    accountId: string | null,
+    cache?: Map<string, string>,
+  ): Promise<string | null> {
+    if (!accountId) return null;
+    const known = cache?.get(accountId);
+    if (known) return known;
+    const { query, params } = buildSalaryDebitAccountQuery(accountId);
     const [account] = (await this.dataSource.query(query, params)) as {
       id: string;
       accountName: string;
       accountNumber: string;
     }[];
-    if (!account || account.id !== paidFromAccountId) {
-      throw new BadRequestException(PAYROLL_ERRORS.PAID_FROM_ACCOUNT_NOT_FOUND);
-    }
-    const [y, m, d] = paidOn.slice(0, 10).split('-').map(Number);
-    const date = `${String(d).padStart(2, '0')} ${this.utilityService.getMonthName(m, true)} ${y}`;
-    return `Paid from ${account.accountName} (A/c ••${account.accountNumber.slice(-4)}) on ${date}`;
+    if (!account || account.id !== accountId) return null;
+    const label = `${account.accountName} (A/c ••${account.accountNumber.slice(-4)})`;
+    cache?.set(accountId, label);
+    return label;
+  }
+
+  /** "05 Dec 2026" from "2026-12-05". */
+  private dateLabel(isoDate: string): string {
+    const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+    return `${String(d).padStart(2, '0')} ${this.utilityService.getMonthName(m, true)} ${y}`;
   }
 
   // ==================== Full & final ====================

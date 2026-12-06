@@ -23,6 +23,7 @@ import {
   GetPayrollBankReportDto,
   BulkCancelPayrollDto,
   BulkUpdatePayrollStatusDto,
+  EditPayrollPaymentDto,
   PatchPayrollDto,
   BulkEditPayrollDto,
   SavePayrollRulesVersionDto,
@@ -119,6 +120,30 @@ export class PayrollController {
     );
     return {
       message: PAYROLL_RESPONSES.BULK_STATUS_UPDATED.replace(
+        '{success}',
+        String(result.success),
+      ).replace('{failed}', String(result.failed)),
+      ...result,
+    };
+  }
+
+  @Post('payment-details')
+  @RequiredPermission('payroll.paid')
+  @ApiOperation({
+    summary: 'Correct payment details of paid payslips',
+    description:
+      'Changes the bank account and paid-on date of payslips that are already paid. Amounts and status stay as they are; the change is logged with a reason.',
+  })
+  @ApiBody({ type: EditPayrollPaymentDto })
+  async editPaymentDetails(@Body() dto: EditPayrollPaymentDto, @Request() req: any) {
+    const result = await this.payrollService.editPaymentDetails(
+      dto.payrollIds,
+      { paidFromAccountId: dto.paidFromAccountId, paidOn: dto.paidOn },
+      dto.reason,
+      req?.user?.id,
+    );
+    return {
+      message: PAYROLL_RESPONSES.PAYMENT_EDITED.replace(
         '{success}',
         String(result.success),
       ).replace('{failed}', String(result.failed)),

@@ -52,6 +52,8 @@ export interface DirectSheetDraft extends DirectSheetResult {
 export interface DirectSettlement {
   /** Vendor only: the bank transfer created for the book payment. */
   bankTransferId?: string;
+  /** Expense / fuel: the credit entry written for the payment. */
+  settlementEntryId?: string;
   /** Source module's own response, passed through to the caller (e.g. payment advice ids). */
   response?: Record<string, unknown>;
 }

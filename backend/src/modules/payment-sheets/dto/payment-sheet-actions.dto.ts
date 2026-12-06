@@ -4,10 +4,12 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -129,4 +131,32 @@ export class PayItemDto {
   @IsOptional()
   @IsString()
   remarks?: string;
+}
+
+/**
+ * Corrects the payment details of a line that is already paid: UTR, paid date and the
+ * company account it was paid from. Amounts never change. Cash lines send no UTR / account.
+ */
+export class EditItemPaymentDto {
+  @ApiProperty({ example: '2026-12-04', description: 'Date the money actually went out' })
+  @IsDateString()
+  paidDate: string;
+
+  @ApiPropertyOptional({ description: 'Correct UTR / transaction number (leave out for cash)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  utrNumber?: string;
+
+  @ApiPropertyOptional({
+    description: 'Company bank account it was paid from (leave out for cash)',
+  })
+  @IsOptional()
+  @IsUUID()
+  paidFromAccountId?: string;
+
+  @ApiProperty({ description: 'Why the payment details are being changed' })
+  @IsString()
+  @IsNotEmpty()
+  reason: string;
 }

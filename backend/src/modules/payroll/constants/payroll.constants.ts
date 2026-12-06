@@ -16,6 +16,8 @@ export enum PayrollLogAction {
   APPROVED = 'APPROVED',
   PAID = 'PAID',
   CANCELLED = 'CANCELLED',
+  /** Bank account / paid-on date of a paid payroll corrected. */
+  PAYMENT_EDITED = 'PAYMENT_EDITED',
 }
 
 /** The permission each target status on `POST /payroll/bulk-status-update` needs. */
@@ -29,6 +31,8 @@ export const PAYROLL_ERRORS = {
     'Choose the bank account the salary was paid from and the date it was paid on.',
   PAID_FROM_ACCOUNT_NOT_FOUND: 'Bank account not found or not active.',
   PAID_ON_IN_FUTURE: 'Paid on date cannot be in the future.',
+  NOT_PAID: 'Only a paid payslip can have its payment details changed.',
+  REASON_REQUIRED: 'Give a reason for changing the payment details.',
   NOT_FOUND: 'Payroll record not found',
   USER_NOT_FOUND: 'User not found',
   EMPLOYEE_CANNOT_SPECIFY_USER_ID:
@@ -81,6 +85,7 @@ export const PAYROLL_RESPONSES = {
   BULK_EDITED: 'Payslips updated. Success: {success}, Failed: {failed}',
   BULK_CANCELLED: 'Bulk payroll cancellation completed. Success: {success}, Failed: {failed}',
   BULK_STATUS_UPDATED: 'Bulk payroll status update completed. Success: {success}, Failed: {failed}',
+  PAYMENT_EDITED: 'Payment details updated. Changed: {success}, Failed: {failed}',
 };
 
 export const PAYROLL_FIELD_NAMES = {
