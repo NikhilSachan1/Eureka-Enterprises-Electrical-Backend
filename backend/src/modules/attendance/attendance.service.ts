@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { allocatedSiteForDayQuery } from './queries/attendance-site.queries';
+import { buildConfigVersionOnDateQuery } from '../config-settings/queries/config-version.queries';
+import { assertPayrollMonthsOpen } from '../payroll/payroll-lock';
 import { heldVehicleForDayQuery } from './queries/attendance-vehicle.queries';
 import {
   DataSource,
@@ -501,6 +503,7 @@ export class AttendanceService {
     // Re-submitting the same status is normally a no-op and rejected — unless the caller is
     // correcting the assignment snapshot (wrong site/vehicle/engineer), which is a real edit
     // that does not change the status.
+    await assertPayrollMonthsOpen(this.dataSource, userId, [existingAttendance.attendanceDate]);
     const isSnapshotCorrection = regularizeAttendanceDto.assignmentSnapshot !== undefined;
     if (existingAttendance.status === status && !isSnapshotCorrection) {
       throw new BadRequestException(
@@ -1252,6 +1255,7 @@ export class AttendanceService {
         typeof attendanceDate === 'string'
           ? attendanceDate.split('T')[0]
           : this.dateTimeService.toDateString(new Date(attendanceDate));
+      await assertPayrollMonthsOpen(this.dataSource, userId, [attendanceDateStr]);
 
       // Use real UTC time for shift validation (shift configs are stored in UTC)
       const currentTimeUTC = new Date();
@@ -3380,15 +3384,9 @@ export class AttendanceService {
     const calendarDate = this.normalizeAttendanceCalendarDate(attendanceDate);
     const dateStr = this.formatLocalYyyyMmDd(calendarDate);
 
-    // Salary structure and food allowance come from the attendance owner (e.g. the driver)
-    const salaryStructure = await this.getSalaryStructureForUser(userId);
-    if (!salaryStructure || !salaryStructure.foodAllowance) {
-      this.logger.warn(`No salary structure or food allowance found for user ${userId}`);
-      return;
-    }
-
+    // The food allowance is the attendance owner's (e.g. the driver's)
     const dailyFoodAllowance = this.calculateDailyFoodAllowance(
-      Number(salaryStructure.foodAllowance),
+      await this.getMonthlyFoodAllowance(userId, dateStr),
       calendarDate,
     );
 
@@ -3597,13 +3595,8 @@ export class AttendanceService {
     const calendarDate = this.normalizeAttendanceCalendarDate(attendanceDate);
     const dateStr = this.formatLocalYyyyMmDd(calendarDate);
 
-    const salaryStructure = await this.getSalaryStructureForUser(userId);
-    if (!salaryStructure || !salaryStructure.foodAllowance) {
-      return;
-    }
-
     const dailyFoodAllowance = this.calculateDailyFoodAllowance(
-      Number(salaryStructure.foodAllowance),
+      await this.getMonthlyFoodAllowance(userId, dateStr),
       calendarDate,
     );
 
@@ -3701,6 +3694,29 @@ export class AttendanceService {
     }
 
     await this.creditFoodExpenseForAttendance(userId, attendanceDate, 'SYSTEM', assignmentSnapshot);
+  }
+
+  /**
+   * Monthly food allowance of the employee: their own amount if set, else the food_allowance
+   * configuration version in force on the date. Only employees with a salary structure get it.
+   */
+  private async getMonthlyFoodAllowance(userId: string, dateStr: string): Promise<number> {
+    const salaryStructure = await this.getSalaryStructureForUser(userId);
+    if (!salaryStructure) return 0;
+
+    // 1. Check effective history for the exact attendance date (accurate even after a mid-month change)
+    const historyAmount = await this.salaryStructureService.getFoodAllowanceOnDate(userId, dateStr);
+    if (historyAmount !== null) {
+      return historyAmount;
+    }
+
+    // 2. No custom row for this date → fall back to the company config that was in force that day
+    const { query, params } = buildConfigVersionOnDateQuery(
+      CONFIGURATION_KEYS.FOOD_ALLOWANCE,
+      dateStr,
+    );
+    const [setting] = await this.dataSource.query(query, params);
+    return Number(setting?.value ?? 0) || 0;
   }
 
   private async getSalaryStructureForUser(userId: string) {
@@ -4403,7 +4419,7 @@ export class AttendanceService {
       throw new BadRequestException(ATTENDANCE_ERRORS.DELETE_FUTURE_DATE_NOT_ALLOWED);
     }
 
-    await this.assertNoPayrollForMonth(attendance.userId, calendarDate);
+    await assertPayrollMonthsOpen(this.dataSource, attendance.userId, [dateStr]);
 
     // The other half of the pairing rule. `releaseHeldPairings` below covers this person as an
     // engineer giving up his drivers; this covers them as a driver somebody else has claimed.
@@ -4475,28 +4491,6 @@ export class AttendanceService {
     );
 
     return { message: ATTENDANCE_RESPONSES.ATTENDANCE_DELETED, ...summary };
-  }
-
-  /** Payroll for the month freezes the attendance it was calculated from. */
-  private async assertNoPayrollForMonth(userId: string, calendarDate: Date): Promise<void> {
-    const month = calendarDate.getMonth() + 1;
-    const year = calendarDate.getFullYear();
-
-    const [payroll] = await this.dataSource.query(
-      `SELECT status FROM payroll
-       WHERE "userId" = $1 AND month = $2 AND year = $3
-         AND status <> 'CANCELLED' AND "deletedAt" IS NULL
-       LIMIT 1`,
-      [userId, month, year],
-    );
-
-    if (payroll) {
-      throw new BadRequestException(
-        ATTENDANCE_ERRORS.DELETE_PAYROLL_EXISTS.replace('{month}', String(month))
-          .replace('{year}', String(year))
-          .replace('{status}', String(payroll.status).toLowerCase()),
-      );
-    }
   }
 
   /**

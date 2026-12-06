@@ -30,15 +30,16 @@ export interface PayslipPayPeriod {
 }
 
 export interface PayslipAttendance {
+  /** Days in the month (the pay divisor) */
   totalDays: number;
-  workingDays: number;
   presentDays: number;
   paidLeaves: number;
+  /** absent + unpaid leave + half of half days */
   lopDays: number;
   holidays: number;
-  weekoffs: number;
   holidaysWorked?: number;
-  paidDays?: number;
+  /** present + half day × 0.5 + paid leave + holidays */
+  paidDays: number;
 }
 
 export interface PayslipLeaveBalance {
@@ -68,7 +69,6 @@ export interface PayslipSummary {
   totalDeductions: number;
   netPayable: number;
   netPayableInWords: string;
-  holidayLeavesCredited?: number;
 }
 
 export interface PayslipData {

@@ -504,7 +504,7 @@ export class FuelExpenseService {
         Logger.error('Failed to send fuel expense reimbursement WhatsApp notification:', err);
       }
 
-      return { message: result.message };
+      return { message: result.message, id: result.id };
     } catch (error) {
       throw error;
     }

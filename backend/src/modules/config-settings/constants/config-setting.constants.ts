@@ -9,6 +9,7 @@ export enum ValueType {
 export const CONFIG_SETTING_ERRORS = {
   NOT_FOUND: 'Config setting not found',
   CONFIG_NOT_FOUND: 'Configuration not found',
+  CONFIG_LOCKED: 'This configuration is managed on its own screen and cannot be changed here',
   INVALID_VALUE_TYPE: (configKey: string, expectedType: string, receivedType: string) =>
     `Invalid value for configuration '${configKey}'. Expected ${expectedType}, got ${receivedType}`,
   UNSUPPORTED_VALUE_TYPE: (valueType: string, configKey: string) =>

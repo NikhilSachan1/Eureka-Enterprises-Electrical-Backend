@@ -43,7 +43,6 @@ import { AnnouncementsModule } from 'src/modules/announcements/announcement.modu
 import { VehicleServicesModule } from 'src/modules/vehicle-services/vehicle-services.module';
 import { VehicleServiceFilesModule } from 'src/modules/vehicle-service-files/vehicle-service-files.module';
 import { SalaryStructureModule } from 'src/modules/salary-structures/salary-structure.module';
-import { BonusModule } from 'src/modules/bonuses/bonus.module';
 import { PayrollModule } from 'src/modules/payroll/payroll.module';
 import { DateTimeModule } from 'src/utils/datetime';
 import { TimezoneInterceptor } from 'src/utils/middleware/timezone.interceptor';
@@ -130,7 +129,6 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     VehicleServicesModule,
     VehicleServiceFilesModule,
     SalaryStructureModule,
-    BonusModule,
     PayrollModule,
     ScheduleModule.forRoot(),
     SchedulerModule,

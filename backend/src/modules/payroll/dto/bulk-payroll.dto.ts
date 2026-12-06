@@ -1,5 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ArrayMinSize, IsArray, IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { PayrollStatus } from '../constants/payroll.constants';
 
 export class BulkCancelPayrollDto {
@@ -44,4 +53,46 @@ export class BulkUpdatePayrollStatusDto {
   })
   @IsEnum(PayrollStatus)
   targetStatus: PayrollStatus;
+
+  @ApiProperty({
+    description: 'Company bank account the salary was paid from (required for PAID)',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  paidFromAccountId?: string;
+
+  @ApiProperty({
+    description: 'Date the salary was paid on, YYYY-MM-DD (required for PAID)',
+    required: false,
+    example: '2026-12-05',
+  })
+  @IsOptional()
+  @IsDateString()
+  paidOn?: string;
+}
+
+/** Corrects the bank account / paid-on date of payslips that are already paid. */
+export class EditPayrollPaymentDto {
+  @ApiProperty({ description: 'Paid payroll IDs to correct', example: ['uuid-1'] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  payrollIds: string[];
+
+  @ApiProperty({ description: 'Company bank account the salary was actually paid from' })
+  @IsUUID()
+  paidFromAccountId: string;
+
+  @ApiProperty({
+    description: 'Date the salary was actually paid on, YYYY-MM-DD',
+    example: '2026-12-05',
+  })
+  @IsDateString()
+  paidOn: string;
+
+  @ApiProperty({ description: 'Why the payment details are being changed' })
+  @IsString()
+  @IsNotEmpty()
+  reason: string;
 }

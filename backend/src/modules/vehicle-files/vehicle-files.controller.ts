@@ -8,6 +8,7 @@ import {
 } from '../common/file-upload/constants/files.constants';
 import { ValidateAndUploadFiles } from '../common/file-upload/decorator/file.decorator';
 import { UpdateVehicleFileDto } from './dto/update-vehicle-file.dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Vehicle Events')
 @ApiBearerAuth('JWT-auth')
@@ -16,6 +17,7 @@ export class VehicleFilesController {
   constructor(private readonly vehicleFilesService: VehicleFilesService) {}
 
   @Post()
+  @RequiredPermission('vehicle.edit')
   @UseInterceptors(FileFieldsInterceptor([{ name: FIELD_NAMES.VEHICLE_FILES, maxCount: 10 }]))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({

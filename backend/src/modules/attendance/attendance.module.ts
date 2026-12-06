@@ -14,6 +14,7 @@ import { LeaveApplicationsModule } from '../leave-applications/leave-application
 import { LeaveBalancesModule } from '../leave-balances/leave-balances.module';
 import { ConfigSettingsModule } from '../config-settings/config-setting.module';
 import { DriverAssignmentModule } from '../driver-assignments/driver-assignment.module';
+import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { DriverAssignmentModule } from '../driver-assignments/driver-assignment.
     forwardRef(() => LeaveApplicationsModule),
     forwardRef(() => LeaveBalancesModule),
     DriverAssignmentModule,
+    UserDelegationModule,
   ],
   providers: [AttendanceService, AttendanceRepository],
   exports: [AttendanceService],

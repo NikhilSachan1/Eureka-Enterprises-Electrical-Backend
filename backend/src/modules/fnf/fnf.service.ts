@@ -434,7 +434,7 @@ export class FnfService {
    * - Working days based on configuration (excludes weekends)
    * - Pro-rated salary components (Basic, HRA, allowances)
    * - Attendance-based deductions (LOP, absent days)
-   * - Pro-rated statutory deductions (PF, TDS, ESIC, PT)
+   * - Pro-rated statutory deductions (PF, ESIC)
    */
   private async calculateFnfAmounts(
     fnf: FnfEntity,
@@ -523,7 +523,7 @@ export class FnfService {
     const expenseSettlement = await this.calculateExpenseSettlement(fnf.userId, settings);
 
     // Calculate totals
-    // Note: finalSalary already includes salary deductions (PF, TDS, etc.) from payroll calculation
+    // Note: finalSalary already includes salary deductions (PF, ESIC) from payroll calculation
     // FNF total earnings = final salary (net) + leave encashment + gratuity + pending reimbursements
     const totalEarnings =
       finalSalary +

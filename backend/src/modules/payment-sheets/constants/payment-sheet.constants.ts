@@ -122,6 +122,8 @@ export enum ItemHistoryAction {
   REJECTED = 'REJECTED',
   VERIFIED = 'VERIFIED',
   UNVERIFIED = 'UNVERIFIED',
+  /** UTR / paid date / paid-from account of a paid line corrected. */
+  PAYMENT_EDITED = 'PAYMENT_EDITED',
 }
 
 // ── DB config keys ─────────────────────────────────────────────────
@@ -208,6 +210,13 @@ export const PAYMENT_SHEET_ERRORS = {
   DIRECT_SALE_NOT_SUPPORTED:
     'Only a PURCHASE bank transfer (vendor payment) can be recorded on a payment sheet',
   BOOK_PAYMENT_NOT_FOUND: 'Book payment not found',
+  ITEM_NOT_PAID: 'Only a paid line can have its payment details changed',
+  NOTHING_TO_CHANGE: 'The payment details are the same as before: nothing to change',
+  PAID_DATE_IN_FUTURE: 'Paid date cannot be in the future',
+  UTR_REQUIRED: 'Enter the UTR / transaction number',
+  PAID_FROM_REQUIRED: 'Choose the bank account this line was paid from',
+  SETTLEMENT_ENTRY_NOT_FOUND:
+    'The ledger entry of this payment could not be found, so it cannot be changed here. Correct it from the expense / fuel page.',
 } as const;
 
 export const PAYMENT_SHEET_RESPONSES = {
@@ -223,6 +232,7 @@ export const PAYMENT_SHEET_RESPONSES = {
   ITEM_UPDATED: 'Item amount updated',
   ITEM_REMOVED: 'Beneficiary removed from the sheet',
   ITEM_PAID: 'Item marked as paid',
+  ITEM_PAYMENT_EDITED: 'Payment details updated',
   ITEM_HELD: 'Item placed on hold',
   ITEM_RELEASED: 'Item released from hold',
   ITEM_REJECTED: 'Item rejected',

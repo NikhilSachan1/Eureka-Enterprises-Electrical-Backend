@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsNumber, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { BaseGetDto } from 'src/utils/base-dto/base-get-dto';
 import { PayrollStatus } from '../constants/payroll.constants';
@@ -28,4 +28,37 @@ export class GetPayrollDto extends BaseGetDto {
   @IsOptional()
   @IsEnum(PayrollStatus)
   status?: PayrollStatus;
+}
+
+export class GetPayrollMonthSummaryDto {
+  @ApiProperty({ description: 'Month (1-12)', example: 11 })
+  @IsNumber()
+  @Min(1)
+  @Max(12)
+  @Type(() => Number)
+  month: number;
+
+  @ApiProperty({ description: 'Year', example: 2026 })
+  @IsNumber()
+  @Min(2020)
+  @Type(() => Number)
+  year: number;
+}
+
+export class GetPayrollBankReportDto extends GetPayrollMonthSummaryDto {
+  @ApiProperty({
+    description:
+      'Company bank account the salaries are paid from (default: the default active account)',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  accountId?: string;
+}
+
+export class GetPayrollRulesDto {
+  @ApiProperty({ description: 'Date (YYYY-MM-DD); default today', required: false })
+  @IsOptional()
+  @IsDateString()
+  date?: string;
 }

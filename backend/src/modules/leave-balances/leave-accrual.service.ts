@@ -15,7 +15,6 @@ import {
   DEFAULT_WORKING_DAYS_SETTINGS,
   DEFAULT_HOLIDAY_WORK_CATEGORY,
   FY_START_MONTH,
-  HOLIDAY_WORK_LEAVE_TYPE,
   LEAVE_DAY_ENTRY_TYPES,
   LEAVE_LEDGER_ERRORS,
   LEAVE_LEDGER_REASONS,
@@ -164,7 +163,7 @@ export class LeaveAccrualService {
   }
 
   /**
-   * Leave for working on a holiday (when holiday_work_compensation says LEAVE): for every
+   * Leave for working on a holiday (holiday work is always compensated in leave): for every
    * finished month of the year, each holiday the employee was present on earns
    * `leavePerHoliday`. A month already credited posts nothing, so re-runs are harmless.
    */
@@ -222,10 +221,9 @@ export class LeaveAccrualService {
       CONFIGURATION_MODULES.PAYROLL,
       CONFIGURATION_KEYS.HOLIDAY_WORK_COMPENSATION,
     );
-    if (value?.type !== HOLIDAY_WORK_LEAVE_TYPE) return null;
     return {
-      leaveCategory: value.leaveCategory || DEFAULT_HOLIDAY_WORK_CATEGORY,
-      leavePerHoliday: Number(value.leavePerHoliday) || 1,
+      leaveCategory: value?.leaveCategory || DEFAULT_HOLIDAY_WORK_CATEGORY,
+      leavePerHoliday: Number(value?.leavePerHoliday) || 1,
     };
   }
 

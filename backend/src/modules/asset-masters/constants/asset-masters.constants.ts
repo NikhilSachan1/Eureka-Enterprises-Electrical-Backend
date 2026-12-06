@@ -211,3 +211,24 @@ export const ASSET_SORT_FIELD_MAPPING: Record<string, string> = {
 };
 
 export const EXPIRING_SOON_DAYS = 30;
+
+/**
+ * The permission each action on `POST /assets/action` needs. The route lets in anyone holding one
+ * of these; the controller then checks the one asked for. Status changes fall back to `asset.edit`.
+ */
+export const ASSET_ACTION_PERMISSIONS: Partial<Record<AssetEventTypes, string>> = {
+  [AssetEventTypes.HANDOVER_INITIATED]: 'asset.handover-initiate',
+  [AssetEventTypes.HANDOVER_ACCEPTED]: 'asset.handover-accepted',
+  [AssetEventTypes.HANDOVER_REJECTED]: 'asset.handover-rejected',
+  [AssetEventTypes.HANDOVER_CANCELLED]: 'asset.handover-cancelled',
+  [AssetEventTypes.RETURN_INITIATED]: 'asset.return-initiate',
+  [AssetEventTypes.RETURN_CANCELLED]: 'asset.return-cancelled',
+  [AssetEventTypes.RETURN_ACCEPTED]: 'asset.return-accepted',
+  [AssetEventTypes.RETURN_REJECTED]: 'asset.return-rejected',
+  [AssetEventTypes.DEALLOCATED]: 'asset.deallocate',
+  [AssetEventTypes.RETIRED]: 'asset.retire',
+  [AssetEventTypes.LOST]: 'asset.mark-lost',
+  [AssetEventTypes.RECOVERED]: 'asset.mark-recovered',
+};
+
+export const ASSET_ACTION_DEFAULT_PERMISSION = 'asset.edit';

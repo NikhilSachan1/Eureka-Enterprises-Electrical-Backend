@@ -153,6 +153,17 @@ export class ManagedUsersService {
   }
 
   /**
+   * For endpoints where one route carries several actions (approve vs reject, handover vs return):
+   * the route guard lets in anyone holding one of them, this checks the one actually asked for.
+   * Same message as `PermissionsGuard`.
+   */
+  async assertPermission(userId: string, activeRole: string, permission: string): Promise<void> {
+    if (!(await this.hasPermission(userId, activeRole, permission))) {
+      throw new ForbiddenException(`Missing permission: ${permission}`);
+    }
+  }
+
+  /**
    * Should a forced entry land approved?
    *
    * Only for someone who could have approved it anyway. For every role that holds `force` today

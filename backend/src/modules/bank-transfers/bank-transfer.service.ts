@@ -717,81 +717,133 @@ export class BankTransferService {
         dto.utrNumber !== undefined ||
         dto.transferDate !== undefined ||
         dto.transferAmount !== undefined;
-      if (pdfAffected && bt.partyType === PartyType.PURCHASE) {
-        const [vendor, site, bp] = await Promise.all([
-          em.getRepository(VendorEntity).findOne({ where: { id: bt.vendorId } }),
-          em
-            .getRepository(SiteEntity)
-            .findOne({ where: { id: bt.siteId }, relations: ['company'] }),
-          bt.bookPaymentId
-            ? em.getRepository(BookPaymentEntity).findOne({ where: { id: bt.bookPaymentId } })
-            : Promise.resolve(null),
-        ]);
-
-        // Fetch invoice + PO for reference numbers and invoice-level TDS
-        const [invoiceForPdf, poForPdf] = await Promise.all([
-          bp?.invoiceId
-            ? em
-                .getRepository(SiteInvoiceEntity)
-                .findOne({ where: { id: bp.invoiceId, deletedAt: IsNull() } })
-            : Promise.resolve(null),
-          bp?.poId
-            ? em.getRepository(PurchaseOrderEntity).findOne({ where: { id: bp.poId } })
-            : Promise.resolve(null),
-        ]);
-
-        this.paymentAdviceService.regeneratePdfAsync(id, {
-          referenceNumber: '', // overridden inside regeneratePdfAsync
-          generatedAt: new Date(),
-          financialYear: bt.financialYear,
-          vendorName: vendor?.name ?? 'Unknown',
-          vendorEmail: vendor?.email ?? '',
-          vendorGstNumber: vendor?.gstNumber ?? null,
-          vendorAddress: vendor?.fullAddress ?? null,
-          vendorCity: vendor?.city ?? null,
-          vendorBankName: vendor?.bankName ?? null,
-          vendorAccountNumber: vendor?.accountNumber ?? null,
-          vendorIfscCode: vendor?.ifscCode ?? null,
-          vendorAccountHolderName: vendor?.accountHolderName ?? null,
-          siteName: site?.name ?? 'Unknown',
-          companyName: (site as any)?.company?.name ?? 'Eureka Enterprises',
-          companyLogoKey: (site as any)?.company?.logo ?? null,
-          companyAddress: (site as any)?.company?.fullAddress ?? null,
-          companyGstNumber: (site as any)?.company?.gstNumber ?? null,
-          utrNumber: dto.utrNumber ?? bt.utrNumber,
-          transferDate: dto.transferDate ?? String(bt.transferDate).split('T')[0],
-          transferAmount: dto.transferAmount ?? Number(bt.transferAmount),
-          taxableAmount: bp ? Number(bp.taxableAmount) : 0,
-          gstAmount: bp ? Number(bp.gstAmount) : 0,
-          tdsDeductionAmount: invoiceForPdf ? Number(invoiceForPdf.tdsAmount) : 0,
-          paymentTotalAmount: bp ? Number(bp.paymentTotalAmount) : 0,
-          gstHoldAmount: invoiceForPdf?.isGstHold ? Number(invoiceForPdf.gstAmount) : 0,
-          paymentHoldAmount: (() => {
-            if (!invoiceForPdf) return 0;
-            const netPayable = invoiceForPdf.isGstHold
-              ? Number(invoiceForPdf.taxableAmount) - Number(invoiceForPdf.tdsAmount ?? 0)
-              : Number(invoiceForPdf.taxableAmount) +
-                Number(invoiceForPdf.gstAmount ?? 0) -
-                Number(invoiceForPdf.tdsAmount ?? 0);
-            return Math.max(0, netPayable - Number(invoiceForPdf.paidTotal ?? 0));
-          })(),
-          paymentHoldReason: bp?.paymentHoldReason ?? null,
-          invoiceTaxableAmount: invoiceForPdf ? Number(invoiceForPdf.taxableAmount) : 0,
-          invoiceGstAmount: invoiceForPdf ? Number(invoiceForPdf.gstAmount) : 0,
-          invoiceTdsAmount: invoiceForPdf ? Number(invoiceForPdf.tdsAmount) : 0,
-          invoicePaidTotal: invoiceForPdf ? Number(invoiceForPdf.paidTotal) : 0,
-          invoiceNumber: invoiceForPdf?.invoiceNumber ?? null,
-          invoiceDate: invoiceForPdf?.invoiceDate
-            ? String(invoiceForPdf.invoiceDate).split('T')[0]
-            : null,
-          poNumber: poForPdf?.poNumber ?? null,
-          ...(bp?.sourceType === BookPaymentSourceType.GST_RELEASE
-            ? gstReleaseAdviceOverrides(invoiceForPdf, Number(bp.gstAmount))
-            : {}),
-        });
-      }
+      if (pdfAffected) await this.regenerateAdvice(id, bt, dto, em);
 
       return { message: BANK_TRANSFER_RESPONSES.UPDATED };
+    });
+  }
+
+  /**
+   * Corrects the UTR, transfer date and paid-from account of a transfer that was recorded with a
+   * mistake (from a paid payment sheet line). Unlike update(), it works on a locked transfer and
+   * leaves the lock as it is; amounts never change. The date has to stay in the transfer's
+   * financial year (the table is split by it).
+   */
+  async correctPaymentDetails(
+    id: string,
+    values: { utrNumber?: string | null; transferDate?: string; paidFromAccountId?: string | null },
+    updatedBy: string,
+    em: EntityManager,
+  ) {
+    const bt = await this.bankTransferRepository.findOne(
+      { where: { id, deletedAt: IsNull() } },
+      em,
+    );
+    if (!bt) throw new NotFoundException(BANK_TRANSFER_ERRORS.NOT_FOUND);
+    if (values.transferDate && getFinancialYear(values.transferDate) !== bt.financialYear) {
+      throw new BadRequestException(BANK_TRANSFER_ERRORS.CANNOT_CHANGE_FINANCIAL_YEAR);
+    }
+    const paidFromAccountId =
+      values.paidFromAccountId === undefined
+        ? undefined
+        : await this.validatePaidFromAccount(values.paidFromAccountId ?? undefined);
+
+    await this.bankTransferRepository.update(
+      { id },
+      {
+        ...(values.utrNumber !== undefined ? { utrNumber: values.utrNumber } : {}),
+        ...(values.transferDate ? { transferDate: new Date(values.transferDate) } : {}),
+        ...(paidFromAccountId !== undefined ? { paidFromAccountId } : {}),
+        updatedBy,
+      } as Partial<BankTransferEntity>,
+      em,
+    );
+    if (values.utrNumber !== undefined || values.transferDate) {
+      await this.regenerateAdvice(
+        id,
+        bt,
+        { utrNumber: values.utrNumber ?? undefined, transferDate: values.transferDate },
+        em,
+      );
+    }
+  }
+
+  /** Rebuilds the payment advice PDF of a PURCHASE transfer after its UTR / date / amount changed. */
+  private async regenerateAdvice(
+    id: string,
+    bt: BankTransferEntity,
+    values: { utrNumber?: string; transferDate?: string; transferAmount?: number },
+    em: EntityManager,
+  ) {
+    if (bt.partyType !== PartyType.PURCHASE) return;
+    const [vendor, site, bp] = await Promise.all([
+      em.getRepository(VendorEntity).findOne({ where: { id: bt.vendorId } }),
+      em.getRepository(SiteEntity).findOne({ where: { id: bt.siteId }, relations: ['company'] }),
+      bt.bookPaymentId
+        ? em.getRepository(BookPaymentEntity).findOne({ where: { id: bt.bookPaymentId } })
+        : Promise.resolve(null),
+    ]);
+
+    // Fetch invoice + PO for reference numbers and invoice-level TDS
+    const [invoiceForPdf, poForPdf] = await Promise.all([
+      bp?.invoiceId
+        ? em
+            .getRepository(SiteInvoiceEntity)
+            .findOne({ where: { id: bp.invoiceId, deletedAt: IsNull() } })
+        : Promise.resolve(null),
+      bp?.poId
+        ? em.getRepository(PurchaseOrderEntity).findOne({ where: { id: bp.poId } })
+        : Promise.resolve(null),
+    ]);
+
+    this.paymentAdviceService.regeneratePdfAsync(id, {
+      referenceNumber: '', // overridden inside regeneratePdfAsync
+      generatedAt: new Date(),
+      financialYear: bt.financialYear,
+      vendorName: vendor?.name ?? 'Unknown',
+      vendorEmail: vendor?.email ?? '',
+      vendorGstNumber: vendor?.gstNumber ?? null,
+      vendorAddress: vendor?.fullAddress ?? null,
+      vendorCity: vendor?.city ?? null,
+      vendorBankName: vendor?.bankName ?? null,
+      vendorAccountNumber: vendor?.accountNumber ?? null,
+      vendorIfscCode: vendor?.ifscCode ?? null,
+      vendorAccountHolderName: vendor?.accountHolderName ?? null,
+      siteName: site?.name ?? 'Unknown',
+      companyName: (site as any)?.company?.name ?? 'Eureka Enterprises',
+      companyLogoKey: (site as any)?.company?.logo ?? null,
+      companyAddress: (site as any)?.company?.fullAddress ?? null,
+      companyGstNumber: (site as any)?.company?.gstNumber ?? null,
+      utrNumber: values.utrNumber ?? bt.utrNumber,
+      transferDate: values.transferDate ?? String(bt.transferDate).split('T')[0],
+      transferAmount: values.transferAmount ?? Number(bt.transferAmount),
+      taxableAmount: bp ? Number(bp.taxableAmount) : 0,
+      gstAmount: bp ? Number(bp.gstAmount) : 0,
+      tdsDeductionAmount: invoiceForPdf ? Number(invoiceForPdf.tdsAmount) : 0,
+      paymentTotalAmount: bp ? Number(bp.paymentTotalAmount) : 0,
+      gstHoldAmount: invoiceForPdf?.isGstHold ? Number(invoiceForPdf.gstAmount) : 0,
+      paymentHoldAmount: (() => {
+        if (!invoiceForPdf) return 0;
+        const netPayable = invoiceForPdf.isGstHold
+          ? Number(invoiceForPdf.taxableAmount) - Number(invoiceForPdf.tdsAmount ?? 0)
+          : Number(invoiceForPdf.taxableAmount) +
+            Number(invoiceForPdf.gstAmount ?? 0) -
+            Number(invoiceForPdf.tdsAmount ?? 0);
+        return Math.max(0, netPayable - Number(invoiceForPdf.paidTotal ?? 0));
+      })(),
+      paymentHoldReason: bp?.paymentHoldReason ?? null,
+      invoiceTaxableAmount: invoiceForPdf ? Number(invoiceForPdf.taxableAmount) : 0,
+      invoiceGstAmount: invoiceForPdf ? Number(invoiceForPdf.gstAmount) : 0,
+      invoiceTdsAmount: invoiceForPdf ? Number(invoiceForPdf.tdsAmount) : 0,
+      invoicePaidTotal: invoiceForPdf ? Number(invoiceForPdf.paidTotal) : 0,
+      invoiceNumber: invoiceForPdf?.invoiceNumber ?? null,
+      invoiceDate: invoiceForPdf?.invoiceDate
+        ? String(invoiceForPdf.invoiceDate).split('T')[0]
+        : null,
+      poNumber: poForPdf?.poNumber ?? null,
+      ...(bp?.sourceType === BookPaymentSourceType.GST_RELEASE
+        ? gstReleaseAdviceOverrides(invoiceForPdf, Number(bp.gstAmount))
+        : {}),
     });
   }
 

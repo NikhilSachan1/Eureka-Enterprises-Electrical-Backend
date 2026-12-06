@@ -17,6 +17,8 @@ import {
   CreateConfigurationWithSettingsDto,
   UpdateConfigurationDto,
 } from './dto/configuration.dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
+
 @ApiTags('Configurations')
 @ApiBearerAuth('JWT-auth')
 @Controller('configurations')
@@ -24,6 +26,7 @@ export class ConfigurationController {
   constructor(private readonly configurationService: ConfigurationService) {}
 
   @Post()
+  @RequiredPermission('configuration.add')
   @ApiOperation({
     summary: 'Create a new configuration',
     description: 'Creates a new system configuration with the provided details.',
@@ -33,6 +36,7 @@ export class ConfigurationController {
   }
 
   @Post('with-settings')
+  @RequiredPermission('configuration.add')
   @ApiOperation({
     summary: 'Create configuration with config settings',
     description:
@@ -72,6 +76,7 @@ export class ConfigurationController {
   }
 
   @Patch(':id')
+  @RequiredPermission('configuration.edit')
   @ApiOperation({
     summary: 'Update a configuration',
     description:
@@ -85,6 +90,7 @@ export class ConfigurationController {
   }
 
   @Delete(':id')
+  @RequiredPermission('configuration.delete')
   @ApiOperation({
     summary: 'Delete a configuration by ID',
     description: 'Deletes a system configuration by its unique identifier.',

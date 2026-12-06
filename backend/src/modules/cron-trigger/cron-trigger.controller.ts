@@ -2,6 +2,7 @@ import { Controller, Post, Get, Body, Request } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiBody } from '@nestjs/swagger';
 import { CronTriggerService } from './cron-trigger.service';
 import { TriggerCronDto, TriggerCronResponseDto, ListCronJobsResponseDto } from './dto';
+import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
 @ApiTags('Admin - Cron Trigger')
 @ApiBearerAuth('JWT-auth')
@@ -10,6 +11,7 @@ export class CronTriggerController {
   constructor(private readonly cronTriggerService: CronTriggerService) {}
 
   @Get('jobs')
+  @RequiredPermission('cron.view-list')
   @ApiOperation({
     summary: 'List all available cron jobs',
     description:
@@ -25,6 +27,7 @@ export class CronTriggerController {
   }
 
   @Post('trigger')
+  @RequiredPermission('cron.run')
   @ApiOperation({
     summary: 'Manually trigger a cron job',
     description: `

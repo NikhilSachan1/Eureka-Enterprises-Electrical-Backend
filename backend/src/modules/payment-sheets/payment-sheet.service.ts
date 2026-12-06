@@ -18,6 +18,7 @@ import {
   EditItemAmountDto,
   StageActionDto,
   PayItemDto,
+  EditItemPaymentDto,
   QueryPaymentSheetDto,
   VerifyItemsDto,
   UnverifyItemsDto,
@@ -53,6 +54,9 @@ import {
   userFuelPendingQuery,
   bookPaymentsTransferableQuery,
   bookPaymentInvoiceDetailQuery,
+  correctSettlementEntryQuery,
+  correctWalletRechargeQuery,
+  companyAccountLabelsQuery,
 } from './queries/payment-sheet.queries';
 import { ExpenseTrackerService } from 'src/modules/expense-tracker/expense-tracker.service';
 import { FuelExpenseService } from 'src/modules/fuel-expense/fuel-expense.service';
@@ -61,6 +65,7 @@ import { PetroCardWalletService } from 'src/modules/petro-card-wallet/petro-card
 import { PETRO_CARD_WALLET_ERRORS } from 'src/modules/petro-card-wallet/constants/petro-card-wallet.constants';
 import { EmailService } from 'src/modules/common/email/email.service';
 import { PaymentSheetPdfService } from './payment-sheet-pdf.service';
+import { DateTimeService } from 'src/utils/datetime/datetime.service';
 import { PartyType, getFinancialYear } from 'src/modules/common/financials/financial.constants';
 import { EntrySourceType } from 'src/utils/master-constants/master-constants';
 import { SortOrder } from 'src/utils/utility/constants/utility.constants';
@@ -89,6 +94,7 @@ export class PaymentSheetService {
     private readonly pdfService: PaymentSheetPdfService,
     private readonly notificationService: NotificationService,
     private readonly paymentAdviceService: PaymentAdviceService,
+    private readonly dateTimeService: DateTimeService,
   ) {}
 
   // ─────────────────────────── config / stage helpers ───────────────────────────
@@ -1711,6 +1717,7 @@ export class PaymentSheetService {
     // 2. Settle in the source module(s).
     let paymentRef = traceRef;
     let utrNumber: string | null = null; // display copy on the line; source-of-truth stays in bank_transfers / expense entry
+    let settlementEntryId: string | null = null; // expense / fuel credit entry, for later corrections
     if (item.sourceType === PaymentSourceType.EXPENSE) {
       if (!dto.paymentMode || !dto.paidDate) {
         throw new BadRequestException(PAYMENT_SHEET_ERRORS.PAYMENT_DETAILS_REQUIRED);
@@ -1718,7 +1725,7 @@ export class PaymentSheetService {
       if (!dto.category) {
         throw new BadRequestException(PAYMENT_SHEET_ERRORS.CATEGORY_REQUIRED);
       }
-      await this.expenseService.createCreditExpense({
+      const entry = await this.expenseService.createCreditExpense({
         userId: item.userId as string,
         category: dto.category,
         description: dto.description ?? defaultDescription,
@@ -1732,12 +1739,13 @@ export class PaymentSheetService {
         fileKeys: [],
         paidFromAccountId: dto.paidFromAccountId,
       } as any);
+      settlementEntryId = entry?.id ?? null;
       utrNumber = dto.transactionId ?? null;
     } else if (item.sourceType === PaymentSourceType.FUEL_EXPENSE) {
       if (!dto.paymentMode || !dto.paidDate) {
         throw new BadRequestException(PAYMENT_SHEET_ERRORS.PAYMENT_DETAILS_REQUIRED);
       }
-      await this.fuelService.createCreditFuelExpense({
+      const entry = await this.fuelService.createCreditFuelExpense({
         userId: item.userId as string,
         fuelAmount: amount,
         fillDate: new Date(dto.paidDate),
@@ -1750,6 +1758,7 @@ export class PaymentSheetService {
         entrySourceType: EntrySourceType.WEB,
         paidFromAccountId: dto.paidFromAccountId,
       } as any);
+      settlementEntryId = entry?.id ?? null;
       utrNumber = dto.transactionId ?? null;
     } else if (item.sourceType === PaymentSourceType.PETRO_CARD_WALLET) {
       // Nothing to settle in another module — the wallet is credited in the stamping transaction
@@ -1839,6 +1848,7 @@ export class PaymentSheetService {
           paymentRef,
           utrNumber,
           paidFromAccountId: dto.paidFromAccountId ?? null,
+          settlementEntryId,
           updatedBy: user.id,
         },
         em,
@@ -1862,6 +1872,188 @@ export class PaymentSheetService {
     this.notifyItemPaid(sheet, item, amount, paymentRef, user);
 
     return { message: PAYMENT_SHEET_RESPONSES.ITEM_PAID, paymentRef };
+  }
+
+  /**
+   * Corrects the payment details of a paid line (a wrong UTR, date or account typed at Record
+   * Payment): the line itself and the record the payment was written to (expense / fuel credit
+   * entry, wallet recharge or vendor bank transfer + its payment advice). Amounts never change.
+   * Works at any stage of the sheet, also after it is completed; logged with old → new values.
+   */
+  async editItemPayment(id: string, itemId: string, dto: EditItemPaymentDto, user: ActingUser) {
+    const reason = dto.reason?.trim();
+    if (!reason) throw new BadRequestException(PAYMENT_SHEET_ERRORS.REASON_REQUIRED);
+    const paidDate = dto.paidDate.slice(0, 10);
+    if (this.dateTimeService.isFutureDate(paidDate)) {
+      throw new BadRequestException(PAYMENT_SHEET_ERRORS.PAID_DATE_IN_FUTURE);
+    }
+
+    await this.dataSource.transaction(async (em) => {
+      const sheet = await this.repo.findSheet({ where: { id, deletedAt: IsNull() } }, em);
+      if (!sheet) throw new NotFoundException(PAYMENT_SHEET_ERRORS.NOT_FOUND);
+      const item = await this.repo.findItem(
+        { where: { id: itemId, paymentSheetId: id, deletedAt: IsNull() } },
+        em,
+      );
+      if (!item) throw new NotFoundException(PAYMENT_SHEET_ERRORS.ITEM_NOT_FOUND);
+      if (item.itemStatus !== PaymentSheetItemStatus.PAID) {
+        throw new BadRequestException(PAYMENT_SHEET_ERRORS.ITEM_NOT_PAID);
+      }
+
+      const isVendor = item.sourceType === PaymentSourceType.VENDOR_PAYMENT;
+      const next = {
+        utrNumber: dto.utrNumber?.trim().toUpperCase() || null,
+        paidDate,
+        paidFromAccountId: dto.paidFromAccountId ?? null,
+      };
+      if (isVendor && !next.utrNumber) {
+        throw new BadRequestException(PAYMENT_SHEET_ERRORS.UTR_REQUIRED);
+      }
+      if (next.utrNumber && !next.paidFromAccountId) {
+        throw new BadRequestException(PAYMENT_SHEET_ERRORS.PAID_FROM_REQUIRED);
+      }
+
+      const was = {
+        utrNumber: item.utrNumber ?? null,
+        // The day it reads as in India (paidAt is a timestamp).
+        paidDate: item.paidAt
+          ? new Date(item.paidAt).toLocaleDateString('en-CA', {
+              timeZone: this.dateTimeService.getSafeTimezone(),
+            })
+          : null,
+        paidFromAccountId: item.paidFromAccountId ?? null,
+      };
+      const labels = await this.accountLabels(
+        [was.paidFromAccountId, next.paidFromAccountId].filter((a): a is string => !!a),
+        em,
+      );
+      if (next.paidFromAccountId && !labels.get(next.paidFromAccountId)?.isActive) {
+        throw new BadRequestException(PAYMENT_SHEET_ERRORS.PAID_FROM_REQUIRED);
+      }
+
+      const changes: string[] = [];
+      if (was.utrNumber !== next.utrNumber) {
+        changes.push(`UTR: ${was.utrNumber ?? '—'} → ${next.utrNumber ?? '—'}`);
+      }
+      if (was.paidDate !== next.paidDate) {
+        changes.push(`Paid on: ${this.dayLabel(was.paidDate)} → ${this.dayLabel(next.paidDate)}`);
+      }
+      if (was.paidFromAccountId !== next.paidFromAccountId) {
+        const label = (accountId: string | null) =>
+          (accountId && labels.get(accountId)?.label) || '—';
+        changes.push(
+          `Paid from: ${label(was.paidFromAccountId)} → ${label(next.paidFromAccountId)}`,
+        );
+      }
+      if (!changes.length) throw new BadRequestException(PAYMENT_SHEET_ERRORS.NOTHING_TO_CHANGE);
+
+      const corrected = { ...next, updatedBy: user.id };
+      if (
+        item.sourceType === PaymentSourceType.EXPENSE ||
+        item.sourceType === PaymentSourceType.FUEL_EXPENSE
+      ) {
+        if (!item.settlementEntryId) {
+          throw new BadRequestException(PAYMENT_SHEET_ERRORS.SETTLEMENT_ENTRY_NOT_FOUND);
+        }
+        const table = item.sourceType === PaymentSourceType.EXPENSE ? 'expenses' : 'fuel_expenses';
+        const { query, params } = correctSettlementEntryQuery(
+          table,
+          item.settlementEntryId,
+          corrected,
+        );
+        if (!this.updatedRows(await this.repo.raw(query, params, em))) {
+          throw new BadRequestException(PAYMENT_SHEET_ERRORS.SETTLEMENT_ENTRY_NOT_FOUND);
+        }
+      } else if (item.sourceType === PaymentSourceType.PETRO_CARD_WALLET) {
+        const { query, params } = correctWalletRechargeQuery(item.id, corrected);
+        if (!this.updatedRows(await this.repo.raw(query, params, em))) {
+          throw new BadRequestException(PAYMENT_SHEET_ERRORS.SETTLEMENT_ENTRY_NOT_FOUND);
+        }
+      } else {
+        const allocations = await this.repo.findAllocations(
+          { where: { itemId: item.id, deletedAt: IsNull() } },
+          em,
+        );
+        const transferIds = allocations
+          .map((a) => a.bankTransferId)
+          .filter((t): t is string => !!t);
+        if (!transferIds.length) {
+          throw new BadRequestException(PAYMENT_SHEET_ERRORS.SETTLEMENT_ENTRY_NOT_FOUND);
+        }
+        for (const transferId of transferIds) {
+          await this.bankTransferService.correctPaymentDetails(
+            transferId,
+            {
+              utrNumber: next.utrNumber,
+              transferDate: next.paidDate,
+              paidFromAccountId: next.paidFromAccountId,
+            },
+            user.id,
+            em,
+          );
+        }
+      }
+
+      await this.repo.updateItem(
+        { id: item.id },
+        {
+          utrNumber: next.utrNumber,
+          paidFromAccountId: next.paidFromAccountId,
+          // Keep the original time when only the UTR / account changed.
+          ...(was.paidDate !== next.paidDate ? { paidAt: this.toPaidAt(next.paidDate) } : {}),
+          updatedBy: user.id,
+        },
+        em,
+      );
+      const amount = Number(item.paidAmount ?? item.currentAmount);
+      await this.addHistory(
+        item,
+        ItemHistoryAction.PAYMENT_EDITED,
+        sheet.currentStage ?? PaymentSheetStage.PROCESSING,
+        user.id,
+        em,
+        {
+          previousAmount: amount,
+          newAmount: amount,
+          reason: `${changes.join(' · ')} · Reason: ${reason}`,
+        },
+      );
+    });
+
+    return { message: PAYMENT_SHEET_RESPONSES.ITEM_PAYMENT_EDITED };
+  }
+
+  /** Company bank accounts by id with an "Account name (A/c ••1234)" label. */
+  private async accountLabels(accountIds: string[], em: EntityManager) {
+    const labels = new Map<string, { label: string; isActive: boolean }>();
+    if (!accountIds.length) return labels;
+    const { query, params } = companyAccountLabelsQuery([...new Set(accountIds)]);
+    const rows: { id: string; accountName: string; accountNumber: string; isActive: boolean }[] =
+      await this.repo.raw(query, params, em);
+    for (const r of rows) {
+      labels.set(r.id, {
+        label: `${r.accountName} (A/c ••${String(r.accountNumber ?? '').slice(-4)})`,
+        isActive: r.isActive,
+      });
+    }
+    return labels;
+  }
+
+  /** Rows an UPDATE … RETURNING touched (the driver gives [rows, count] or the rows). */
+  private updatedRows(result: unknown): number {
+    if (Array.isArray(result) && Array.isArray(result[0])) return result[0].length;
+    return Array.isArray(result) ? result.length : 0;
+  }
+
+  /** "04 Dec 2026" from "2026-12-04"; "—" when there is no date. */
+  private dayLabel(isoDate: string | null): string {
+    if (!isoDate) return '—';
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const month = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-GB', {
+      month: 'short',
+      timeZone: 'UTC',
+    });
+    return `${String(d).padStart(2, '0')} ${month} ${y}`;
   }
 
   async holdItem(id: string, itemId: string, dto: StageActionDto, user: ActingUser) {
@@ -2029,12 +2221,12 @@ export class PaymentSheetService {
       record,
       user,
       async (sheetNumber) => {
-        await this.expenseService.createCreditExpense({
+        const entry = await this.expenseService.createCreditExpense({
           ...input,
           description: this.directSettlementText(sheetNumber, record, input.description),
           createdBy: user.id,
         });
-        return {};
+        return { settlementEntryId: entry?.id };
       },
       PAYMENT_SHEET_RESPONSES.DIRECT_EXPENSE_PAID,
     );
@@ -2052,13 +2244,13 @@ export class PaymentSheetService {
       record,
       user,
       async (sheetNumber) => {
-        await this.fuelService.createCreditFuelExpense({
+        const entry = await this.fuelService.createCreditFuelExpense({
           ...input,
           description: this.directSettlementText(sheetNumber, record, input.description),
           createdBy: user.id,
           entrySourceType: input.sourceType,
         });
-        return {};
+        return { settlementEntryId: entry?.id };
       },
       PAYMENT_SHEET_RESPONSES.DIRECT_FUEL_PAID,
     );
@@ -2324,6 +2516,7 @@ export class PaymentSheetService {
           paymentRef,
           utrNumber: record.utrNumber,
           paidFromAccountId: record.paidFromAccountId,
+          settlementEntryId: settled.settlementEntryId ?? null,
           updatedBy: user.id,
         },
         em,

@@ -549,7 +549,7 @@ export class ExpenseTrackerService {
           this.sendExpenseApprovalNotification(expenseWithUser, createdBy, ApprovalStatus.APPROVED);
         }
 
-        return { message: EXPENSE_TRACKER_SUCCESS_MESSAGES.CREDIT_SETTLED };
+        return { message: EXPENSE_TRACKER_SUCCESS_MESSAGES.CREDIT_SETTLED, id: expense.id };
       });
     } catch (error) {
       throw error;
