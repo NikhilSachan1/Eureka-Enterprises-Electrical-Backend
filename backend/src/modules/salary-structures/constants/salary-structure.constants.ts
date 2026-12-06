@@ -16,7 +16,11 @@ export const SALARY_STRUCTURE_ERRORS = {
     'You cannot specify userId filter. Only your own records are accessible.',
   ALREADY_EXISTS: 'Active salary structure already exists for this user',
   EFFECTIVE_FROM_REQUIRED: 'Effective from date is required',
-  EFFECTIVE_FROM_PAST: 'Effective from date cannot be in the past for increments',
+  EFFECTIVE_FROM_PAST: 'Effective from date cannot be in the past',
+  INCREMENT_BEFORE_CURRENT:
+    'The increment must start after {date}, when the current salary starts. To correct the current salary itself, use Edit Salary.',
+  INCREMENT_PAYROLL_EXISTS:
+    'Payroll for {month}/{year} is already generated ({status}). The increment can start from {from} or later.',
   INVALID_SALARY_COMPONENTS: 'All salary components must be non-negative',
   OVERLAPPING_STRUCTURE: 'Overlapping salary structure exists for the given date range',
   CANNOT_EDIT_PAST_STRUCTURE: 'Cannot edit salary structure that has already been used in payroll',

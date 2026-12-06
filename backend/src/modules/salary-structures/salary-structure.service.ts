@@ -26,6 +26,7 @@ import {
   buildFoodAllowanceOnDateQuery,
   buildFoodAllowanceHistoryQuery,
   buildSalaryHistoryQuery,
+  buildLatestPayrollMonthQuery,
   buildPayrollFromMonthQuery,
   buildCompanyFoodAllowanceVersionQuery,
   buildInsertCompanyFoodAllowanceQuery,
@@ -49,6 +50,7 @@ import { PayrollRules } from '../payroll/types/payroll-engine.types';
 import { SalaryEstimate } from '../payroll/types/salary-estimate.types';
 import { splitGross } from '../payroll/engine/salary-split';
 import { PayrollRulesApplyResult } from './types/apply-payroll-rules.types';
+import { IncrementWindow } from './types/increment-window.types';
 
 @Injectable()
 export class SalaryStructureService {
@@ -169,10 +171,40 @@ export class SalaryStructureService {
     );
   }
 
+  /**
+   * Earliest date an increment of the employee can start: the day after the current salary
+   * starts, and not inside a month that already has payroll (cancelled payroll does not count).
+   * Past dates are fine as long as that month's payroll is not generated yet.
+   */
+  private async getIncrementWindow(userId: string): Promise<IncrementWindow> {
+    const current = await this.getActiveByUserId(userId);
+    if (!current) {
+      throw new NotFoundException(SALARY_STRUCTURE_ERRORS.NO_ACTIVE_STRUCTURE);
+    }
+    const currentFrom = this.dateTimeService.toDateString(current.effectiveFrom);
+    const afterCurrent = this.shiftDays(currentFrom, 1);
+
+    const latest = buildLatestPayrollMonthQuery(userId);
+    const [payroll] = await this.dataSource.query(latest.query, latest.params);
+    const lastPayroll = payroll
+      ? { month: Number(payroll.month), year: Number(payroll.year), status: String(payroll.status) }
+      : null;
+    const afterPayroll = lastPayroll
+      ? this.firstOfNextMonth(lastPayroll.month, lastPayroll.year)
+      : null;
+
+    return {
+      earliestEffectiveFrom:
+        afterPayroll && afterPayroll > afterCurrent ? afterPayroll : afterCurrent,
+      currentFrom,
+      afterPayroll,
+      lastPayroll,
+    };
+  }
+
   async applyIncrement(
     incrementDto: ApplyIncrementDto,
     appliedBy: string,
-    timezone?: string,
   ): Promise<SalaryStructureEntity> {
     const {
       userId,
@@ -188,14 +220,29 @@ export class SalaryStructureService {
       pfApplicable,
     } = incrementDto;
 
-    // Validate effective date is not in past (timezone-aware)
     const effectiveDateStr =
       typeof effectiveFrom === 'string'
         ? effectiveFrom.split('T')[0]
         : this.dateTimeService.toDateString(new Date(effectiveFrom));
 
-    if (this.dateTimeService.isPastDate(effectiveDateStr, timezone)) {
-      throw new BadRequestException(SALARY_STRUCTURE_ERRORS.EFFECTIVE_FROM_PAST);
+    // A past date is fine while that month has no payroll; it must start after the current salary.
+    const window = await this.getIncrementWindow(userId);
+    if (effectiveDateStr < window.earliestEffectiveFrom) {
+      const { lastPayroll, afterPayroll } = window;
+      if (lastPayroll && afterPayroll && effectiveDateStr < afterPayroll) {
+        throw new BadRequestException(
+          SALARY_STRUCTURE_ERRORS.INCREMENT_PAYROLL_EXISTS.replace(
+            '{month}',
+            String(lastPayroll.month),
+          )
+            .replace('{year}', String(lastPayroll.year))
+            .replace('{status}', lastPayroll.status.toLowerCase())
+            .replace('{from}', window.earliestEffectiveFrom),
+        );
+      }
+      throw new BadRequestException(
+        SALARY_STRUCTURE_ERRORS.INCREMENT_BEFORE_CURRENT.replace('{date}', window.currentFrom),
+      );
     }
 
     const effectiveDate = new Date(effectiveFrom);
@@ -621,6 +668,18 @@ export class SalaryStructureService {
   }
 
   // ==================== Private Helpers ====================
+
+  /** YYYY-MM-DD moved by some days. */
+  private shiftDays(date: string, days: number): string {
+    const d = new Date(`${date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  /** YYYY-MM-DD of the 1st of the month after month/year. */
+  private firstOfNextMonth(month: number, year: number): string {
+    return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  }
 
   /**
    * Full-month deductions, net and CTC of a structure under the payroll rules in force on its

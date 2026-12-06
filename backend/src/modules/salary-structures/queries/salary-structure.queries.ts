@@ -110,6 +110,20 @@ export const buildPayrollFromMonthQuery = (userId: string, date: string) => ({
   params: [userId, date],
 });
 
+/** The employee's latest month with payroll (not cancelled). */
+export const buildLatestPayrollMonthQuery = (userId: string) => ({
+  query: `
+    SELECT month, year, status
+      FROM payroll
+     WHERE "userId" = $1
+       AND "deletedAt" IS NULL
+       AND status <> 'CANCELLED'
+     ORDER BY year DESC, month DESC
+     LIMIT 1
+  `,
+  params: [userId],
+});
+
 /** The food_allowance configuration and its version starting on a date (if any). */
 export const buildCompanyFoodAllowanceVersionQuery = (effectiveFrom: string) => ({
   query: `

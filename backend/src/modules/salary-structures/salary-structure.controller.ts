@@ -194,6 +194,6 @@ export class SalaryStructureController {
   })
   async applyIncrement(@Body() incrementDto: ApplyIncrementDto, @Request() req: any) {
     const appliedBy = req?.user?.id;
-    return await this.salaryStructureService.applyIncrement(incrementDto, appliedBy, req.timezone);
+    return await this.salaryStructureService.applyIncrement(incrementDto, appliedBy);
   }
 }
