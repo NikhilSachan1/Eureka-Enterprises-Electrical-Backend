@@ -22,6 +22,7 @@ import {
   MoreThanOrEqual,
 } from 'typeorm';
 import { AttendanceRepository } from './attendance.repository';
+import { LeaveDecisionFoodSync } from './attendance.types';
 import {
   AttendanceActionDto,
   RegularizeAttendanceDto,
@@ -133,7 +134,12 @@ export class AttendanceService {
     entityId: string;
     userId: string;
     attendanceDate: Date | string;
-    source: 'APPROVAL' | 'FORCE_STATUS_CHANGE' | 'REGULARIZATION' | 'PAIRING_CHANGE';
+    source:
+      | 'APPROVAL'
+      | 'FORCE_STATUS_CHANGE'
+      | 'REGULARIZATION'
+      | 'PAIRING_CHANGE'
+      | 'LEAVE_DECISION';
     changedBy?: string;
     error: unknown;
   }): Promise<void> {
@@ -3066,16 +3072,70 @@ export class AttendanceService {
     return 'rerouted';
   }
 
-  /** Whether any food allowance is currently outstanding for this driver and day. */
-  private async hasCreditedFoodAllowance(driverId: string, calendarDate: Date): Promise<boolean> {
+  /**
+   * Whether any food allowance is currently outstanding for this person's attendance on the day
+   * (their own credit, or for a driver the credit routed to the engineer).
+   */
+  private async hasCreditedFoodAllowance(userId: string, calendarDate: Date): Promise<boolean> {
     const dateStr = this.formatLocalYyyyMmDd(calendarDate);
     const [row] = await this.dataSource.query(
       `SELECT COALESCE(SUM(amount), 0)::float AS net
        FROM expenses
        WHERE "transactionId" LIKE $1 AND "deletedAt" IS NULL`,
-      [`ATT\\_FOOD%${driverId}\\_${dateStr}`],
+      [`ATT\\_FOOD%${userId}\\_${dateStr}`],
     );
     return Math.abs(Number(row?.net ?? 0)) > 0.005;
+  }
+
+  /**
+   * A leave decision on a past day rewrites that day's attendance row directly (rejecting the
+   * leave as present, or approving it over a present day), so it bypasses the approval and
+   * regularization paths that credit or reverse the food allowance. Called once that row has been
+   * written, it brings the allowance in line with the row now in force: an approved working day
+   * keeps one credit, a non-working day keeps none. Never throws: a failure is recorded, like the
+   * other food side effects, and does not undo the leave decision.
+   */
+  async syncFoodAllowanceForLeaveDecision(params: LeaveDecisionFoodSync): Promise<void> {
+    const { userId, attendanceDate, actionBy } = params;
+    try {
+      const attendance = await this.findOne({
+        where: { userId, attendanceDate: attendanceDate as Date, isActive: true },
+      });
+      if (!attendance || attendance.approvalStatus !== ApprovalStatus.APPROVED) {
+        return;
+      }
+
+      const calendarDate = this.normalizeAttendanceCalendarDate(attendance.attendanceDate);
+      const isWorkingDay = !AttendanceService.NON_WORKING_STATUSES.includes(
+        attendance.status as AttendanceStatus,
+      );
+      const isCredited = await this.hasCreditedFoodAllowance(userId, calendarDate);
+
+      if (isWorkingDay && !isCredited) {
+        await this.creditFoodExpenseForAttendance(
+          userId,
+          attendance.attendanceDate,
+          actionBy,
+          attendance.assignmentSnapshot,
+        );
+      } else if (!isWorkingDay && isCredited) {
+        await this.reverseFoodExpenseByLedger(userId, calendarDate, actionBy);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to sync food allowance after leave decision for user ${userId}: ${
+          (error as Error).message
+        }`,
+      );
+      await this.recordFoodCreditFailure({
+        entityId: userId,
+        userId,
+        attendanceDate,
+        source: 'LEAVE_DECISION',
+        changedBy: actionBy,
+        error,
+      });
+    }
   }
 
   private async findPayrollStatusForMonth(
