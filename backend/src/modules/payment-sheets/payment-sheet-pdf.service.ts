@@ -8,6 +8,7 @@ import { PaymentSheetEntity } from './entities/payment-sheet.entity';
 import { PaymentSheetItemEntity } from './entities/payment-sheet-item.entity';
 import { PaymentSheetItemStatus } from './constants/payment-sheet.constants';
 import { PAYMENT_ADVICE_COMPANY_DETAILS } from 'src/utils/master-constants/master-constants';
+import { DateTimeService } from 'src/utils/datetime/datetime.service';
 
 type SheetDetail = PaymentSheetEntity & { items: PaymentSheetItemEntity[] };
 
@@ -23,6 +24,7 @@ export class PaymentSheetPdfService {
   constructor(
     private readonly filesService: FilesService,
     private readonly repo: PaymentSheetRepository,
+    private readonly dateTimeService: DateTimeService,
   ) {}
 
   /**
@@ -66,7 +68,9 @@ export class PaymentSheetPdfService {
 
   private fmtDate(v: Date | string | null | undefined): string {
     if (!v) return '—';
+    // In India time: dates are stored as timestamps and the server may run in UTC.
     return new Date(v).toLocaleDateString('en-IN', {
+      timeZone: this.dateTimeService.getSafeTimezone(),
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -240,6 +244,11 @@ export class PaymentSheetPdfService {
     bankLabels: Map<string, string> = new Map(),
     roleHolders: Map<string, string> = new Map(),
   ): string {
+    // Status only tells something when lines differ: on a fully paid sheet every row would say PAID.
+    const showStatus =
+      items.length === 0 || items.some((i) => i.itemStatus !== PaymentSheetItemStatus.PAID);
+    const colCount = showStatus ? 10 : 9;
+
     const rows = items
       .map((it: any, idx) => {
         const bank = it.bankSnapshot;
@@ -269,8 +278,9 @@ export class PaymentSheetPdfService {
               <div class="muted">${this.esc(it.paidFromAccount?.accountName ?? '')}</div>
             </td>
             <td class="r strong">${this.money(Number(it.currentAmount))}</td>
-            <td class="c">${this.statusBadge(it.itemStatus)}</td>
+            ${showStatus ? `<td class="c">${this.statusBadge(it.itemStatus)}</td>` : ''}
             <td class="r">${it.paidAmount != null ? this.money(Number(it.paidAmount)) : '—'}</td>
+            <td class="c nowrap">${it.paidAt ? this.fmtDate(it.paidAt) : '—'}</td>
             <td class="c">${this.esc(it.utrNumber ?? '')}</td>
           </tr>`;
       })
@@ -329,6 +339,7 @@ export class PaymentSheetPdfService {
   table.items .bene-name { font-weight: 600; color: #111; }
   table.items .muted { color: #6b7280; font-size: 9px; margin-top: 1px; }
   table.items .strong { font-weight: bold; }
+  table.items .nowrap { white-space: nowrap; }
   table.items tfoot td { border-top: 2px solid #1f3a5f; padding: 9px 8px; font-weight: bold; background: #eef3fb; color: #1f3a5f; font-size: 11px; }
 
   /* ── Status badges ───────────────────────────────────── */
@@ -417,18 +428,20 @@ export class PaymentSheetPdfService {
         <th>Bank Account</th>
         <th>Paid From</th>
         <th class="r">Amount</th>
-        <th class="c">Status</th>
+        ${showStatus ? '<th class="c">Status</th>' : ''}
         <th class="r">Paid</th>
+        <th class="c">Paid On</th>
         <th class="c" style="width:96px">UTR No.</th>
       </tr>
     </thead>
-    <tbody>${rows || `<tr><td colspan="9" class="empty">No line items</td></tr>`}</tbody>
+    <tbody>${rows || `<tr><td colspan="${colCount}" class="empty">No line items</td></tr>`}</tbody>
     <tfoot>
       <tr>
         <td colspan="5" class="r">${totalsLabel}</td>
         <td class="r">${this.money(totalCurrent)}</td>
-        <td></td>
+        ${showStatus ? '<td></td>' : ''}
         <td class="r">${this.money(totalPaid)}</td>
+        <td></td>
         <td></td>
       </tr>
     </tfoot>
