@@ -211,7 +211,12 @@ export class PayrollController {
       'Versions newest first with period, status (current / upcoming / past) and payroll usage. Rule values are fetched per version.',
   })
   async getRulesVersions(@Query() query: GetPayrollRulesVersionsDto) {
-    return await this.payrollRulesService.listVersions(query.page ?? 1, query.limit ?? 10);
+    return await this.payrollRulesService.listVersions(
+      query.page ?? 1,
+      query.limit ?? 10,
+      query.fromDate ?? null,
+      query.toDate ?? null,
+    );
   }
 
   @Get('rules/versions/:id')

@@ -47,18 +47,31 @@ const RULES_VERSION_SUMMARY_COLUMNS = `
   v."createdAt"
 `;
 
-/** One page of versions (no rule values), newest first, with the total count. */
-export const buildRulesVersionsPageQuery = (today: string, page: number, limit: number) => ({
+/**
+ * One page of versions (no rule values), newest first, with the total count.
+ * $5 fromDate / $6 toDate (optional): only versions in force at some point in that period.
+ */
+export const buildRulesVersionsPageQuery = (
+  today: string,
+  page: number,
+  limit: number,
+  fromDate: string | null = null,
+  toDate: string | null = null,
+) => ({
   query: `
     ${RULES_VERSIONS_CTE}
     SELECT ${RULES_VERSION_SUMMARY_COLUMNS},
            COUNT(*) OVER()::int AS total
       FROM v
       LEFT JOIN users u ON u.id = v."createdBy"
+     WHERE ($5::date IS NULL
+            OR COALESCE(v."effectiveTo", v."newerFrom" - 1) IS NULL
+            OR COALESCE(v."effectiveTo", v."newerFrom" - 1) >= $5::date)
+       AND ($6::date IS NULL OR v."effectiveFrom" IS NULL OR v."effectiveFrom" <= $6::date)
      ORDER BY v.pos
      LIMIT $3 OFFSET $4
   `,
-  params: [CONFIGURATION_KEYS.PAYROLL_RULES, today, limit, (page - 1) * limit],
+  params: [CONFIGURATION_KEYS.PAYROLL_RULES, today, limit, (page - 1) * limit, fromDate, toDate],
 });
 
 /** One version with its rules and the rules of the version before it. */

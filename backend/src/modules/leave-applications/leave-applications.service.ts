@@ -1701,6 +1701,17 @@ export class LeaveApplicationsService {
               );
           }
       }
+
+      // The branches above rewrite the day's attendance row directly, outside the approval flow
+      // that credits or reverses the food allowance, so it is brought in line here once the row
+      // is committed (e.g. a leave rejected as present earns the day's allowance).
+      if (attendanceStatus && approvalStatus !== ApprovalStatus.CANCELLED) {
+        await this.attendanceService.syncFoodAllowanceForLeaveDecision({
+          userId,
+          attendanceDate: fromDate,
+          actionBy: approvalBy,
+        });
+      }
     } catch (error) {
       throw error;
     }

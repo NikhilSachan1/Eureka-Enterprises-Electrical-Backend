@@ -1,6 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsOptional, IsUUID, IsArray, IsIn, IsInt, Min, IsString } from 'class-validator';
+import {
+  IsOptional,
+  IsUUID,
+  IsArray,
+  IsIn,
+  IsInt,
+  Min,
+  IsString,
+  IsDateString,
+} from 'class-validator';
 
 export class GetPaymentRequestDto {
   @ApiPropertyOptional({ type: [String], description: 'Filter by site IDs' })
@@ -63,6 +72,19 @@ export class GetPaymentRequestDto {
   @IsOptional()
   @IsIn(['PENDING', 'APPROVED', 'REJECTED'])
   status?: string;
+
+  @ApiPropertyOptional({ description: 'Raised on or after this date (IST)', example: '2026-04-01' })
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @ApiPropertyOptional({
+    description: 'Raised on or before this date (IST)',
+    example: '2027-03-31',
+  })
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
 
   @ApiPropertyOptional({ description: 'Page number' })
   @IsOptional()
