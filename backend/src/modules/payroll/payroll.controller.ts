@@ -28,6 +28,7 @@ import {
   GetPayrollRulesVersionsDto,
 } from './dto';
 import { PayrollRulesService } from './payroll-rules.service';
+import { SalaryBankReportService } from './bank-report/salary-bank-report.service';
 import { PAYROLL_RESPONSES, PAYROLL_STATUS_PERMISSIONS } from './constants/payroll.constants';
 import { ManagedUsersService } from '../user-delegations/managed-users.service';
 import { PayrollUserInterceptor } from './interceptors/payroll-user.interceptor';
@@ -44,6 +45,7 @@ export class PayrollController {
     private readonly payrollService: PayrollService,
     private readonly payrollRulesService: PayrollRulesService,
     private readonly managedUsersService: ManagedUsersService,
+    private readonly salaryBankReportService: SalaryBankReportService,
   ) {}
 
   @Post('generate-bulk')
@@ -141,6 +143,27 @@ export class PayrollController {
   })
   async getMonthSummary(@Query() query: GetPayrollMonthSummaryDto) {
     return await this.payrollService.getMonthSummary(query.month, query.year);
+  }
+
+  @Get('bank-report')
+  @RequiredPermission('payroll.download-monthly-report')
+  @ApiOperation({
+    summary: 'Salary bank report of a month (PDF)',
+    description:
+      'Salary transfer letter for the bank: the company debit account (default active company bank account), every approved or paid payslip of the month with the employee bank account and IFSC, the total and the total in words. Drafts are left out and counted in a note.',
+  })
+  @ApiProduces('application/pdf')
+  async downloadBankReport(@Query() query: GetPayrollMonthSummaryDto, @Res() res: Response) {
+    const { pdfBuffer, filename } = await this.salaryBankReportService.generate(
+      query.month,
+      query.year,
+    );
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': pdfBuffer.length,
+    });
+    res.end(pdfBuffer);
   }
 
   @Get('rules')

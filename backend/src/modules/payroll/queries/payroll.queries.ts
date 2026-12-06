@@ -174,3 +174,58 @@ export const buildPayrollMonthActiveUsersQuery = (month: number, year: number) =
   `,
   params: [month, year, PayrollStatus.CANCELLED],
 });
+
+/** Approved and paid payroll of a month with each employee's bank details, for the bank. */
+export const buildPayrollBankReportQuery = (month: number, year: number) => ({
+  query: `
+    SELECT p.id,
+           p.status,
+           p."netPayable"::float AS "netPayable",
+           u."employeeId",
+           TRIM(CONCAT(u."firstName", ' ', u."lastName")) AS name,
+           u."bankHolderName",
+           u."bankName",
+           u."accountNumber",
+           u."ifscCode"
+      FROM payroll p
+      JOIN users u ON u.id = p."userId"
+     WHERE p.month = $1 AND p.year = $2 AND p."deletedAt" IS NULL
+       AND p.status IN ($3, $4)
+     ORDER BY name
+  `,
+  params: [month, year, PayrollStatus.APPROVED, PayrollStatus.PAID],
+});
+
+/** Draft payroll of a month (left out of the bank report). */
+export const buildPayrollDraftCountQuery = (month: number, year: number) => ({
+  query: `
+    SELECT COUNT(*)::int AS count
+      FROM payroll p
+     WHERE p.month = $1 AND p.year = $2 AND p."deletedAt" IS NULL AND p.status IN ($3, $4)
+  `,
+  params: [month, year, PayrollStatus.DRAFT, PayrollStatus.GENERATED],
+});
+
+/** Company account salaries are paid from: the default active one. */
+export const buildSalaryDebitAccountQuery = () => ({
+  query: `
+    SELECT a."accountHolderName", a."bankName", a."accountNumber", a."ifscCode", a."branchName"
+      FROM company_bank_accounts a
+     WHERE a."deletedAt" IS NULL AND a."isActive" = true
+     ORDER BY a."isDefault" DESC, a."createdAt" ASC
+     LIMIT 1
+  `,
+  params: [] as unknown[],
+});
+
+/** Labels of the bank name codes stored on users and company accounts (e.g. hdfc → HDFC Bank). */
+export const buildBankNameLabelsQuery = () => ({
+  query: `
+    SELECT elem->>'value' AS value, elem->>'label' AS label
+      FROM config_settings cs
+      JOIN configurations c ON c.id = cs."configId"
+     CROSS JOIN LATERAL jsonb_array_elements(cs.value) elem
+     WHERE c.key = 'bank_names_dropdown' AND cs."deletedAt" IS NULL
+  `,
+  params: [] as unknown[],
+});

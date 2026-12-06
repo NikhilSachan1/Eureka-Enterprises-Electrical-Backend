@@ -7,6 +7,7 @@ import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 import { PayrollRepository } from './payroll.repository';
 import { PayslipService } from './payslip/payslip.service';
+import { SalaryBankReportService } from './bank-report/salary-bank-report.service';
 import { PayrollCalculationService } from './payroll-calculation.service';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SharedModule } from '../shared/shared.module';
@@ -32,6 +33,7 @@ import { EmailModule } from '../common/email/email.module';
     PayrollRulesService,
     PayrollRepository,
     PayslipService,
+    SalaryBankReportService,
   ],
   exports: [PayrollService, PayrollRepository, PayslipService],
 })
