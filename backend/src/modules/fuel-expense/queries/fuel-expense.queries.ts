@@ -651,7 +651,7 @@ export const buildFuelPendingSettlementQuery = (filters: FuelPendingSettlementQu
   const whereClause = `WHERE ${whereConditions.join(' AND ')}`;
 
   const approvedDebitExpr = `COALESCE(SUM(CASE WHEN fe."transactionType" = '${TransactionType.DEBIT}' AND fe."approvalStatus" = 'approved' THEN fe."fuelAmount"::numeric ELSE 0 END), 0)`;
-  const settledExpr = `COALESCE(SUM(CASE WHEN fe."transactionType" = '${TransactionType.CREDIT}' THEN fe."fuelAmount"::numeric ELSE 0 END), 0)`;
+  const settledExpr = `COALESCE(SUM(CASE WHEN fe."transactionType" = '${TransactionType.CREDIT}' AND fe."approvalStatus" = 'approved' THEN fe."fuelAmount"::numeric ELSE 0 END), 0)`;
 
   const baseSelectQuery = `
     SELECT

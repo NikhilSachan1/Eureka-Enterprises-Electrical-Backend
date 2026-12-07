@@ -500,7 +500,7 @@ export const buildPendingSettlementQuery = (filters: PendingSettlementQueryDto) 
   const whereClause = `WHERE ${whereConditions.join(' AND ')}`;
 
   const approvedDebitExpr = `COALESCE(SUM(CASE WHEN e."transactionType" = '${TransactionType.DEBIT}' AND e."approvalStatus" = 'approved' THEN e."amount"::numeric ELSE 0 END), 0)`;
-  const settledExpr = `COALESCE(SUM(CASE WHEN e."transactionType" = '${TransactionType.CREDIT}' THEN e."amount"::numeric ELSE 0 END), 0)`;
+  const settledExpr = `COALESCE(SUM(CASE WHEN e."transactionType" = '${TransactionType.CREDIT}' AND e."approvalStatus" = 'approved' THEN e."amount"::numeric ELSE 0 END), 0)`;
 
   const baseSelectQuery = `
     SELECT
