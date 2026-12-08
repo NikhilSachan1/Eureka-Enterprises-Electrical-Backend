@@ -96,6 +96,7 @@ import { TdsPaymentEntity } from 'src/modules/tds/entities/tds-payment.entity';
 import { UserModuleDelegationEntity } from 'src/modules/user-delegations/entities/user-module-delegation.entity';
 import { NotificationEntity } from 'src/modules/notifications/entities/notification.entity';
 import { UserDeviceEntity } from 'src/modules/notifications/entities/user-device.entity';
+import { JobOpeningEntity } from 'src/modules/job-openings/entities/job-opening.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -254,6 +255,7 @@ export class ConfigService {
         TdsPaymentEntity,
         UserModuleDelegationEntity,
         NotificationEntity,
+        JobOpeningEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],

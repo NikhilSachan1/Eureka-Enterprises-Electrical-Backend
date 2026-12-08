@@ -85,6 +85,7 @@ import { TdsModule } from 'src/modules/tds/tds.module';
 import { BillingModule } from 'src/modules/billing/billing.module';
 import { DocumentStatusModule } from 'src/modules/document-status/document-status.module';
 import { PublicInfoModule } from 'src/modules/public-info/public-info.module';
+import { JobOpeningModule } from 'src/modules/job-openings/job-opening.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
 @Module({
@@ -171,6 +172,7 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     BillingModule,
     DocumentStatusModule,
     PublicInfoModule,
+    JobOpeningModule,
     DataSyncModule,
   ],
   controllers: [AppController],
