@@ -23,7 +23,7 @@ export enum JobOpeningSortFields {
 export const PUBLIC_JOB_OPENING_FIELDS = [
   'id',
   'title',
-  'department',
+  'designation',
   'location',
   'employmentType',
   'experienceMinYears',
@@ -32,7 +32,7 @@ export const PUBLIC_JOB_OPENING_FIELDS = [
   'salaryMax',
   'showSalary',
   'openings',
-  'qualification',
+  'qualifications',
   'skills',
   'description',
   'responsibilities',
@@ -48,6 +48,7 @@ export const JOB_OPENING_ERRORS = {
   DEADLINE_PASSED: 'Application deadline is in the past — change it before opening this job',
   SAME_STATUS: 'Job opening is already {status}',
   REOPEN_DRAFT: 'A closed job cannot be moved back to draft',
+  INVALID_CONFIG_VALUE: 'Invalid {field}: "{value}". Choose one from the {field} list',
 } as const;
 
 export const JOB_OPENING_DTO_ERRORS = {

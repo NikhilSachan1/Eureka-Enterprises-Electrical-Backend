@@ -9,7 +9,7 @@ import {
 } from '../constants/job-opening.constants';
 
 export class GetJobOpeningDto extends BaseGetDto {
-  @ApiPropertyOptional({ description: 'Search title, department or location' })
+  @ApiPropertyOptional({ description: 'Search title, designation or location' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -33,7 +33,7 @@ export class GetJobOpeningDto extends BaseGetDto {
 
 /** Careers page query: always OPEN jobs, so no status filter. */
 export class GetPublicJobOpeningDto extends BaseGetDto {
-  @ApiPropertyOptional({ description: 'Search title, department or location' })
+  @ApiPropertyOptional({ description: 'Search title, designation or location' })
   @IsOptional()
   @IsString()
   @MaxLength(100)

@@ -12,8 +12,9 @@ export class JobOpeningEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 150 })
   title: string;
 
+  /** Value from the `designations` configuration (same list as an employee's designation). */
   @Column({ type: 'varchar', length: 100, nullable: true })
-  department: string | null;
+  designation: string | null;
 
   @Column({ type: 'varchar', length: 150 })
   location: string;
@@ -40,8 +41,9 @@ export class JobOpeningEntity extends BaseEntity {
   @Column({ type: 'int', default: 1 })
   openings: number;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
-  qualification: string | null;
+  /** Accepted degrees: values from the `degrees` configuration. */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  qualifications: string[];
 
   @Column({ type: 'jsonb', default: () => "'[]'" })
   skills: string[];

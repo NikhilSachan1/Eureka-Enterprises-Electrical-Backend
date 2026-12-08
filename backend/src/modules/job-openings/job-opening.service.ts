@@ -1,5 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource, FindOptionsWhere, ILike, IsNull, Raw } from 'typeorm';
+import { DataSource, FindOptionsWhere, ILike, In, IsNull, Raw } from 'typeorm';
+import { CONFIGURATION_KEYS } from 'src/utils/master-constants/master-constants';
+import { ConfigurationService } from '../configurations/configuration.service';
+import { ConfigSettingService } from '../config-settings/config-setting.service';
 import { JobOpeningRepository } from './job-opening.repository';
 import { JobOpeningEntity } from './entities/job-opening.entity';
 import {
@@ -15,17 +18,25 @@ import {
   JOB_OPENING_RESPONSES,
   PUBLIC_JOB_OPENING_FIELDS,
 } from './constants/job-opening.constants';
-import { JobOpeningRanges, PublicJobOpening } from './job-opening.types';
+import {
+  ConfigOption,
+  JobOpeningConfigOptions,
+  JobOpeningRanges,
+  PublicJobOpening,
+} from './job-opening.types';
 
 @Injectable()
 export class JobOpeningService {
   constructor(
     private readonly repository: JobOpeningRepository,
     private readonly dataSource: DataSource,
+    private readonly configurationService: ConfigurationService,
+    private readonly configSettingService: ConfigSettingService,
   ) {}
 
   async create(dto: CreateJobOpeningDto, createdBy: string) {
     this.validateRanges(dto);
+    await this.validateConfigValues(dto);
     const created = await this.repository.create({
       ...dto,
       skills: this.cleanSkills(dto.skills),
@@ -41,8 +52,9 @@ export class JobOpeningService {
     if (status) base.status = status;
     if (employmentType) base.employmentType = employmentType;
 
+    const options = await this.loadConfigOptions();
     const [records, totalRecords] = await this.repository.findAndCount({
-      where: this.withSearch(base, search),
+      where: this.withSearch(base, search, options),
       order: {
         [query.sortField || JobOpeningSortFields.CREATED_AT]: query.sortOrder || 'DESC',
       },
@@ -61,6 +73,7 @@ export class JobOpeningService {
   async update(id: string, dto: UpdateJobOpeningDto, updatedBy: string) {
     const job = await this.findById(id);
     this.validateRanges({ ...job, ...dto });
+    await this.validateConfigValues(dto);
     if (job.status === JobOpeningStatus.OPEN && dto.applicationDeadline) {
       this.assertDeadlineNotPassed(dto.applicationDeadline);
     }
@@ -118,14 +131,15 @@ export class JobOpeningService {
       ...(employmentType ? { employmentType } : {}),
     };
 
+    const options = await this.loadConfigOptions();
     const [jobs, totalRecords] = await this.repository.findAndCount({
       select: [...PUBLIC_JOB_OPENING_FIELDS],
-      where: this.withSearch(base, search),
+      where: this.withSearch(base, search, options),
       order: { publishedAt: 'DESC' },
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
-    return { records: jobs.map((job) => this.toPublic(job)), totalRecords };
+    return { records: jobs.map((job) => this.toPublic(job, options)), totalRecords };
   }
 
   async findPublicById(id: string): Promise<PublicJobOpening> {
@@ -134,7 +148,7 @@ export class JobOpeningService {
       where: { id, ...this.publicWhere() },
     });
     if (!job) throw new NotFoundException(JOB_OPENING_ERRORS.NOT_FOUND);
-    return this.toPublic(job);
+    return this.toPublic(job, await this.loadConfigOptions());
   }
 
   // ==================== Helpers ====================
@@ -148,22 +162,80 @@ export class JobOpeningService {
     };
   }
 
+  /** Title or location contains the term, or the designation's label does. */
   private withSearch(
     base: FindOptionsWhere<JobOpeningEntity>,
-    search?: string,
+    search: string | undefined,
+    { designations }: JobOpeningConfigOptions,
   ): FindOptionsWhere<JobOpeningEntity> | FindOptionsWhere<JobOpeningEntity>[] {
     const term = search?.trim();
     if (!term) return base;
     const like = ILike(`%${term}%`);
+    const matchingDesignations = designations
+      .filter(({ label }) => label.toLowerCase().includes(term.toLowerCase()))
+      .map(({ value }) => value);
     return [
       { ...base, title: like },
-      { ...base, department: like },
       { ...base, location: like },
+      ...(matchingDesignations.length ? [{ ...base, designation: In(matchingDesignations) }] : []),
     ];
   }
 
-  private toPublic(job: JobOpeningEntity): PublicJobOpening {
-    return job.showSalary ? job : { ...job, salaryMin: null, salaryMax: null };
+  private toPublic(job: JobOpeningEntity, options: JobOpeningConfigOptions): PublicJobOpening {
+    const salary = job.showSalary ? {} : { salaryMin: null, salaryMax: null };
+    return {
+      ...job,
+      ...salary,
+      designationLabel: this.findLabel(options.designations, job.designation),
+      qualificationLabels: (job.qualifications ?? [])
+        .map((degree) => this.findLabel(options.degrees, degree))
+        .filter((label): label is string => !!label),
+    };
+  }
+
+  private findLabel(options: ConfigOption[], value: string | null): string | null {
+    if (!value) return null;
+    return options.find((option) => option.value === value)?.label ?? null;
+  }
+
+  private async loadConfigOptions(): Promise<JobOpeningConfigOptions> {
+    const [designations, degrees] = await Promise.all([
+      this.getConfigOptions(CONFIGURATION_KEYS.DESIGNATIONS),
+      this.getConfigOptions(CONFIGURATION_KEYS.DEGREES),
+    ]);
+    return { designations, degrees };
+  }
+
+  private async getConfigOptions(key: string): Promise<ConfigOption[]> {
+    const configuration = await this.configurationService.findOne({ where: { key } });
+    if (!configuration) return [];
+    const setting = await this.configSettingService.findOne({
+      where: { configId: configuration.id, isActive: true },
+    });
+    return Array.isArray(setting?.value) ? (setting.value as ConfigOption[]) : [];
+  }
+
+  /** Designation and every qualification must be values from their configuration lists. */
+  private async validateConfigValues(dto: { designation?: string; qualifications?: string[] }) {
+    const { designations, degrees } = await this.loadConfigOptions();
+    const checks = [
+      { field: 'designation', value: dto.designation, options: designations },
+      ...(dto.qualifications ?? []).map((value) => ({
+        field: 'qualification',
+        value,
+        options: degrees,
+      })),
+    ];
+    for (const { field, value, options } of checks) {
+      if (value && options.length && !options.some((option) => option.value === value)) {
+        throw new BadRequestException(
+          JOB_OPENING_ERRORS.INVALID_CONFIG_VALUE.replace(/\{field\}/g, field).replace(
+            '{value}',
+            value,
+          ),
+        );
+      }
+    }
   }
 
   private validateRanges(dto: JobOpeningRanges) {

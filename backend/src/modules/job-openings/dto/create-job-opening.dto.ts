@@ -22,11 +22,14 @@ export class CreateJobOpeningDto {
   @MaxLength(150)
   title: string;
 
-  @ApiPropertyOptional({ example: 'Projects' })
+  @ApiPropertyOptional({
+    example: 'st_test_en',
+    description: 'Value from the designations configuration',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  department?: string;
+  designation?: string;
 
   @ApiProperty({ example: 'Lucknow, Uttar Pradesh' })
   @IsString()
@@ -73,11 +76,17 @@ export class CreateJobOpeningDto {
   @Min(1)
   openings?: number;
 
-  @ApiPropertyOptional({ example: 'B.Tech / Diploma in Electrical' })
+  @ApiPropertyOptional({
+    example: ['b_tech', 'diploma'],
+    type: [String],
+    description: 'Accepted degrees: values from the degrees configuration',
+  })
   @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  qualification?: string;
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  qualifications?: string[];
 
   @ApiPropertyOptional({ example: ['HT/LT panels', 'AutoCAD'], type: [String] })
   @IsOptional()
