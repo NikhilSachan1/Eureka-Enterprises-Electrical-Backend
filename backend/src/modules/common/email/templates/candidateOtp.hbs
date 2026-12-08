@@ -1,0 +1,74 @@
+<html lang='en' dir='ltr'>
+  <head>
+    <meta charset='UTF-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1.0' />
+    <meta name='color-scheme' content='light' />
+    <meta name='supported-color-schemes' content='light' />
+    <title>{{companyName}} - {{heading}}</title>
+    <style>
+      body { margin: 0; padding: 0; width: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana,
+      sans-serif; font-size: 15px; line-height: 1.6; color: #2d3748; background-color: #f7fafc; }
+      .email-wrapper { padding: 40px 20px; background-color: #f7fafc; } .email-container {
+      max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0
+      4px 6px rgba(0, 0, 0, 0.07); overflow: hidden; } .header { background: linear-gradient(135deg,
+      #1a365d 0%, #2c5282 100%); padding: 32px 40px; text-align: center; } .logo { max-width: 120px;
+      height: auto; display: block; margin: 0 auto 16px; border-radius: 8px; } .company-name {
+      color: #ffffff; font-size: 22px; font-weight: 600; margin: 0; letter-spacing: 0.5px; }
+      .content { padding: 40px; } .greeting { font-size: 16px; color: #1a365d; margin-bottom: 20px;
+      } .message-text { color: #4a5568; margin-bottom: 24px; line-height: 1.7; } .otp-box {
+      text-align: center; margin: 32px 0; } .otp { display: inline-block; padding: 16px 28px;
+      background-color: #ebf4ff; border: 1px dashed #2c5282; border-radius: 8px; color: #1a365d;
+      font-size: 32px; font-weight: 700; letter-spacing: 10px; font-family: 'Courier New',
+      monospace; } .security-notice { background-color: #f7fafc; border: 1px solid #e2e8f0;
+      border-left: 4px solid #2c5282; padding: 20px 24px; border-radius: 0 6px 6px 0; margin: 24px
+      0; } .security-notice li { color: #4a5568; font-size: 14px; margin-bottom: 8px; line-height:
+      1.5; } .signature { margin-top: 28px; color: #4a5568; } .signature-name { color: #1a365d;
+      font-weight: 600; } .footer { background-color: #f7fafc; text-align: center; padding: 24px
+      40px; border-top: 1px solid #e2e8f0; } .footer-text { color: #718096; font-size: 12px; margin:
+      0 0 8px 0; } .footer-company { color: #a0aec0; font-size: 11px; margin: 0; } @media screen and
+      (max-width: 600px) { .content { padding: 28px 24px; } .header { padding: 24px; } .otp {
+      font-size: 26px; letter-spacing: 6px; } }
+    </style>
+  </head>
+  <body>
+    <div class='email-wrapper'>
+      <div class='email-container'>
+        <div class='header'>
+          <img src='{{companyLogo}}' alt='{{companyName}}' class='logo' />
+          <p class='company-name'>{{companyName}} Careers</p>
+        </div>
+
+        <div class='content'>
+          <p class='greeting'><strong>Hi {{firstName}},</strong></p>
+
+          <p class='message-text'>{{intro}}</p>
+
+          <div class='otp-box'>
+            <span class='otp'>{{otp}}</span>
+          </div>
+
+          <div class='security-notice'>
+            <ul>
+              <li>This code expires in <strong>{{expiryMinutes}} minutes</strong>.</li>
+              <li>If you did not ask for it, you can ignore this email.</li>
+              <li>Never share this code with anyone. Our team will never ask for it.</li>
+            </ul>
+          </div>
+
+          <div class='signature'>
+            <p>
+              Best regards,<br />
+              <span class='signature-name'>{{companyName}} HR Team</span>
+            </p>
+          </div>
+        </div>
+
+        <div class='footer'>
+          <p class='footer-text'>This is an automated message. Please do not reply directly to this
+            email.</p>
+          <p class='footer-company'>&copy; {{currentYear}} {{companyName}}. All rights reserved.</p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

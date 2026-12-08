@@ -65,6 +65,7 @@ export enum CommunicationCategory {
 
   // Auth
   FORGET_PASSWORD = 'FORGET_PASSWORD',
+  CANDIDATE_OTP = 'CANDIDATE_OTP',
   OTP = 'OTP',
 
   // Config

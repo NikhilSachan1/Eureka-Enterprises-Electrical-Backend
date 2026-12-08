@@ -32,6 +32,12 @@ export interface IEmailDataValues {
   lastName?: string;
   resetPasswordLink?: string;
 
+  // Candidate one-time code (careers portal)
+  otp?: string;
+  heading?: string;
+  intro?: string;
+  expiryMinutes?: number;
+
   // Welcome Employee
   email?: string;
   tempPassword?: string;

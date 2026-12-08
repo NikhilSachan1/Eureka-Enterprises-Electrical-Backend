@@ -97,6 +97,7 @@ import { UserModuleDelegationEntity } from 'src/modules/user-delegations/entitie
 import { NotificationEntity } from 'src/modules/notifications/entities/notification.entity';
 import { UserDeviceEntity } from 'src/modules/notifications/entities/user-device.entity';
 import { JobOpeningEntity } from 'src/modules/job-openings/entities/job-opening.entity';
+import { CandidateEntity } from 'src/modules/candidates/entities/candidate.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -256,6 +257,7 @@ export class ConfigService {
         UserModuleDelegationEntity,
         NotificationEntity,
         JobOpeningEntity,
+        CandidateEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],
