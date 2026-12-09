@@ -206,13 +206,20 @@ export class JobOpeningService {
     return { designations, degrees };
   }
 
-  private async getConfigOptions(key: string): Promise<ConfigOption[]> {
+  /** Active options of a configuration list, e.g. degrees. Empty when it is not set up. */
+  async getConfigOptions(key: string): Promise<ConfigOption[]> {
+    const value = await this.getConfigValue(key);
+    return Array.isArray(value) ? (value as ConfigOption[]) : [];
+  }
+
+  /** The active value of a configuration, whatever its shape; null when it is not set up. */
+  async getConfigValue(key: string): Promise<unknown> {
     const configuration = await this.configurationService.findOne({ where: { key } });
-    if (!configuration) return [];
+    if (!configuration) return null;
     const setting = await this.configSettingService.findOne({
       where: { configId: configuration.id, isActive: true },
     });
-    return Array.isArray(setting?.value) ? (setting.value as ConfigOption[]) : [];
+    return setting?.value ?? null;
   }
 
   /** Designation and every qualification must be values from their configuration lists. */

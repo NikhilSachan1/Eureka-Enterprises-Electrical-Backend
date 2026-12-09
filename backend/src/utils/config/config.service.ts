@@ -98,6 +98,8 @@ import { NotificationEntity } from 'src/modules/notifications/entities/notificat
 import { UserDeviceEntity } from 'src/modules/notifications/entities/user-device.entity';
 import { JobOpeningEntity } from 'src/modules/job-openings/entities/job-opening.entity';
 import { CandidateEntity } from 'src/modules/candidates/entities/candidate.entity';
+import { CandidateProfileEntity } from 'src/modules/candidates/entities/candidate-profile.entity';
+import { CandidateDocumentEntity } from 'src/modules/candidates/entities/candidate-document.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -258,6 +260,8 @@ export class ConfigService {
         NotificationEntity,
         JobOpeningEntity,
         CandidateEntity,
+        CandidateProfileEntity,
+        CandidateDocumentEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],

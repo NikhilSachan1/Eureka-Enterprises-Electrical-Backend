@@ -25,10 +25,13 @@ export const CONFIGURATION_KEYS = {
   //EMPLOYEE
   GENDERS: 'genders',
   BLOOD_GROUPS: 'blood_groups',
+  /** Geography: { state: [cities] }. */
+  LOCATION: 'location',
   EMPLOYEE_TYPES: 'employee_types',
   DESIGNATIONS: 'designations',
   DEGREES: 'degrees',
   BRANCHES: 'branches',
+  BANK_NAMES: 'bank_names_dropdown',
   DOCUMENT_TYPES: 'document_types',
   //ANNOUNCEMENTS
   ANNOUNCEMENT_TARGET_TYPES: 'announcement_target_types',
