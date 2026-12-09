@@ -1,10 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource, FindOptionsWhere, ILike, In, IsNull, Raw } from 'typeorm';
 import { CONFIGURATION_KEYS } from 'src/utils/master-constants/master-constants';
 import { ConfigurationService } from '../configurations/configuration.service';
 import { ConfigSettingService } from '../config-settings/config-setting.service';
 import { JobOpeningRepository } from './job-opening.repository';
 import { JobOpeningEntity } from './entities/job-opening.entity';
+import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
+import { JOB_APPLICATION_ERRORS } from '../job-applications/constants/job-application.constants';
 import {
   CreateJobOpeningDto,
   GetJobOpeningDto,
@@ -22,6 +29,7 @@ import {
   ConfigOption,
   JobOpeningConfigOptions,
   JobOpeningRanges,
+  JobOpeningSummary,
   PublicJobOpening,
 } from './job-opening.types';
 
@@ -114,7 +122,12 @@ export class JobOpeningService {
 
   async remove(id: string, deletedBy: string) {
     await this.findById(id);
-    // Phase 3 adds a guard here: a job with applications must be closed, not deleted.
+    const applications = await this.dataSource
+      .getRepository(JobApplicationEntity)
+      .count({ where: { jobOpeningId: id, deletedAt: IsNull() } });
+    if (applications > 0) {
+      throw new ConflictException(JOB_APPLICATION_ERRORS.JOB_HAS_APPLICATIONS);
+    }
     await this.dataSource.transaction(async (em) => {
       await this.repository.update({ id }, { deletedBy }, em);
       await this.repository.softDelete({ id }, em);
@@ -149,6 +162,47 @@ export class JobOpeningService {
     });
     if (!job) throw new NotFoundException(JOB_OPENING_ERRORS.NOT_FOUND);
     return this.toPublic(job, await this.loadConfigOptions());
+  }
+
+  // ==================== For applications ====================
+
+  /** Open and before its deadline, the same rule as the careers page. */
+  async isAcceptingApplications(id: string): Promise<boolean> {
+    const count = await this.dataSource
+      .getRepository(JobOpeningEntity)
+      .count({ where: { id, ...this.publicWhere() } });
+    return count > 0;
+  }
+
+  /** Jobs that applications point to, including closed and deleted ones. */
+  async findSummaries(ids: string[]): Promise<Map<string, JobOpeningSummary>> {
+    if (!ids.length) return new Map();
+    const [jobs, open, options] = await Promise.all([
+      this.dataSource.getRepository(JobOpeningEntity).find({
+        select: ['id', 'title', 'designation', 'location', 'employmentType'],
+        where: { id: In(ids) },
+        withDeleted: true,
+      }),
+      this.dataSource.getRepository(JobOpeningEntity).find({
+        select: ['id'],
+        where: { id: In(ids), ...this.publicWhere() },
+      }),
+      this.loadConfigOptions(),
+    ]);
+    const openIds = new Set(open.map((job) => job.id));
+    return new Map(
+      jobs.map((job) => [
+        job.id,
+        {
+          id: job.id,
+          title: job.title,
+          designationLabel: this.findLabel(options.designations, job.designation),
+          location: job.location,
+          employmentType: job.employmentType,
+          isAcceptingApplications: openIds.has(job.id),
+        },
+      ]),
+    );
   }
 
   // ==================== Helpers ====================

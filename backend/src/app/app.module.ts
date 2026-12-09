@@ -87,6 +87,7 @@ import { DocumentStatusModule } from 'src/modules/document-status/document-statu
 import { PublicInfoModule } from 'src/modules/public-info/public-info.module';
 import { JobOpeningModule } from 'src/modules/job-openings/job-opening.module';
 import { CandidateModule } from 'src/modules/candidates/candidate.module';
+import { JobApplicationModule } from 'src/modules/job-applications/job-application.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
 @Module({
@@ -175,6 +176,7 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     PublicInfoModule,
     JobOpeningModule,
     CandidateModule,
+    JobApplicationModule,
     DataSyncModule,
   ],
   controllers: [AppController],

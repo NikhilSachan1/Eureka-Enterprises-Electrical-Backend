@@ -13,6 +13,17 @@ export type PublicJobOpening = Pick<
   qualificationLabels: string[];
 };
 
+/** The job shown with a candidate's application; kept after the job closes or is deleted. */
+export interface JobOpeningSummary {
+  id: string;
+  title: string;
+  designationLabel: string | null;
+  location: string;
+  employmentType: string;
+  /** Open and before its deadline. */
+  isAcceptingApplications: boolean;
+}
+
 /** One option of a configuration dropdown. */
 export interface ConfigOption {
   label: string;
