@@ -1,0 +1,135 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { FilesService } from '../common/file-upload/files.service';
+import { CandidateDocumentEntity } from '../candidates/entities/candidate-document.entity';
+import { JobOpeningService } from '../job-openings/job-opening.service';
+import { JobApplicationRepository } from './job-application.repository';
+import { JobApplicationEntity } from './entities/job-application.entity';
+import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
+import { UpdateJobApplicationStatusDto } from './dto/update-job-application-status.dto';
+import {
+  ApplicationActorType,
+  HR_STATUS_TRANSITIONS,
+  JobApplicationStatus,
+  JOB_APPLICATION_ERRORS,
+  JOB_APPLICATION_HR_ERRORS,
+  JOB_APPLICATION_HR_RESPONSES,
+} from './constants/job-application.constants';
+import {
+  HrApplicationDetail,
+  HrApplicationJobOption,
+  HrApplicationList,
+} from './job-application.types';
+
+/** HR's side of applications: list, read, and move them along the pipeline. */
+@Injectable()
+export class JobApplicationReviewService {
+  constructor(
+    private readonly repository: JobApplicationRepository,
+    private readonly jobOpeningService: JobOpeningService,
+    private readonly filesService: FilesService,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  async list(query: GetJobApplicationsDto): Promise<HrApplicationList> {
+    return await this.repository.findForHr(query);
+  }
+
+  async jobOptions(): Promise<HrApplicationJobOption[]> {
+    return await this.repository.findJobOptions();
+  }
+
+  async getDetail(id: string): Promise<HrApplicationDetail> {
+    const application = await this.findOrFail(id);
+    const [jobs, [candidate], events] = await Promise.all([
+      this.jobOpeningService.findSummaries([application.jobOpeningId]),
+      this.repository.findCandidates([application.candidateId]),
+      this.repository.findEvents(id),
+    ]);
+    const job = jobs.get(application.jobOpeningId);
+    if (!candidate || !job) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
+
+    const names = await this.repository.findActorNames(
+      events.filter((e) => e.actorType === ApplicationActorType.CANDIDATE).map((e) => e.actorId),
+      events.filter((e) => e.actorType === ApplicationActorType.HR).map((e) => e.actorId),
+    );
+    return {
+      id: application.id,
+      status: application.status,
+      appliedAt: application.appliedAt,
+      statusChangedAt: application.statusChangedAt,
+      withdrawnAt: application.withdrawnAt,
+      candidate,
+      job,
+      profile: application.profileSnapshot,
+      allowedMoves: [...(HR_STATUS_TRANSITIONS[application.status] ?? [])],
+      history: events.map((event) => ({
+        id: event.id,
+        fromStatus: event.fromStatus,
+        toStatus: event.toStatus,
+        note: event.note,
+        actorType: event.actorType,
+        actorName: names.get(event.actorId) ?? '—',
+        createdAt: event.createdAt,
+      })),
+    };
+  }
+
+  async updateStatus(id: string, dto: UpdateJobApplicationStatusDto, userId: string) {
+    const application = await this.findOrFail(id);
+    const allowed = HR_STATUS_TRANSITIONS[application.status] ?? [];
+    if (!allowed.includes(dto.status)) {
+      throw new BadRequestException(
+        JOB_APPLICATION_HR_ERRORS.INVALID_MOVE(application.status, dto.status),
+      );
+    }
+    const note = dto.note?.trim() || null;
+    if (dto.status === JobApplicationStatus.REJECTED && !note) {
+      throw new BadRequestException(JOB_APPLICATION_HR_ERRORS.NOTE_REQUIRED);
+    }
+
+    await this.dataSource.transaction(async (em) => {
+      await this.repository.update(
+        id,
+        { status: dto.status, statusChangedAt: new Date(), updatedBy: userId },
+        em,
+      );
+      await this.repository.addEvent(
+        {
+          applicationId: id,
+          fromStatus: application.status,
+          toStatus: dto.status,
+          note,
+          actorType: ApplicationActorType.HR,
+          actorId: userId,
+          createdBy: userId,
+        },
+        em,
+      );
+    });
+    return { message: JOB_APPLICATION_HR_RESPONSES.STATUS_UPDATED };
+  }
+
+  /** A short-lived link to a file sent with the application, even if the candidate later replaced it. */
+  async getDocumentUrl(id: string, documentId: string): Promise<{ url: string }> {
+    const application = await this.findOrFail(id);
+    const isInApplication = (application.profileSnapshot.documents ?? []).some(
+      (document) => document.id === documentId,
+    );
+    const document = isInApplication
+      ? await this.dataSource.getRepository(CandidateDocumentEntity).findOne({
+          where: { id: documentId, candidateId: application.candidateId },
+          withDeleted: true,
+        })
+      : null;
+    if (!document) throw new NotFoundException(JOB_APPLICATION_HR_ERRORS.DOCUMENT_NOT_FOUND);
+    const { url } = await this.filesService.getDownloadFileUrl(document.fileKey);
+    return { url };
+  }
+
+  private async findOrFail(id: string): Promise<JobApplicationEntity> {
+    const application = await this.repository.findById(id);
+    if (!application) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
+    return application;
+  }
+}

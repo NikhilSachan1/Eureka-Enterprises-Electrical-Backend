@@ -49,3 +49,53 @@ export const JOB_APPLICATION_RESPONSES = {
 } as const;
 
 export const POSTGRES_UNIQUE_VIOLATION = '23505';
+
+/** Who made a change in an application's history. */
+export enum ApplicationActorType {
+  CANDIDATE = 'CANDIDATE',
+  HR = 'HR',
+}
+
+/**
+ * Moves HR can make in this phase. Interview and offer steps add their own moves later;
+ * a rejection always needs a note.
+ */
+export const HR_STATUS_TRANSITIONS: Readonly<
+  Partial<Record<JobApplicationStatus, readonly JobApplicationStatus[]>>
+> = {
+  [JobApplicationStatus.APPLIED]: [
+    JobApplicationStatus.IN_REVIEW,
+    JobApplicationStatus.SHORTLISTED,
+    JobApplicationStatus.REJECTED,
+  ],
+  [JobApplicationStatus.IN_REVIEW]: [
+    JobApplicationStatus.SHORTLISTED,
+    JobApplicationStatus.REJECTED,
+  ],
+  [JobApplicationStatus.SHORTLISTED]: [
+    JobApplicationStatus.IN_REVIEW,
+    JobApplicationStatus.REJECTED,
+  ],
+  [JobApplicationStatus.INTERVIEW]: [JobApplicationStatus.REJECTED],
+};
+
+export const JOB_APPLICATION_NOTE_MAX_LENGTH = 1000;
+
+export const JOB_APPLICATION_PERMISSIONS = {
+  VIEW: 'recruitment.applications.view-list',
+  UPDATE: 'recruitment.applications.update',
+} as const;
+
+export const JOB_APPLICATION_HR_ERRORS = {
+  INVALID_MOVE: (from: string, to: string) =>
+    `An application that is ${from} cannot be moved to ${to}.`,
+  NOTE_REQUIRED: 'Add a reason for rejecting this application.',
+  DOCUMENT_NOT_FOUND: 'This file is not part of the application.',
+  INVALID_STATUS: `Invalid status. Choose one of: ${Object.values(JobApplicationStatus).join(
+    ', ',
+  )}`,
+} as const;
+
+export const JOB_APPLICATION_HR_RESPONSES = {
+  STATUS_UPDATED: 'Application updated.',
+} as const;

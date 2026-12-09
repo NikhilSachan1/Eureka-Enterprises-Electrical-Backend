@@ -101,6 +101,7 @@ import { CandidateEntity } from 'src/modules/candidates/entities/candidate.entit
 import { CandidateProfileEntity } from 'src/modules/candidates/entities/candidate-profile.entity';
 import { CandidateDocumentEntity } from 'src/modules/candidates/entities/candidate-document.entity';
 import { JobApplicationEntity } from 'src/modules/job-applications/entities/job-application.entity';
+import { JobApplicationEventEntity } from 'src/modules/job-applications/entities/job-application-event.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -264,6 +265,7 @@ export class ConfigService {
         CandidateProfileEntity,
         CandidateDocumentEntity,
         JobApplicationEntity,
+        JobApplicationEventEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],

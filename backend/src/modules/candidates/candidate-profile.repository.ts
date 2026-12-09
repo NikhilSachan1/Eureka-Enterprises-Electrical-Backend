@@ -63,4 +63,20 @@ export class CandidateProfileRepository {
   async removeDocument(document: CandidateDocumentEntity): Promise<void> {
     await this.documents.remove(document);
   }
+
+  /** Hidden from the candidate but kept, so an application that was sent with it can still show it. */
+  async softRemoveDocument(document: CandidateDocumentEntity): Promise<void> {
+    await this.documents.softRemove(document);
+  }
+
+  /** Whether any application's saved profile lists this file. */
+  async isDocumentInApplication(documentId: string): Promise<boolean> {
+    const rows: unknown[] = await this.documents.manager.query(
+      `SELECT 1 FROM job_applications
+       WHERE "deletedAt" IS NULL AND "profileSnapshot"->'documents' @> $1::jsonb
+       LIMIT 1`,
+      [JSON.stringify([{ id: documentId }])],
+    );
+    return rows.length > 0;
+  }
 }

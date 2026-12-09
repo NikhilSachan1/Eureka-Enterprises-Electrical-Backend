@@ -291,6 +291,11 @@ export class CandidateProfileService {
   }
 
   private async removeDocument(document: CandidateDocumentEntity): Promise<void> {
+    if (await this.repository.isDocumentInApplication(document.id)) {
+      // HR still needs the file the candidate applied with; only the candidate stops seeing it.
+      await this.repository.softRemoveDocument(document);
+      return;
+    }
     await this.repository.removeDocument(document);
     try {
       await this.filesService.deleteFile(document.fileKey);

@@ -9,8 +9,10 @@ import { JobOpeningService } from '../job-openings/job-opening.service';
 import { JobOpeningSummary } from '../job-openings/job-opening.types';
 import { JobApplicationRepository } from './job-application.repository';
 import { JobApplicationEntity } from './entities/job-application.entity';
+import { DataSource } from 'typeorm';
 import {
   ACTIVE_STATUSES,
+  ApplicationActorType,
   IN_REVIEW_STATUSES,
   JobApplicationStatus,
   JOB_APPLICATION_ERRORS,
@@ -31,6 +33,7 @@ export class JobApplicationService {
     private readonly repository: JobApplicationRepository,
     private readonly profileService: CandidateProfileService,
     private readonly jobOpeningService: JobOpeningService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async listForCandidate(candidateId: string): Promise<CandidateApplicationList> {
@@ -75,7 +78,21 @@ export class JobApplicationService {
     });
 
     try {
-      const saved = await this.repository.save(application);
+      const saved = await this.dataSource.transaction(async (em) => {
+        const row = await this.repository.save(application, em);
+        await this.repository.addEvent(
+          {
+            applicationId: row.id,
+            fromStatus: existing?.status ?? null,
+            toStatus: JobApplicationStatus.APPLIED,
+            note: null,
+            actorType: ApplicationActorType.CANDIDATE,
+            actorId: candidateId,
+          },
+          em,
+        );
+        return row;
+      });
       return { message: JOB_APPLICATION_RESPONSES.APPLIED, id: saved.id };
     } catch (error) {
       if (this.isUniqueViolation(error)) {
@@ -92,10 +109,23 @@ export class JobApplicationService {
       throw new BadRequestException(JOB_APPLICATION_ERRORS.CANNOT_WITHDRAW);
     }
     const now = new Date();
-    await this.repository.update(id, {
-      status: JobApplicationStatus.WITHDRAWN,
-      statusChangedAt: now,
-      withdrawnAt: now,
+    await this.dataSource.transaction(async (em) => {
+      await this.repository.update(
+        id,
+        { status: JobApplicationStatus.WITHDRAWN, statusChangedAt: now, withdrawnAt: now },
+        em,
+      );
+      await this.repository.addEvent(
+        {
+          applicationId: id,
+          fromStatus: application.status,
+          toStatus: JobApplicationStatus.WITHDRAWN,
+          note: null,
+          actorType: ApplicationActorType.CANDIDATE,
+          actorId: candidateId,
+        },
+        em,
+      );
     });
     return { message: JOB_APPLICATION_RESPONSES.WITHDRAWN };
   }
