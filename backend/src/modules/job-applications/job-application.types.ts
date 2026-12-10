@@ -1,6 +1,12 @@
-import { ApplicationActorType, JobApplicationStatus } from './constants/job-application.constants';
+import { TestHistoryInfo } from '../mcq/mcq.types';
+import {
+  ApplicationActorType,
+  JobApplicationStatus,
+  ApplicationHistoryKind,
+} from './constants/job-application.constants';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobOpeningSummary } from '../job-openings/job-opening.types';
+import { CandidateTestSummary } from '../mcq/mcq.types';
 
 export interface CandidateApplicationView {
   id: string;
@@ -10,6 +16,18 @@ export interface CandidateApplicationView {
   withdrawnAt: Date | null;
   canWithdraw: boolean;
   job: JobOpeningSummary;
+  /** The latest test that was not cancelled. */
+  test: CandidateTestSummary | null;
+  /** Notes written when moving the application (shortlist, reject, …), newest first. */
+  hrMessages: CandidateHrMessage[];
+}
+
+/** A note written with a status change, as the candidate sees it, with who and when. */
+export interface CandidateHrMessage {
+  status: JobApplicationStatus;
+  note: string;
+  byName: string;
+  at: Date;
 }
 
 /** Counts for the careers home tiles. */
@@ -40,6 +58,8 @@ export interface HrApplicationListItem {
   noticePeriodDays: number | null;
   city: string | null;
   state: string | null;
+  /** Status of the latest test that was not cancelled. */
+  testStatus: string | null;
 }
 
 export interface HrApplicationList {
@@ -47,14 +67,19 @@ export interface HrApplicationList {
   totalRecords: number;
 }
 
+/** One history row: a status change (with from/to) or a test step (with test). */
 export interface HrApplicationEventView {
   id: string;
+  kind: ApplicationHistoryKind;
   fromStatus: JobApplicationStatus | null;
-  toStatus: JobApplicationStatus;
+  /** Null for test steps. */
+  toStatus: JobApplicationStatus | null;
   note: string | null;
   actorType: ApplicationActorType;
   actorName: string;
   createdAt: Date;
+  /** Only for test steps. */
+  test: TestHistoryInfo | null;
 }
 
 /** Everything HR needs to decide on one application. */

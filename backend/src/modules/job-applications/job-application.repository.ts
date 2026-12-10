@@ -1,8 +1,9 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository, In, Not } from 'typeorm';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobApplicationEventEntity } from './entities/job-application-event.entity';
+import { ApplicationActorType } from './constants/job-application.constants';
 import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import {
   HrApplicationJobOption,
@@ -29,6 +30,7 @@ interface HrApplicationRow {
   noticePeriodDays: string | null;
   city: string | null;
   state: string | null;
+  testStatus: string | null;
 }
 
 const toNumber = (value: string | null): number | null => (value === null ? null : Number(value));
@@ -95,6 +97,25 @@ export class JobApplicationRepository {
     });
   }
 
+  /** HR's notes on status changes, newest first, grouped by application; the candidate sees them. */
+  async findHrNotes(applicationIds: string[]): Promise<Map<string, JobApplicationEventEntity[]>> {
+    const grouped = new Map<string, JobApplicationEventEntity[]>();
+    if (!applicationIds.length) return grouped;
+    const events = await this.events.find({
+      where: {
+        applicationId: In(applicationIds),
+        actorType: ApplicationActorType.HR,
+        note: Not(IsNull()),
+        deletedAt: IsNull(),
+      },
+      order: { createdAt: 'DESC' },
+    });
+    events.forEach((event) => {
+      grouped.set(event.applicationId, [...(grouped.get(event.applicationId) ?? []), event]);
+    });
+    return grouped;
+  }
+
   /** Names for history rows: candidates and users by id. */
   async findActorNames(candidateIds: string[], userIds: string[]): Promise<Map<string, string>> {
     const [candidates, users] = await Promise.all([
@@ -156,7 +177,10 @@ export class JobApplicationRepository {
                 a."profileSnapshot"->'salaryNotice'->>'expectedCtc' AS "expectedCtc",
                 a."profileSnapshot"->'salaryNotice'->>'noticePeriodDays' AS "noticePeriodDays",
                 a."profileSnapshot"->'personal'->>'city' AS city,
-                a."profileSnapshot"->'personal'->>'state' AS state
+                a."profileSnapshot"->'personal'->>'state' AS state,
+                (SELECT t.status FROM application_tests t
+                 WHERE t."applicationId" = a.id AND t."deletedAt" IS NULL AND t.status <> 'CANCELLED'
+                 ORDER BY t."sentAt" DESC LIMIT 1) AS "testStatus"
          ${from}
          ORDER BY a."appliedAt" DESC
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -188,6 +212,7 @@ export class JobApplicationRepository {
         noticePeriodDays: toNumber(row.noticePeriodDays),
         city: row.city,
         state: row.state,
+        testStatus: row.testStatus,
       })),
     };
   }

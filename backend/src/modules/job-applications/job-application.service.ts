@@ -10,6 +10,8 @@ import { JobOpeningSummary } from '../job-openings/job-opening.types';
 import { JobApplicationRepository } from './job-application.repository';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { DataSource } from 'typeorm';
+import { ApplicationTestService } from '../mcq/application-test.service';
+import { CandidateTestSummary } from '../mcq/mcq.types';
 import {
   ACTIVE_STATUSES,
   ApplicationActorType,
@@ -34,6 +36,7 @@ export class JobApplicationService {
     private readonly profileService: CandidateProfileService,
     private readonly jobOpeningService: JobOpeningService,
     private readonly dataSource: DataSource,
+    private readonly testService: ApplicationTestService,
   ) {}
 
   async listForCandidate(candidateId: string): Promise<CandidateApplicationList> {
@@ -41,9 +44,32 @@ export class JobApplicationService {
     const jobs = await this.jobOpeningService.findSummaries([
       ...new Set(applications.map((application) => application.jobOpeningId)),
     ]);
+    const ids = applications.map((application) => application.id);
+    const [tests, notes] = await Promise.all([
+      this.testService.summariesForApplications(ids),
+      this.repository.findHrNotes(ids),
+    ]);
+    const names = await this.repository.findActorNames(
+      [],
+      [...notes.values()].flat().map((event) => event.actorId),
+    );
     const records = applications.flatMap((application) => {
       const job = jobs.get(application.jobOpeningId);
-      return job ? [this.toView(application, job)] : [];
+      return job
+        ? [
+            this.toView(
+              application,
+              job,
+              tests.get(application.id) ?? null,
+              (notes.get(application.id) ?? []).map((event) => ({
+                status: event.toStatus,
+                note: event.note ?? '',
+                byName: names.get(event.actorId) ?? '—',
+                at: event.createdAt,
+              })),
+            ),
+          ]
+        : [];
     });
     return { records, summary: this.summarise(applications) };
   }
@@ -126,6 +152,7 @@ export class JobApplicationService {
         },
         em,
       );
+      await this.testService.cancelOpenForApplication(id, em);
     });
     return { message: JOB_APPLICATION_RESPONSES.WITHDRAWN };
   }
@@ -133,6 +160,8 @@ export class JobApplicationService {
   private toView(
     application: JobApplicationEntity,
     job: JobOpeningSummary,
+    test: CandidateTestSummary | null,
+    hrMessages: CandidateApplicationView['hrMessages'],
   ): CandidateApplicationView {
     return {
       id: application.id,
@@ -142,6 +171,8 @@ export class JobApplicationService {
       withdrawnAt: application.withdrawnAt,
       canWithdraw: WITHDRAWABLE_STATUSES.includes(application.status),
       job,
+      test,
+      hrMessages,
     };
   }
 

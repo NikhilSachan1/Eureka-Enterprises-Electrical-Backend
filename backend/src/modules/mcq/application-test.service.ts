@@ -1,0 +1,442 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
+import {
+  ApplicationActorType,
+  ApplicationHistoryKind,
+  JobApplicationStatus,
+} from '../job-applications/constants/job-application.constants';
+import { ApplicationTestEntity } from './entities/application-test.entity';
+import { McqQuestionEntity } from './entities/mcq-question.entity';
+import { CancelTestDto, DecideTestDto, SendTestDto } from './dto';
+import {
+  ApplicationTestStatus,
+  CANCELLABLE_TEST_STATUSES,
+  MCQ_ANSWER_TYPE_SQL,
+  MCQ_ERRORS,
+  MCQ_RESPONSES,
+  McqAnswerType,
+  McqAutoSubmitReason,
+  OPEN_TEST_STATUSES,
+  POSTGRES_UNIQUE_VIOLATION,
+  SCORED_TEST_STATUSES,
+  TestDecision,
+  TEST_DEADLINE_GRACE_MS,
+} from './constants/mcq.constants';
+import {
+  CandidateTestSummary,
+  HrApplicationTestView,
+  TestAnswers,
+  TestHistoryEvent,
+  TestHistoryInfo,
+  TestQuestionReview,
+} from './mcq.types';
+import { isExactMatch, shuffle, splitQuestionCount } from './mcq-answer.util';
+import { McqQuestionService } from './mcq-question.service';
+
+/**
+ * The test on an application. HR sends, cancels, and passes or fails it; the application
+ * services use it to cancel open tests and to show a test on the candidate's card.
+ */
+@Injectable()
+export class ApplicationTestService {
+  constructor(
+    @InjectRepository(ApplicationTestEntity)
+    private readonly repository: Repository<ApplicationTestEntity>,
+    private readonly dataSource: DataSource,
+    private readonly questionService: McqQuestionService,
+  ) {}
+
+  // ==================== HR ====================
+
+  async listForApplication(applicationId: string): Promise<HrApplicationTestView[]> {
+    await this.findApplication(applicationId);
+    const tests = await this.finalizeExpired(
+      await this.repository.find({ where: { applicationId }, order: { sentAt: 'DESC' } }),
+    );
+    const names = await this.findUserNames(
+      tests.flatMap((test) => [test.createdBy, test.decidedBy]),
+    );
+    return tests.map((test) => this.toHrView(test, names));
+  }
+
+  /**
+   * Every step of every test on an application, oldest test first, for the history: sent (a
+   * second one is a retest), started, submitted, passed or failed, cancelled.
+   */
+  async historyFor(applicationId: string): Promise<TestHistoryEvent[]> {
+    const tests = await this.repository.find({
+      where: { applicationId },
+      order: { sentAt: 'ASC' },
+    });
+    const names = await this.findUserNames(
+      tests.flatMap((test) => [test.createdBy, test.decidedBy]),
+    );
+    const hr = (id: string | null): Pick<TestHistoryEvent, 'actorType' | 'actorName'> =>
+      id
+        ? { actorType: ApplicationActorType.HR, actorName: names.get(id) ?? '—' }
+        : { actorType: ApplicationActorType.SYSTEM, actorName: null };
+    const candidate = { actorType: ApplicationActorType.CANDIDATE, actorName: null };
+    return tests.flatMap((test, index) => {
+      const info: TestHistoryInfo = {
+        number: index + 1,
+        questionCount: test.questionCount,
+        durationMinutes: test.durationMinutes,
+        totalMarks: test.totalMarks,
+        passMarks: test.passMarks,
+        score: SCORED_TEST_STATUSES.includes(test.status) ? test.score : null,
+        autoSubmitReason: test.autoSubmitReason,
+        tabSwitchCount: test.tabSwitchCount ?? 0,
+      };
+      const step = (
+        kind: ApplicationHistoryKind,
+        at: Date | null,
+        actor: Pick<TestHistoryEvent, 'actorType' | 'actorName'>,
+        note: string | null = null,
+      ): TestHistoryEvent[] =>
+        at ? [{ id: `${test.id}:${kind}`, kind, at, note, test: info, ...actor }] : [];
+      const decision =
+        test.status === ApplicationTestStatus.PASSED
+          ? ApplicationHistoryKind.TEST_PASSED
+          : ApplicationHistoryKind.TEST_FAILED;
+      return [
+        ...step(ApplicationHistoryKind.TEST_SENT, test.sentAt, hr(test.createdBy)),
+        ...step(ApplicationHistoryKind.TEST_STARTED, test.startedAt, candidate),
+        ...step(ApplicationHistoryKind.TEST_SUBMITTED, test.submittedAt, candidate),
+        ...step(decision, test.decidedAt, hr(test.decidedBy), test.note),
+        ...step(
+          ApplicationHistoryKind.TEST_CANCELLED,
+          test.cancelledAt,
+          hr(test.decidedBy),
+          test.note,
+        ),
+      ];
+    });
+  }
+
+  /** Picks HR's number of questions at random from the active bank. */
+  async send(applicationId: string, dto: SendTestDto, userId: string) {
+    const application = await this.findApplication(applicationId);
+    if (application.status !== JobApplicationStatus.SHORTLISTED) {
+      throw new BadRequestException(MCQ_ERRORS.NOT_SHORTLISTED);
+    }
+    const totalMarks = dto.questionCount * dto.marksPerQuestion;
+    if (dto.passMarks > totalMarks) throw new BadRequestException(MCQ_ERRORS.PASS_MARKS);
+    const open = await this.repository.count({
+      where: { applicationId, status: In([...OPEN_TEST_STATUSES]) },
+    });
+    if (open > 0) throw new ConflictException(MCQ_ERRORS.TEST_ALREADY_OPEN);
+    // A pass settles it; only a failed or cancelled test can be followed by another.
+    const passed = await this.repository.count({
+      where: { applicationId, status: ApplicationTestStatus.PASSED },
+    });
+    if (passed > 0) throw new ConflictException(MCQ_ERRORS.TEST_ALREADY_PASSED);
+
+    const questions = await this.pickQuestions(dto.questionCount);
+
+    try {
+      const saved = await this.repository.save(
+        this.repository.create({
+          applicationId,
+          candidateId: application.candidateId,
+          questionCount: dto.questionCount,
+          marksPerQuestion: dto.marksPerQuestion,
+          totalMarks,
+          passMarks: dto.passMarks,
+          durationMinutes: dto.durationMinutes,
+          questions: questions.map((q) => ({
+            id: q.id,
+            question: q.question,
+            options: q.options,
+            correctIndexes: q.correctIndexes,
+          })),
+          answers: {},
+          status: ApplicationTestStatus.SENT,
+          sentAt: new Date(),
+          createdBy: userId,
+        }),
+      );
+      return { message: MCQ_RESPONSES.TEST_SENT, id: saved.id };
+    } catch (error) {
+      if (this.isUniqueViolation(error)) {
+        throw new ConflictException(MCQ_ERRORS.TEST_ALREADY_OPEN);
+      }
+      throw error;
+    }
+  }
+
+  /** About 75% single-answer and 25% multiple when the bank has both, shuffled together. */
+  private async pickQuestions(count: number): Promise<McqQuestionEntity[]> {
+    const { singleCount, multipleCount } = await this.questionService.bankSize();
+    if (singleCount + multipleCount < count) {
+      throw new BadRequestException(
+        MCQ_ERRORS.NOT_ENOUGH_QUESTIONS(count, singleCount + multipleCount),
+      );
+    }
+    const mix = splitQuestionCount(count, singleCount, multipleCount);
+    const pick = (type: McqAnswerType, limit: number): Promise<McqQuestionEntity[]> =>
+      limit > 0
+        ? this.dataSource
+            .getRepository(McqQuestionEntity)
+            .createQueryBuilder('q')
+            .where('q.isActive = true')
+            .andWhere(MCQ_ANSWER_TYPE_SQL[type])
+            .orderBy('RANDOM()')
+            .limit(limit)
+            .getMany()
+        : Promise.resolve([]);
+    const [single, multiple] = await Promise.all([
+      pick(McqAnswerType.SINGLE, mix.single),
+      pick(McqAnswerType.MULTIPLE, mix.multiple),
+    ]);
+    const picked = [...single, ...multiple];
+    if (picked.length < count) {
+      throw new BadRequestException(MCQ_ERRORS.NOT_ENOUGH_QUESTIONS(count, picked.length));
+    }
+    return shuffle(picked);
+  }
+
+  async cancel(applicationId: string, testId: string, dto: CancelTestDto, userId: string) {
+    const test = await this.findTest(applicationId, testId);
+    if (!CANCELLABLE_TEST_STATUSES.includes(test.status)) {
+      throw new BadRequestException(MCQ_ERRORS.CANNOT_CANCEL);
+    }
+    await this.repository.update(
+      { id: testId, status: In([...CANCELLABLE_TEST_STATUSES]) },
+      {
+        status: ApplicationTestStatus.CANCELLED,
+        cancelledAt: new Date(),
+        note: dto.note?.trim() || null,
+        decidedBy: userId,
+        updatedBy: userId,
+      },
+    );
+    return { message: MCQ_RESPONSES.TEST_CANCELLED };
+  }
+
+  /** HR's call after seeing the score; the pass mark only guides it. */
+  async decide(applicationId: string, testId: string, dto: DecideTestDto, userId: string) {
+    const test = await this.findTest(applicationId, testId);
+    if (test.status !== ApplicationTestStatus.SUBMITTED) {
+      throw new BadRequestException(MCQ_ERRORS.NOT_SUBMITTED);
+    }
+    const isPassed = dto.decision === TestDecision.PASSED;
+    await this.repository.update(
+      { id: testId, status: ApplicationTestStatus.SUBMITTED },
+      {
+        status: isPassed ? ApplicationTestStatus.PASSED : ApplicationTestStatus.FAILED,
+        decidedAt: new Date(),
+        decidedBy: userId,
+        note: dto.note?.trim() || null,
+        updatedBy: userId,
+      },
+    );
+    return { message: isPassed ? MCQ_RESPONSES.TEST_PASSED : MCQ_RESPONSES.TEST_FAILED };
+  }
+
+  // ==================== For the application services ====================
+
+  /** Called when an application is rejected or withdrawn. */
+  async cancelOpenForApplication(applicationId: string, em: EntityManager): Promise<void> {
+    await em
+      .getRepository(ApplicationTestEntity)
+      .update(
+        { applicationId, status: In([...CANCELLABLE_TEST_STATUSES]) },
+        { status: ApplicationTestStatus.CANCELLED, cancelledAt: new Date() },
+      );
+  }
+
+  /** The latest test that was not cancelled, per application. */
+  async summariesForApplications(
+    applicationIds: string[],
+  ): Promise<Map<string, CandidateTestSummary>> {
+    if (!applicationIds.length) return new Map();
+    const tests = await this.finalizeExpired(
+      await this.repository.find({
+        where: {
+          applicationId: In(applicationIds),
+          status: Not(ApplicationTestStatus.CANCELLED),
+        },
+        order: { sentAt: 'DESC' },
+      }),
+    );
+    const names = await this.findUserNames(tests.map((test) => test.decidedBy));
+    // Newest first, so the first test seen for an application is its latest.
+    const latest = new Map<string, CandidateTestSummary>();
+    tests.forEach((test) => {
+      if (!latest.has(test.applicationId)) {
+        latest.set(test.applicationId, this.toSummary(test, names));
+      }
+    });
+    return latest;
+  }
+
+  // ==================== Shared with the candidate side ====================
+
+  /** `names` holds the decider's name (user id → name) for the action note. */
+  toSummary(test: ApplicationTestEntity, names: Map<string, string>): CandidateTestSummary {
+    const actedAt = test.decidedAt ?? test.cancelledAt;
+    return {
+      id: test.id,
+      status: test.status,
+      questionCount: test.questionCount,
+      durationMinutes: test.durationMinutes,
+      totalMarks: test.totalMarks,
+      score: SCORED_TEST_STATUSES.includes(test.status) ? test.score : null,
+      sentAt: test.sentAt,
+      deadlineAt: test.deadlineAt,
+      actionNote:
+        test.note && actedAt
+          ? {
+              note: test.note,
+              byName: (test.decidedBy && names.get(test.decidedBy)) || '—',
+              at: actedAt,
+            }
+          : null,
+    };
+  }
+
+  /** In progress and past the deadline (plus grace): submit the saved answers. */
+  async finalizeExpired(tests: ApplicationTestEntity[]): Promise<ApplicationTestEntity[]> {
+    const now = Date.now();
+    const expired = tests.filter(
+      (test) =>
+        test.status === ApplicationTestStatus.IN_PROGRESS &&
+        test.deadlineAt !== null &&
+        now > test.deadlineAt.getTime() + TEST_DEADLINE_GRACE_MS,
+    );
+    await Promise.all(
+      expired.map(async (test) => {
+        const changes = this.scoreChanges(test, test.answers ?? {}, McqAutoSubmitReason.TIME_UP);
+        await this.repository.update(
+          { id: test.id, status: ApplicationTestStatus.IN_PROGRESS },
+          changes,
+        );
+        Object.assign(test, changes);
+      }),
+    );
+    return tests;
+  }
+
+  /**
+   * The columns a submission sets. `autoReason` is null when the candidate submitted; a time-up
+   * submit counts as made at the deadline.
+   */
+  scoreChanges(
+    test: ApplicationTestEntity,
+    answers: TestAnswers,
+    autoReason: McqAutoSubmitReason | null,
+  ): Partial<ApplicationTestEntity> {
+    const isTimeUp = autoReason === McqAutoSubmitReason.TIME_UP;
+    const correctCount = test.questions.filter((question) =>
+      isExactMatch(answers[question.id], question.correctIndexes),
+    ).length;
+    return {
+      answers,
+      status: ApplicationTestStatus.SUBMITTED,
+      submittedAt: isTimeUp && test.deadlineAt ? test.deadlineAt : new Date(),
+      isAutoSubmitted: autoReason !== null,
+      autoSubmitReason: autoReason,
+      correctCount,
+      score: correctCount * test.marksPerQuestion,
+    };
+  }
+
+  /** The timer has run out (no grace): the candidate may submit with questions left open. */
+  isDeadlineReached(test: ApplicationTestEntity): boolean {
+    return test.deadlineAt !== null && Date.now() >= test.deadlineAt.getTime();
+  }
+
+  isPastDeadline(test: ApplicationTestEntity): boolean {
+    return (
+      test.deadlineAt !== null && Date.now() > test.deadlineAt.getTime() + TEST_DEADLINE_GRACE_MS
+    );
+  }
+
+  // ==================== Helpers ====================
+
+  private toHrView(test: ApplicationTestEntity, names: Map<string, string>): HrApplicationTestView {
+    const isScored = SCORED_TEST_STATUSES.includes(test.status);
+    return {
+      id: test.id,
+      status: test.status,
+      questionCount: test.questionCount,
+      marksPerQuestion: test.marksPerQuestion,
+      totalMarks: test.totalMarks,
+      passMarks: test.passMarks,
+      durationMinutes: test.durationMinutes,
+      sentAt: test.sentAt,
+      startedAt: test.startedAt,
+      deadlineAt: test.deadlineAt,
+      submittedAt: test.submittedAt,
+      isAutoSubmitted: test.isAutoSubmitted,
+      autoSubmitReason: test.autoSubmitReason,
+      answeredCount: Object.keys(test.answers ?? {}).length,
+      correctCount: isScored ? test.correctCount : null,
+      score: isScored ? test.score : null,
+      decidedAt: test.decidedAt,
+      decidedByName: test.decidedBy ? names.get(test.decidedBy) ?? null : null,
+      sentByName: test.createdBy ? names.get(test.createdBy) ?? null : null,
+      note: test.note,
+      cancelledAt: test.cancelledAt,
+      tabSwitchCount: test.tabSwitchCount ?? 0,
+      review: isScored ? this.toReview(test) : [],
+    };
+  }
+
+  /** Every question with the chosen and the correct options. Call only for a scored test. */
+  toReview(test: ApplicationTestEntity): TestQuestionReview[] {
+    return test.questions.map((question) => {
+      const chosenIndexes = test.answers?.[question.id] ?? [];
+      return {
+        id: question.id,
+        question: question.question,
+        options: question.options,
+        correctIndexes: question.correctIndexes,
+        chosenIndexes,
+        isCorrect: isExactMatch(chosenIndexes, question.correctIndexes),
+      };
+    });
+  }
+
+  private async findApplication(id: string): Promise<JobApplicationEntity> {
+    const application = await this.dataSource
+      .getRepository(JobApplicationEntity)
+      .findOne({ where: { id } });
+    if (!application) throw new NotFoundException(MCQ_ERRORS.APPLICATION_NOT_FOUND);
+    return application;
+  }
+
+  private async findTest(applicationId: string, testId: string): Promise<ApplicationTestEntity> {
+    const [test] = await this.finalizeExpired(
+      await this.repository.find({ where: { id: testId, applicationId } }),
+    );
+    if (!test) throw new NotFoundException(MCQ_ERRORS.TEST_NOT_FOUND);
+    return test;
+  }
+
+  /** User id → "First Last". */
+  async findUserNames(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.filter((id): id is string => !!id))];
+    if (!unique.length) return new Map();
+    const rows: { id: string; firstName: string; lastName: string }[] = await this.dataSource.query(
+      `SELECT id, "firstName", "lastName" FROM users WHERE id = ANY($1)`,
+      [unique],
+    );
+    return new Map(rows.map((row) => [row.id, `${row.firstName} ${row.lastName}`.trim()]));
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    const { code, driverError } = (error ?? {}) as {
+      code?: string;
+      driverError?: { code?: string };
+    };
+    return code === POSTGRES_UNIQUE_VIOLATION || driverError?.code === POSTGRES_UNIQUE_VIOLATION;
+  }
+}

@@ -88,6 +88,7 @@ import { PublicInfoModule } from 'src/modules/public-info/public-info.module';
 import { JobOpeningModule } from 'src/modules/job-openings/job-opening.module';
 import { CandidateModule } from 'src/modules/candidates/candidate.module';
 import { JobApplicationModule } from 'src/modules/job-applications/job-application.module';
+import { McqModule } from 'src/modules/mcq/mcq.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
 @Module({
@@ -177,6 +178,7 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     JobOpeningModule,
     CandidateModule,
     JobApplicationModule,
+    McqModule,
     DataSyncModule,
   ],
   controllers: [AppController],

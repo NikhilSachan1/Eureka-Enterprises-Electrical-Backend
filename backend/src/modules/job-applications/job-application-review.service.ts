@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { FilesService } from '../common/file-upload/files.service';
+import { ApplicationTestService } from '../mcq/application-test.service';
 import { CandidateDocumentEntity } from '../candidates/entities/candidate-document.entity';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { JobApplicationRepository } from './job-application.repository';
@@ -9,6 +10,7 @@ import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import { UpdateJobApplicationStatusDto } from './dto/update-job-application-status.dto';
 import {
   ApplicationActorType,
+  ApplicationHistoryKind,
   HR_STATUS_TRANSITIONS,
   JobApplicationStatus,
   JOB_APPLICATION_ERRORS,
@@ -17,6 +19,7 @@ import {
 } from './constants/job-application.constants';
 import {
   HrApplicationDetail,
+  HrApplicationEventView,
   HrApplicationJobOption,
   HrApplicationList,
 } from './job-application.types';
@@ -29,6 +32,7 @@ export class JobApplicationReviewService {
     private readonly jobOpeningService: JobOpeningService,
     private readonly filesService: FilesService,
     private readonly dataSource: DataSource,
+    private readonly testService: ApplicationTestService,
   ) {}
 
   async list(query: GetJobApplicationsDto): Promise<HrApplicationList> {
@@ -41,10 +45,11 @@ export class JobApplicationReviewService {
 
   async getDetail(id: string): Promise<HrApplicationDetail> {
     const application = await this.findOrFail(id);
-    const [jobs, [candidate], events] = await Promise.all([
+    const [jobs, [candidate], events, testEvents] = await Promise.all([
       this.jobOpeningService.findSummaries([application.jobOpeningId]),
       this.repository.findCandidates([application.candidateId]),
       this.repository.findEvents(id),
+      this.testService.historyFor(id),
     ]);
     const job = jobs.get(application.jobOpeningId);
     if (!candidate || !job) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
@@ -63,15 +68,35 @@ export class JobApplicationReviewService {
       job,
       profile: application.profileSnapshot,
       allowedMoves: [...(HR_STATUS_TRANSITIONS[application.status] ?? [])],
-      history: events.map((event) => ({
-        id: event.id,
-        fromStatus: event.fromStatus,
-        toStatus: event.toStatus,
-        note: event.note,
-        actorType: event.actorType,
-        actorName: names.get(event.actorId) ?? '—',
-        createdAt: event.createdAt,
-      })),
+      // Status changes and test steps together, newest first.
+      history: [
+        ...events.map(
+          (event): HrApplicationEventView => ({
+            id: event.id,
+            kind: ApplicationHistoryKind.STATUS,
+            fromStatus: event.fromStatus,
+            toStatus: event.toStatus,
+            note: event.note,
+            actorType: event.actorType,
+            actorName: names.get(event.actorId) ?? '—',
+            createdAt: event.createdAt,
+            test: null,
+          }),
+        ),
+        ...testEvents.map(
+          (event): HrApplicationEventView => ({
+            id: event.id,
+            kind: event.kind,
+            fromStatus: null,
+            toStatus: null,
+            note: event.note,
+            actorType: event.actorType,
+            actorName: event.actorName ?? `${candidate.firstName} ${candidate.lastName}`.trim(),
+            createdAt: event.at,
+            test: event.test,
+          }),
+        ),
+      ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
     };
   }
 
@@ -106,6 +131,10 @@ export class JobApplicationReviewService {
         },
         em,
       );
+      // A test belongs to the shortlist stage; moving on or back stops one not yet submitted.
+      if (dto.status !== JobApplicationStatus.SHORTLISTED) {
+        await this.testService.cancelOpenForApplication(id, em);
+      }
     });
     return { message: JOB_APPLICATION_HR_RESPONSES.STATUS_UPDATED };
   }

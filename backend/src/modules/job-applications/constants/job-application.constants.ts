@@ -54,6 +54,19 @@ export const POSTGRES_UNIQUE_VIOLATION = '23505';
 export enum ApplicationActorType {
   CANDIDATE = 'CANDIDATE',
   HR = 'HR',
+  /** Done automatically, e.g. a test cancelled when the application closed. */
+  SYSTEM = 'SYSTEM',
+}
+
+/** What a history row records: a status change, or a step of an MCQ test. */
+export enum ApplicationHistoryKind {
+  STATUS = 'STATUS',
+  TEST_SENT = 'TEST_SENT',
+  TEST_STARTED = 'TEST_STARTED',
+  TEST_SUBMITTED = 'TEST_SUBMITTED',
+  TEST_PASSED = 'TEST_PASSED',
+  TEST_FAILED = 'TEST_FAILED',
+  TEST_CANCELLED = 'TEST_CANCELLED',
 }
 
 /**
@@ -72,10 +85,8 @@ export const HR_STATUS_TRANSITIONS: Readonly<
     JobApplicationStatus.SHORTLISTED,
     JobApplicationStatus.REJECTED,
   ],
-  [JobApplicationStatus.SHORTLISTED]: [
-    JobApplicationStatus.IN_REVIEW,
-    JobApplicationStatus.REJECTED,
-  ],
+  // No going back to review: a shortlisted application moves on (test, interview) or is rejected.
+  [JobApplicationStatus.SHORTLISTED]: [JobApplicationStatus.REJECTED],
   [JobApplicationStatus.INTERVIEW]: [JobApplicationStatus.REJECTED],
 };
 
