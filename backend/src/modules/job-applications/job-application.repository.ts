@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, Repository, In, Not } from 'typeorm';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobApplicationEventEntity } from './entities/job-application-event.entity';
-import { ApplicationActorType } from './constants/job-application.constants';
+import { ApplicationActorType, JobApplicationStatus } from './constants/job-application.constants';
 import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import {
   HrApplicationJobOption,
@@ -31,6 +31,7 @@ interface HrApplicationRow {
   city: string | null;
   state: string | null;
   testStatus: string | null;
+  previousStatus: JobApplicationStatus | null;
 }
 
 const toNumber = (value: string | null): number | null => (value === null ? null : Number(value));
@@ -180,7 +181,10 @@ export class JobApplicationRepository {
                 a."profileSnapshot"->'personal'->>'state' AS state,
                 (SELECT t.status FROM application_tests t
                  WHERE t."applicationId" = a.id AND t."deletedAt" IS NULL AND t.status <> 'CANCELLED'
-                 ORDER BY t."sentAt" DESC LIMIT 1) AS "testStatus"
+                 ORDER BY t."sentAt" DESC LIMIT 1) AS "testStatus",
+                (SELECT e."fromStatus" FROM job_application_events e
+                 WHERE e."applicationId" = a.id AND e."deletedAt" IS NULL AND e."toStatus" = a.status
+                 ORDER BY e."createdAt" DESC LIMIT 1) AS "previousStatus"
          ${from}
          ORDER BY a."appliedAt" DESC
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -213,6 +217,7 @@ export class JobApplicationRepository {
         city: row.city,
         state: row.state,
         testStatus: row.testStatus,
+        previousStatus: row.previousStatus,
       })),
     };
   }

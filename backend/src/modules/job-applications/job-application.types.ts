@@ -60,6 +60,8 @@ export interface HrApplicationListItem {
   state: string | null;
   /** Status of the latest test that was not cancelled. */
   testStatus: string | null;
+  /** The status before the current one (shows where a rejection or withdrawal happened). */
+  previousStatus: JobApplicationStatus | null;
 }
 
 export interface HrApplicationList {

@@ -76,11 +76,8 @@ export enum ApplicationHistoryKind {
 export const HR_STATUS_TRANSITIONS: Readonly<
   Partial<Record<JobApplicationStatus, readonly JobApplicationStatus[]>>
 > = {
-  [JobApplicationStatus.APPLIED]: [
-    JobApplicationStatus.IN_REVIEW,
-    JobApplicationStatus.SHORTLISTED,
-    JobApplicationStatus.REJECTED,
-  ],
+  // Review comes before shortlist.
+  [JobApplicationStatus.APPLIED]: [JobApplicationStatus.IN_REVIEW, JobApplicationStatus.REJECTED],
   [JobApplicationStatus.IN_REVIEW]: [
     JobApplicationStatus.SHORTLISTED,
     JobApplicationStatus.REJECTED,
