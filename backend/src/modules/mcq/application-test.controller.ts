@@ -4,7 +4,7 @@ import { GetUser } from 'src/modules/auth/decorators/get-user.decorator';
 import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 import { JOB_APPLICATION_PERMISSIONS } from '../job-applications/constants/job-application.constants';
 import { ApplicationTestService } from './application-test.service';
-import { CancelTestDto, DecideTestDto, SendTestDto } from './dto';
+import { CancelTestDto, ChangeTestResultDto, DecideTestDto, SendTestDto } from './dto';
 
 @ApiTags('Recruitment - Application Tests')
 @ApiBearerAuth('JWT-auth')
@@ -52,5 +52,17 @@ export class ApplicationTestController {
     @GetUser('id') userId: string,
   ) {
     return this.service.decide(applicationId, testId, dto, userId);
+  }
+
+  @Patch(':testId/result-change')
+  @RequiredPermission(JOB_APPLICATION_PERMISSIONS.UPDATE)
+  @ApiOperation({ summary: 'Correct a pass or fail given by mistake (reason needed)' })
+  changeResult(
+    @Param('applicationId', ParseUUIDPipe) applicationId: string,
+    @Param('testId', ParseUUIDPipe) testId: string,
+    @Body() dto: ChangeTestResultDto,
+    @GetUser('id') userId: string,
+  ) {
+    return this.service.changeResult(applicationId, testId, dto, userId);
   }
 }

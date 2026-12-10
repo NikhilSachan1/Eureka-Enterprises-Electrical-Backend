@@ -7,3 +7,4 @@ export { SendTestDto } from './send-test.dto';
 export { DecideTestDto } from './decide-test.dto';
 export { CancelTestDto } from './cancel-test.dto';
 export { SaveTestAnswersDto } from './save-test-answers.dto';
+export { ChangeTestResultDto } from './change-test-result.dto';

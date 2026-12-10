@@ -5,6 +5,7 @@ import { RequiredPermission } from 'src/modules/auth/decorators/required-permiss
 import { JobApplicationReviewService } from './job-application-review.service';
 import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import { UpdateJobApplicationStatusDto } from './dto/update-job-application-status.dto';
+import { ReopenJobApplicationDto } from './dto/reopen-job-application.dto';
 import { JOB_APPLICATION_PERMISSIONS } from './constants/job-application.constants';
 
 /** HR's view of applications. */
@@ -54,5 +55,16 @@ export class JobApplicationController {
     @GetUser('id') userId: string,
   ) {
     return this.service.updateStatus(id, dto, userId);
+  }
+
+  @Patch(':id/reopen')
+  @RequiredPermission(JOB_APPLICATION_PERMISSIONS.UPDATE)
+  @ApiOperation({ summary: 'Reopen a rejected application (reason needed)' })
+  reopen(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenJobApplicationDto,
+    @GetUser('id') userId: string,
+  ) {
+    return this.service.reopen(id, dto, userId);
   }
 }

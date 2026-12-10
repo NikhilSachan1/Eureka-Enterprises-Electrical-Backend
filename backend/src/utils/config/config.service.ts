@@ -104,6 +104,7 @@ import { JobApplicationEntity } from 'src/modules/job-applications/entities/job-
 import { JobApplicationEventEntity } from 'src/modules/job-applications/entities/job-application-event.entity';
 import { McqQuestionEntity } from 'src/modules/mcq/entities/mcq-question.entity';
 import { ApplicationTestEntity } from 'src/modules/mcq/entities/application-test.entity';
+import { ApplicationInterviewEntity } from 'src/modules/interviews/entities/application-interview.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -270,6 +271,7 @@ export class ConfigService {
         JobApplicationEventEntity,
         McqQuestionEntity,
         ApplicationTestEntity,
+        ApplicationInterviewEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],

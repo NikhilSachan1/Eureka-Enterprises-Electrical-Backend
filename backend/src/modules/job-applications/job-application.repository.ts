@@ -32,6 +32,9 @@ interface HrApplicationRow {
   state: string | null;
   testStatus: string | null;
   previousStatus: JobApplicationStatus | null;
+  interviewStatus: string | null;
+  interviewRound: number | null;
+  interviewScheduledAt: Date | null;
 }
 
 const toNumber = (value: string | null): number | null => (value === null ? null : Number(value));
@@ -166,6 +169,11 @@ export class JobApplicationRepository {
       FROM job_applications a
       JOIN candidates c ON c.id = a."candidateId"
       JOIN job_openings j ON j.id = a."jobOpeningId"
+      LEFT JOIN LATERAL (
+        SELECT iv.status, iv."roundNumber", iv."scheduledAt" FROM application_interviews iv
+        WHERE iv."applicationId" = a.id AND iv."deletedAt" IS NULL AND iv.status <> 'CANCELLED'
+        ORDER BY iv."createdAt" DESC LIMIT 1
+      ) i ON true
       WHERE ${conditions.join(' AND ')}`;
 
     const [rows, [{ total }]] = await Promise.all([
@@ -184,7 +192,10 @@ export class JobApplicationRepository {
                  ORDER BY t."sentAt" DESC LIMIT 1) AS "testStatus",
                 (SELECT e."fromStatus" FROM job_application_events e
                  WHERE e."applicationId" = a.id AND e."deletedAt" IS NULL AND e."toStatus" = a.status
-                 ORDER BY e."createdAt" DESC LIMIT 1) AS "previousStatus"
+                 ORDER BY e."createdAt" DESC LIMIT 1) AS "previousStatus",
+                i.status AS "interviewStatus",
+                i."roundNumber" AS "interviewRound",
+                i."scheduledAt" AS "interviewScheduledAt"
          ${from}
          ORDER BY a."appliedAt" DESC
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -218,6 +229,9 @@ export class JobApplicationRepository {
         state: row.state,
         testStatus: row.testStatus,
         previousStatus: row.previousStatus,
+        interviewStatus: row.interviewStatus,
+        interviewRound: row.interviewRound,
+        interviewScheduledAt: row.interviewScheduledAt,
       })),
     };
   }

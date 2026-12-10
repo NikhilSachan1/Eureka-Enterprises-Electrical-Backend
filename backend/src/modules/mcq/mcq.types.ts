@@ -7,6 +7,30 @@ import { ApplicationTestStatus, McqAutoSubmitReason } from './constants/mcq.cons
 /** Question id → the option indexes the candidate chose (one, or several for multi-answer). */
 export type TestAnswers = Record<string, number[]>;
 
+/** A pass or fail corrected by HR. */
+export interface TestResultChangeEntry {
+  at: Date;
+  by: string;
+  from: ApplicationTestStatus;
+  to: ApplicationTestStatus;
+  reason: string;
+}
+
+/** A correction with the name of whoever made it. */
+export interface TestResultChangeView {
+  at: Date;
+  byName: string;
+  from: ApplicationTestStatus;
+  to: ApplicationTestStatus;
+  reason: string;
+}
+
+/** What a result-changed history row moved between. */
+export interface ResultChangeInfo {
+  from: string;
+  to: string;
+}
+
 /** A question as copied into a test. */
 export interface TestQuestionSnapshot {
   id: string;
@@ -89,6 +113,10 @@ export interface HrApplicationTestView {
   cancelledAt: Date | null;
   /** Times the candidate left the test tab while it ran. */
   tabSwitchCount: number;
+  /** HR's corrections of the pass or fail, oldest first. */
+  resultChanges: TestResultChangeView[];
+  /** The latest test that was not cancelled, passed or failed, on an open application. */
+  canChangeResult: boolean;
   /** Only once scored. */
   review: TestQuestionReview[];
 }
@@ -175,4 +203,6 @@ export interface TestHistoryEvent {
   at: Date;
   note: string | null;
   test: TestHistoryInfo;
+  /** Only for a result change. */
+  resultChange: ResultChangeInfo | null;
 }

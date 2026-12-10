@@ -89,6 +89,7 @@ import { JobOpeningModule } from 'src/modules/job-openings/job-opening.module';
 import { CandidateModule } from 'src/modules/candidates/candidate.module';
 import { JobApplicationModule } from 'src/modules/job-applications/job-application.module';
 import { McqModule } from 'src/modules/mcq/mcq.module';
+import { InterviewModule } from 'src/modules/interviews/interview.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
 @Module({
@@ -179,6 +180,7 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     CandidateModule,
     JobApplicationModule,
     McqModule,
+    InterviewModule,
     DataSyncModule,
   ],
   controllers: [AppController],

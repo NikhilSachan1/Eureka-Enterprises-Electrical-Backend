@@ -2,12 +2,14 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DataSource } from 'typeorm';
 import { FilesService } from '../common/file-upload/files.service';
 import { ApplicationTestService } from '../mcq/application-test.service';
+import { ApplicationInterviewService } from '../interviews/application-interview.service';
 import { CandidateDocumentEntity } from '../candidates/entities/candidate-document.entity';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { JobApplicationRepository } from './job-application.repository';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import { UpdateJobApplicationStatusDto } from './dto/update-job-application-status.dto';
+import { ReopenJobApplicationDto } from './dto/reopen-job-application.dto';
 import {
   ApplicationActorType,
   ApplicationHistoryKind,
@@ -16,6 +18,7 @@ import {
   JOB_APPLICATION_ERRORS,
   JOB_APPLICATION_HR_ERRORS,
   JOB_APPLICATION_HR_RESPONSES,
+  REOPENABLE_TARGET_STATUSES,
 } from './constants/job-application.constants';
 import {
   HrApplicationDetail,
@@ -33,6 +36,7 @@ export class JobApplicationReviewService {
     private readonly filesService: FilesService,
     private readonly dataSource: DataSource,
     private readonly testService: ApplicationTestService,
+    private readonly interviewService: ApplicationInterviewService,
   ) {}
 
   async list(query: GetJobApplicationsDto): Promise<HrApplicationList> {
@@ -45,11 +49,12 @@ export class JobApplicationReviewService {
 
   async getDetail(id: string): Promise<HrApplicationDetail> {
     const application = await this.findOrFail(id);
-    const [jobs, [candidate], events, testEvents] = await Promise.all([
+    const [jobs, [candidate], events, testEvents, interviewEvents] = await Promise.all([
       this.jobOpeningService.findSummaries([application.jobOpeningId]),
       this.repository.findCandidates([application.candidateId]),
       this.repository.findEvents(id),
       this.testService.historyFor(id),
+      this.interviewService.historyFor(id),
     ]);
     const job = jobs.get(application.jobOpeningId);
     if (!candidate || !job) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
@@ -68,7 +73,7 @@ export class JobApplicationReviewService {
       job,
       profile: application.profileSnapshot,
       allowedMoves: [...(HR_STATUS_TRANSITIONS[application.status] ?? [])],
-      // Status changes and test steps together, newest first.
+      // Status changes, test steps and interview steps together, newest first.
       history: [
         ...events.map(
           (event): HrApplicationEventView => ({
@@ -81,6 +86,23 @@ export class JobApplicationReviewService {
             actorName: names.get(event.actorId) ?? '—',
             createdAt: event.createdAt,
             test: null,
+            interview: null,
+            resultChange: null,
+          }),
+        ),
+        ...interviewEvents.map(
+          (event): HrApplicationEventView => ({
+            id: event.id,
+            kind: event.kind,
+            fromStatus: null,
+            toStatus: null,
+            note: event.note,
+            actorType: event.actorType,
+            actorName: event.actorName ?? '—',
+            createdAt: event.at,
+            test: null,
+            interview: event.interview,
+            resultChange: event.resultChange,
           }),
         ),
         ...testEvents.map(
@@ -94,6 +116,8 @@ export class JobApplicationReviewService {
             actorName: event.actorName ?? `${candidate.firstName} ${candidate.lastName}`.trim(),
             createdAt: event.at,
             test: event.test,
+            interview: null,
+            resultChange: event.resultChange,
           }),
         ),
       ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
@@ -135,8 +159,55 @@ export class JobApplicationReviewService {
       if (dto.status !== JobApplicationStatus.SHORTLISTED) {
         await this.testService.cancelOpenForApplication(id, em);
       }
+      // A rejected application has no rounds still to be held.
+      if (dto.status === JobApplicationStatus.REJECTED) {
+        await this.interviewService.cancelOpenForApplication(id, em);
+      }
     });
     return { message: JOB_APPLICATION_HR_RESPONSES.STATUS_UPDATED };
+  }
+
+  /**
+   * Undo a rejection made by mistake: back to the status it was rejected from, with the reason
+   * in the history. Tests and rounds cancelled by the rejection stay cancelled; HR sends new ones.
+   */
+  async reopen(id: string, dto: ReopenJobApplicationDto, userId: string) {
+    const application = await this.findOrFail(id);
+    if (application.status !== JobApplicationStatus.REJECTED) {
+      throw new BadRequestException(JOB_APPLICATION_HR_ERRORS.CANNOT_REOPEN);
+    }
+    const reason = dto.reason.trim();
+    if (!reason) throw new BadRequestException(JOB_APPLICATION_HR_ERRORS.REASON_REQUIRED);
+    const events = await this.repository.findEvents(id);
+    // Newest first: the latest rejection tells where it stood.
+    const rejectedFrom = events.find(
+      (event) => event.toStatus === JobApplicationStatus.REJECTED,
+    )?.fromStatus;
+    const target =
+      rejectedFrom && REOPENABLE_TARGET_STATUSES.includes(rejectedFrom)
+        ? rejectedFrom
+        : JobApplicationStatus.IN_REVIEW;
+
+    await this.dataSource.transaction(async (em) => {
+      await this.repository.update(
+        id,
+        { status: target, statusChangedAt: new Date(), updatedBy: userId },
+        em,
+      );
+      await this.repository.addEvent(
+        {
+          applicationId: id,
+          fromStatus: JobApplicationStatus.REJECTED,
+          toStatus: target,
+          note: reason,
+          actorType: ApplicationActorType.HR,
+          actorId: userId,
+          createdBy: userId,
+        },
+        em,
+      );
+    });
+    return { message: JOB_APPLICATION_HR_RESPONSES.REOPENED, status: target };
   }
 
   /** A short-lived link to a file sent with the application, even if the candidate later replaced it. */

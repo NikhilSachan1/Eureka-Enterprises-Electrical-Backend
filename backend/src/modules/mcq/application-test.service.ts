@@ -10,14 +10,18 @@ import { JobApplicationEntity } from '../job-applications/entities/job-applicati
 import {
   ApplicationActorType,
   ApplicationHistoryKind,
+  CLOSED_STATUSES,
   JobApplicationStatus,
 } from '../job-applications/constants/job-application.constants';
+import { ApplicationInterviewEntity } from '../interviews/entities/application-interview.entity';
+import { InterviewStatus } from '../interviews/constants/interview.constants';
 import { ApplicationTestEntity } from './entities/application-test.entity';
 import { McqQuestionEntity } from './entities/mcq-question.entity';
-import { CancelTestDto, DecideTestDto, SendTestDto } from './dto';
+import { CancelTestDto, ChangeTestResultDto, DecideTestDto, SendTestDto } from './dto';
 import {
   ApplicationTestStatus,
   CANCELLABLE_TEST_STATUSES,
+  DECIDED_TEST_STATUSES,
   MCQ_ANSWER_TYPE_SQL,
   MCQ_ERRORS,
   MCQ_RESPONSES,
@@ -60,10 +64,14 @@ export class ApplicationTestService {
     const tests = await this.finalizeExpired(
       await this.repository.find({ where: { applicationId }, order: { sentAt: 'DESC' } }),
     );
-    const names = await this.findUserNames(
-      tests.flatMap((test) => [test.createdBy, test.decidedBy]),
-    );
-    return tests.map((test) => this.toHrView(test, names));
+    const names = await this.findUserNames(tests.flatMap((test) => this.actorIds(test)));
+    // Once interviews have started, the test is settled: its result can no longer change.
+    const isOpen =
+      (await this.isApplicationOpen(applicationId)) &&
+      !(await this.hasInterviewRounds(applicationId));
+    // Newest first: the first test that was not cancelled is the one whose result can change.
+    const latestId = tests.find((test) => test.status !== ApplicationTestStatus.CANCELLED)?.id;
+    return tests.map((test) => this.toHrView(test, names, isOpen && test.id === latestId));
   }
 
   /**
@@ -75,9 +83,7 @@ export class ApplicationTestService {
       where: { applicationId },
       order: { sentAt: 'ASC' },
     });
-    const names = await this.findUserNames(
-      tests.flatMap((test) => [test.createdBy, test.decidedBy]),
-    );
+    const names = await this.findUserNames(tests.flatMap((test) => this.actorIds(test)));
     const hr = (id: string | null): Pick<TestHistoryEvent, 'actorType' | 'actorName'> =>
       id
         ? { actorType: ApplicationActorType.HR, actorName: names.get(id) ?? '—' }
@@ -100,9 +106,14 @@ export class ApplicationTestService {
         actor: Pick<TestHistoryEvent, 'actorType' | 'actorName'>,
         note: string | null = null,
       ): TestHistoryEvent[] =>
-        at ? [{ id: `${test.id}:${kind}`, kind, at, note, test: info, ...actor }] : [];
+        at
+          ? [{ id: `${test.id}:${kind}`, kind, at, note, test: info, resultChange: null, ...actor }]
+          : [];
+      const changes = test.resultChanges ?? [];
+      // The first decision, before any correction.
+      const decided = changes[0]?.from ?? test.status;
       const decision =
-        test.status === ApplicationTestStatus.PASSED
+        decided === ApplicationTestStatus.PASSED
           ? ApplicationHistoryKind.TEST_PASSED
           : ApplicationHistoryKind.TEST_FAILED;
       return [
@@ -115,6 +126,17 @@ export class ApplicationTestService {
           test.cancelledAt,
           hr(test.decidedBy),
           test.note,
+        ),
+        ...changes.map(
+          (change, changeIndex): TestHistoryEvent => ({
+            id: `${test.id}:changed-${changeIndex}`,
+            kind: ApplicationHistoryKind.TEST_RESULT_CHANGED,
+            at: new Date(change.at),
+            note: change.reason,
+            test: info,
+            resultChange: { from: change.from, to: change.to },
+            ...hr(change.by),
+          }),
         ),
       ];
     });
@@ -240,6 +262,53 @@ export class ApplicationTestService {
     return { message: isPassed ? MCQ_RESPONSES.TEST_PASSED : MCQ_RESPONSES.TEST_FAILED };
   }
 
+  /**
+   * Corrects a pass or fail given by mistake. Only the latest test that was not cancelled, and
+   * only while the application is open; the first decision stays in the history.
+   */
+  async changeResult(
+    applicationId: string,
+    testId: string,
+    dto: ChangeTestResultDto,
+    userId: string,
+  ) {
+    const test = await this.findTest(applicationId, testId);
+    if (!(await this.isApplicationOpen(applicationId))) {
+      throw new BadRequestException(MCQ_ERRORS.APPLICATION_CLOSED);
+    }
+    if (!DECIDED_TEST_STATUSES.includes(test.status)) {
+      throw new BadRequestException(MCQ_ERRORS.CANNOT_CHANGE_RESULT);
+    }
+    const to =
+      dto.decision === TestDecision.PASSED
+        ? ApplicationTestStatus.PASSED
+        : ApplicationTestStatus.FAILED;
+    if (to === test.status) throw new BadRequestException(MCQ_ERRORS.SAME_RESULT);
+    const latest = await this.repository.findOne({
+      where: { applicationId, status: Not(ApplicationTestStatus.CANCELLED) },
+      order: { sentAt: 'DESC' },
+    });
+    if (latest?.id !== testId) throw new BadRequestException(MCQ_ERRORS.NOT_LATEST_TEST);
+    if (await this.hasInterviewRounds(applicationId)) {
+      throw new BadRequestException(MCQ_ERRORS.INTERVIEWS_STARTED);
+    }
+    const reason = dto.reason.trim();
+    if (!reason) throw new BadRequestException(MCQ_ERRORS.REASON_REQUIRED);
+
+    await this.repository.update(
+      { id: testId, status: test.status },
+      {
+        status: to,
+        resultChanges: [
+          ...(test.resultChanges ?? []),
+          { at: new Date(), by: userId, from: test.status, to, reason },
+        ],
+        updatedBy: userId,
+      },
+    );
+    return { message: MCQ_RESPONSES.RESULT_CHANGED };
+  }
+
   // ==================== For the application services ====================
 
   /** Called when an application is rejected or withdrawn. */
@@ -250,6 +319,25 @@ export class ApplicationTestService {
         { applicationId, status: In([...CANCELLABLE_TEST_STATUSES]) },
         { status: ApplicationTestStatus.CANCELLED, cancelledAt: new Date() },
       );
+  }
+
+  /** The latest test that was not cancelled was failed: no interview until that is settled. */
+  async isLatestTestFailed(applicationId: string): Promise<boolean> {
+    const latest = await this.repository.findOne({
+      where: { applicationId, status: Not(ApplicationTestStatus.CANCELLED) },
+      order: { sentAt: 'DESC' },
+    });
+    return latest?.status === ApplicationTestStatus.FAILED;
+  }
+
+  /** A test is waiting on the candidate or on HR's decision. */
+  async hasOpenTest(applicationId: string): Promise<boolean> {
+    const open = await this.finalizeExpired(
+      await this.repository.find({
+        where: { applicationId, status: In([...OPEN_TEST_STATUSES]) },
+      }),
+    );
+    return open.some((test) => OPEN_TEST_STATUSES.includes(test.status));
   }
 
   /** The latest test that was not cancelled, per application. */
@@ -266,7 +354,7 @@ export class ApplicationTestService {
         order: { sentAt: 'DESC' },
       }),
     );
-    const names = await this.findUserNames(tests.map((test) => test.decidedBy));
+    const names = await this.findUserNames(tests.flatMap((test) => this.actorIds(test)));
     // Newest first, so the first test seen for an application is its latest.
     const latest = new Map<string, CandidateTestSummary>();
     tests.forEach((test) => {
@@ -282,6 +370,7 @@ export class ApplicationTestService {
   /** `names` holds the decider's name (user id → name) for the action note. */
   toSummary(test: ApplicationTestEntity, names: Map<string, string>): CandidateTestSummary {
     const actedAt = test.decidedAt ?? test.cancelledAt;
+    const lastChange = test.resultChanges?.at(-1);
     return {
       id: test.id,
       status: test.status,
@@ -291,14 +380,20 @@ export class ApplicationTestService {
       score: SCORED_TEST_STATUSES.includes(test.status) ? test.score : null,
       sentAt: test.sentAt,
       deadlineAt: test.deadlineAt,
-      actionNote:
-        test.note && actedAt
-          ? {
-              note: test.note,
-              byName: (test.decidedBy && names.get(test.decidedBy)) || '—',
-              at: actedAt,
-            }
-          : null,
+      // A correction replaces the first decision's note: it explains the result now shown.
+      actionNote: lastChange
+        ? {
+            note: lastChange.reason,
+            byName: names.get(lastChange.by) ?? '—',
+            at: new Date(lastChange.at),
+          }
+        : test.note && actedAt
+        ? {
+            note: test.note,
+            byName: (test.decidedBy && names.get(test.decidedBy)) || '—',
+            at: actedAt,
+          }
+        : null,
     };
   }
 
@@ -361,7 +456,11 @@ export class ApplicationTestService {
 
   // ==================== Helpers ====================
 
-  private toHrView(test: ApplicationTestEntity, names: Map<string, string>): HrApplicationTestView {
+  private toHrView(
+    test: ApplicationTestEntity,
+    names: Map<string, string>,
+    isLatestOnOpenApplication: boolean,
+  ): HrApplicationTestView {
     const isScored = SCORED_TEST_STATUSES.includes(test.status);
     return {
       id: test.id,
@@ -386,6 +485,14 @@ export class ApplicationTestService {
       note: test.note,
       cancelledAt: test.cancelledAt,
       tabSwitchCount: test.tabSwitchCount ?? 0,
+      resultChanges: (test.resultChanges ?? []).map((change) => ({
+        at: change.at,
+        byName: names.get(change.by) ?? '—',
+        from: change.from,
+        to: change.to,
+        reason: change.reason,
+      })),
+      canChangeResult: isLatestOnOpenApplication && DECIDED_TEST_STATUSES.includes(test.status),
       review: isScored ? this.toReview(test) : [],
     };
   }
@@ -403,6 +510,28 @@ export class ApplicationTestService {
         isCorrect: isExactMatch(chosenIndexes, question.correctIndexes),
       };
     });
+  }
+
+  /** An interview round that was not cancelled exists. */
+  private async hasInterviewRounds(applicationId: string): Promise<boolean> {
+    const count = await this.dataSource.getRepository(ApplicationInterviewEntity).count({
+      where: { applicationId, status: Not(InterviewStatus.CANCELLED) },
+    });
+    return count > 0;
+  }
+
+  /** Not rejected or withdrawn. */
+  private async isApplicationOpen(applicationId: string): Promise<boolean> {
+    const application = await this.findApplication(applicationId);
+    return !CLOSED_STATUSES.includes(application.status);
+  }
+
+  private actorIds(test: ApplicationTestEntity): (string | null | undefined)[] {
+    return [
+      test.createdBy,
+      test.decidedBy,
+      ...(test.resultChanges ?? []).map((change) => change.by),
+    ];
   }
 
   private async findApplication(id: string): Promise<JobApplicationEntity> {

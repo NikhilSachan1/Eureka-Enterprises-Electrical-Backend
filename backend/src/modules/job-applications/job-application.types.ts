@@ -6,7 +6,8 @@ import {
 } from './constants/job-application.constants';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobOpeningSummary } from '../job-openings/job-opening.types';
-import { CandidateTestSummary } from '../mcq/mcq.types';
+import { CandidateTestSummary, ResultChangeInfo } from '../mcq/mcq.types';
+import { CandidateInterviewView, InterviewHistoryInfo } from '../interviews/interview.types';
 
 export interface CandidateApplicationView {
   id: string;
@@ -18,12 +19,16 @@ export interface CandidateApplicationView {
   job: JobOpeningSummary;
   /** The latest test that was not cancelled. */
   test: CandidateTestSummary | null;
+  /** Interview rounds in order, cancelled ones included; no internal feedback. */
+  interviews: CandidateInterviewView[];
   /** Notes written when moving the application (shortlist, reject, …), newest first. */
   hrMessages: CandidateHrMessage[];
 }
 
 /** A note written with a status change, as the candidate sees it, with who and when. */
 export interface CandidateHrMessage {
+  /** REJECTED when this note reopened the application. */
+  fromStatus: JobApplicationStatus | null;
   status: JobApplicationStatus;
   note: string;
   byName: string;
@@ -62,6 +67,10 @@ export interface HrApplicationListItem {
   testStatus: string | null;
   /** The status before the current one (shows where a rejection or withdrawal happened). */
   previousStatus: JobApplicationStatus | null;
+  /** The latest interview round that was not cancelled. */
+  interviewStatus: string | null;
+  interviewRound: number | null;
+  interviewScheduledAt: Date | null;
 }
 
 export interface HrApplicationList {
@@ -82,6 +91,10 @@ export interface HrApplicationEventView {
   createdAt: Date;
   /** Only for test steps. */
   test: TestHistoryInfo | null;
+  /** Only for interview steps. */
+  interview: InterviewHistoryInfo | null;
+  /** Only for a corrected test or interview result. */
+  resultChange: ResultChangeInfo | null;
 }
 
 /** Everything HR needs to decide on one application. */

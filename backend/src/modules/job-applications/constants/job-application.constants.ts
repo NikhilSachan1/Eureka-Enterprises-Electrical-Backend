@@ -58,7 +58,7 @@ export enum ApplicationActorType {
   SYSTEM = 'SYSTEM',
 }
 
-/** What a history row records: a status change, or a step of an MCQ test. */
+/** What a history row records: a status change, a step of an MCQ test, or of an interview. */
 export enum ApplicationHistoryKind {
   STATUS = 'STATUS',
   TEST_SENT = 'TEST_SENT',
@@ -67,11 +67,21 @@ export enum ApplicationHistoryKind {
   TEST_PASSED = 'TEST_PASSED',
   TEST_FAILED = 'TEST_FAILED',
   TEST_CANCELLED = 'TEST_CANCELLED',
+  INTERVIEW_SCHEDULED = 'INTERVIEW_SCHEDULED',
+  INTERVIEW_RESCHEDULED = 'INTERVIEW_RESCHEDULED',
+  INTERVIEW_CANCELLED = 'INTERVIEW_CANCELLED',
+  INTERVIEW_COMPLETED = 'INTERVIEW_COMPLETED',
+  INTERVIEW_ON_HOLD = 'INTERVIEW_ON_HOLD',
+  INTERVIEW_PASSED = 'INTERVIEW_PASSED',
+  INTERVIEW_FAILED = 'INTERVIEW_FAILED',
+  /** HR corrected a test or interview result. */
+  TEST_RESULT_CHANGED = 'TEST_RESULT_CHANGED',
+  INTERVIEW_RESULT_CHANGED = 'INTERVIEW_RESULT_CHANGED',
 }
 
 /**
- * Moves HR can make in this phase. Interview and offer steps add their own moves later;
- * a rejection always needs a note.
+ * Moves HR can make with the status buttons; a rejection always needs a note. SHORTLISTED moves
+ * to INTERVIEW when the first round is scheduled (not with a button). Offer steps come later.
  */
 export const HR_STATUS_TRANSITIONS: Readonly<
   Partial<Record<JobApplicationStatus, readonly JobApplicationStatus[]>>
@@ -98,12 +108,30 @@ export const JOB_APPLICATION_HR_ERRORS = {
   INVALID_MOVE: (from: string, to: string) =>
     `An application that is ${from} cannot be moved to ${to}.`,
   NOTE_REQUIRED: 'Add a reason for rejecting this application.',
+  REASON_REQUIRED: 'Add a reason.',
+  CANNOT_REOPEN: 'Only a rejected application can be reopened.',
+  CLOSED: 'This application is rejected or withdrawn. Reopen it first.',
   DOCUMENT_NOT_FOUND: 'This file is not part of the application.',
   INVALID_STATUS: `Invalid status. Choose one of: ${Object.values(JobApplicationStatus).join(
     ', ',
   )}`,
 } as const;
 
+/** A reopened application goes back to where it was rejected; anything else lands in review. */
+export const REOPENABLE_TARGET_STATUSES: readonly JobApplicationStatus[] = [
+  JobApplicationStatus.APPLIED,
+  JobApplicationStatus.IN_REVIEW,
+  JobApplicationStatus.SHORTLISTED,
+  JobApplicationStatus.INTERVIEW,
+];
+
+/** Closed: tests and interview results cannot be corrected until it is reopened. */
+export const CLOSED_STATUSES: readonly JobApplicationStatus[] = [
+  JobApplicationStatus.REJECTED,
+  JobApplicationStatus.WITHDRAWN,
+];
+
 export const JOB_APPLICATION_HR_RESPONSES = {
+  REOPENED: 'Application reopened.',
   STATUS_UPDATED: 'Application updated.',
 } as const;

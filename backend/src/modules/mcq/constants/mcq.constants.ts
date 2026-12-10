@@ -100,6 +100,12 @@ export const CANCELLABLE_TEST_STATUSES: readonly ApplicationTestStatus[] = [
   ApplicationTestStatus.IN_PROGRESS,
 ];
 
+/** HR has passed or failed it; the result can be corrected. */
+export const DECIDED_TEST_STATUSES: readonly ApplicationTestStatus[] = [
+  ApplicationTestStatus.PASSED,
+  ApplicationTestStatus.FAILED,
+];
+
 /** Has a score. */
 export const SCORED_TEST_STATUSES: readonly ApplicationTestStatus[] = [
   ApplicationTestStatus.SUBMITTED,
@@ -130,6 +136,13 @@ export const MCQ_ERRORS = {
   ANSWER_ALL: 'Answer every question before you submit.',
   CANNOT_CANCEL: 'Only a test that is not yet submitted can be cancelled.',
   NOT_SUBMITTED: 'You can pass or fail a test only after the candidate submits it.',
+  REASON_REQUIRED: 'Add a reason.',
+  CANNOT_CHANGE_RESULT: 'Only a passed or failed test can have its result changed.',
+  SAME_RESULT: 'The test already has this result.',
+  NOT_LATEST_TEST: 'Only the latest test can have its result changed.',
+  INTERVIEWS_STARTED:
+    'Interview rounds were scheduled after this test. Cancel them before changing the test result.',
+  APPLICATION_CLOSED: 'This application is rejected or withdrawn. Reopen it first.',
   ALREADY_STARTED: 'This test has already been started.',
   NOT_STARTED: 'Start the test first.',
   NOT_IN_PROGRESS: 'This test is no longer open.',
@@ -169,6 +182,7 @@ export const MCQ_RESPONSES = {
   TEST_CANCELLED: 'Test cancelled.',
   TEST_PASSED: 'Marked as passed.',
   TEST_FAILED: 'Marked as failed.',
+  RESULT_CHANGED: 'Result changed.',
   TEST_STARTED: 'Test started.',
   ANSWERS_SAVED: 'Answers saved.',
   TEST_SUBMITTED: 'Test submitted.',

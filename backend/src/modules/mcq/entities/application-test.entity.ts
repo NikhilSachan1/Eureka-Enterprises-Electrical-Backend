@@ -1,7 +1,7 @@
 import { Entity, Column, Index } from 'typeorm';
 import { BaseEntity } from 'src/utils/base-entity/base-entity';
 import { ApplicationTestStatus, McqAutoSubmitReason } from '../constants/mcq.constants';
-import { TestAnswers, TestQuestionSnapshot } from '../mcq.types';
+import { TestAnswers, TestQuestionSnapshot, TestResultChangeEntry } from '../mcq.types';
 
 /**
  * The MCQ test sent to one application. Holds the settings HR chose and its own copy of the
@@ -89,4 +89,8 @@ export class ApplicationTestEntity extends BaseEntity {
 
   @Column({ type: 'timestamp', nullable: true })
   cancelledAt: Date | null;
+
+  /** Corrections of the pass or fail, oldest first. */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  resultChanges: TestResultChangeEntry[];
 }
