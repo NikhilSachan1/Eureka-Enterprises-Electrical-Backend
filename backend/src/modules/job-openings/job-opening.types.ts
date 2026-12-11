@@ -17,6 +17,8 @@ export type PublicJobOpening = Pick<
 export interface JobOpeningSummary {
   id: string;
   title: string;
+  /** The designation code from the configuration list. */
+  designation: string | null;
   designationLabel: string | null;
   location: string;
   employmentType: string;

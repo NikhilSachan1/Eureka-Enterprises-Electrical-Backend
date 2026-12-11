@@ -85,6 +85,21 @@ export enum ApplicationHistoryKind {
   OFFER_ACCEPTED = 'OFFER_ACCEPTED',
   OFFER_DECLINED = 'OFFER_DECLINED',
   OFFER_WITHDRAWN = 'OFFER_WITHDRAWN',
+  /** HR skipped the MCQ test or the interviews, with a reason. */
+  TEST_SKIPPED = 'TEST_SKIPPED',
+  INTERVIEW_SKIPPED = 'INTERVIEW_SKIPPED',
+}
+
+/** Interviews can be skipped from these; Shortlisted moves on to Interview. */
+export const SKIPPABLE_INTERVIEW_STATUSES: readonly JobApplicationStatus[] = [
+  JobApplicationStatus.SHORTLISTED,
+  JobApplicationStatus.INTERVIEW,
+];
+
+/** A stage HR can skip. */
+export enum ApplicationSkipStage {
+  TEST = 'TEST',
+  INTERVIEW = 'INTERVIEW',
 }
 
 /**
@@ -120,6 +135,15 @@ export const JOB_APPLICATION_HR_ERRORS = {
   NOTE_REQUIRED: 'Add a reason for rejecting this application.',
   REASON_REQUIRED: 'Add a reason.',
   CANNOT_REOPEN: 'Only a rejected application can be reopened.',
+  CANNOT_SKIP_TEST: 'The MCQ test can be skipped only while the application is Shortlisted.',
+  CANNOT_SKIP_INTERVIEW:
+    'Interviews can be skipped only while the application is Shortlisted or in Interview.',
+  TEST_OPEN: 'A test is still waiting on the candidate or on you. Settle or cancel it first.',
+  TEST_PASSED: 'The candidate already passed the test; there is nothing to skip.',
+  TEST_FAILED:
+    'The latest test was failed. Skip the test as well, or send a retest, before skipping interviews.',
+  ROUND_OPEN: 'A round is still open. Give its result or cancel it first.',
+  ALREADY_SKIPPED: 'This stage is already skipped.',
   CLOSED: 'This application is rejected or withdrawn. Reopen it first.',
   DOCUMENT_NOT_FOUND: 'This file is not part of the application.',
   INVALID_STATUS: `Invalid status. Choose one of: ${Object.values(JobApplicationStatus).join(
@@ -152,5 +176,7 @@ export const CLOSED_STATUSES: readonly JobApplicationStatus[] = [
 
 export const JOB_APPLICATION_HR_RESPONSES = {
   REOPENED: 'Application reopened.',
+  TEST_SKIPPED: 'MCQ test skipped.',
+  INTERVIEW_SKIPPED: 'Interviews skipped. You can send the offer now.',
   STATUS_UPDATED: 'Application updated.',
 } as const;

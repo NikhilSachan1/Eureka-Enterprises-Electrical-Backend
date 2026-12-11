@@ -11,9 +11,12 @@ import { JobApplicationEntity } from './entities/job-application.entity';
 import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import { UpdateJobApplicationStatusDto } from './dto/update-job-application-status.dto';
 import { ReopenJobApplicationDto } from './dto/reopen-job-application.dto';
+import { SkipJobApplicationStageDto } from './dto/skip-job-application-stage.dto';
+import { JobApplicationSkipEntity } from './entities/job-application-skip.entity';
 import {
   ApplicationActorType,
   ApplicationHistoryKind,
+  ApplicationSkipStage,
   HR_STATUS_TRANSITIONS,
   JobApplicationStatus,
   JOB_APPLICATION_ERRORS,
@@ -21,12 +24,14 @@ import {
   JOB_APPLICATION_HR_RESPONSES,
   REOPEN_FALLBACK,
   REOPENABLE_TARGET_STATUSES,
+  SKIPPABLE_INTERVIEW_STATUSES,
 } from './constants/job-application.constants';
 import {
   HrApplicationDetail,
   HrApplicationEventView,
   HrApplicationJobOption,
   HrApplicationList,
+  HrApplicationSkipView,
 } from './job-application.types';
 
 /** HR's side of applications: list, read, and move them along the pipeline. */
@@ -52,22 +57,37 @@ export class JobApplicationReviewService {
 
   async getDetail(id: string): Promise<HrApplicationDetail> {
     const application = await this.findOrFail(id);
-    const [jobs, [candidate], events, testEvents, interviewEvents, offerEvents] = await Promise.all(
-      [
+    const [jobs, [candidate], events, testEvents, interviewEvents, offerEvents, skips] =
+      await Promise.all([
         this.jobOpeningService.findSummaries([application.jobOpeningId]),
         this.repository.findCandidates([application.candidateId]),
         this.repository.findEvents(id),
         this.testService.historyFor(id),
         this.interviewService.historyFor(id),
         this.offerService.historyFor(id),
-      ],
-    );
+        this.dataSource.getRepository(JobApplicationSkipEntity).find({
+          where: { applicationId: id },
+          order: { createdAt: 'DESC' },
+        }),
+      ]);
     const job = jobs.get(application.jobOpeningId);
     if (!candidate || !job) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
 
     const names = await this.repository.findActorNames(
       events.filter((e) => e.actorType === ApplicationActorType.CANDIDATE).map((e) => e.actorId),
-      events.filter((e) => e.actorType === ApplicationActorType.HR).map((e) => e.actorId),
+      [
+        ...events.filter((e) => e.actorType === ApplicationActorType.HR).map((e) => e.actorId),
+        ...skips.map((skip) => skip.createdBy).filter((by): by is string => !!by),
+      ],
+    );
+    const skipViews = skips.map(
+      (skip): HrApplicationSkipView => ({
+        id: skip.id,
+        stage: skip.stage,
+        reason: skip.reason,
+        byName: (skip.createdBy && names.get(skip.createdBy)) || '—',
+        at: skip.createdAt,
+      }),
     );
     return {
       id: application.id,
@@ -79,8 +99,28 @@ export class JobApplicationReviewService {
       job,
       profile: application.profileSnapshot,
       allowedMoves: [...(HR_STATUS_TRANSITIONS[application.status] ?? [])],
+      skips: skipViews,
       // Status changes, test steps and interview steps together, newest first.
       history: [
+        ...skipViews.map(
+          (skip): HrApplicationEventView => ({
+            id: skip.id,
+            kind:
+              skip.stage === ApplicationSkipStage.TEST
+                ? ApplicationHistoryKind.TEST_SKIPPED
+                : ApplicationHistoryKind.INTERVIEW_SKIPPED,
+            fromStatus: null,
+            toStatus: null,
+            note: skip.reason,
+            actorType: ApplicationActorType.HR,
+            actorName: skip.byName,
+            createdAt: skip.at,
+            test: null,
+            interview: null,
+            resultChange: null,
+            offer: null,
+          }),
+        ),
         ...events.map(
           (event): HrApplicationEventView => ({
             id: event.id,
@@ -234,6 +274,79 @@ export class JobApplicationReviewService {
       );
     });
     return { message: JOB_APPLICATION_HR_RESPONSES.REOPENED, status: target };
+  }
+
+  /**
+   * Skip the MCQ test (while shortlisted) or the interviews (shortlisted or in interview). The
+   * reason stays in the history; a test or round can still be sent later. Skipping interviews
+   * from Shortlisted moves the application to Interview, so the offer can go out.
+   */
+  async skip(id: string, dto: SkipJobApplicationStageDto, userId: string) {
+    const application = await this.findOrFail(id);
+    const reason = dto.reason.trim();
+    if (!reason) throw new BadRequestException(JOB_APPLICATION_HR_ERRORS.REASON_REQUIRED);
+    const errors = JOB_APPLICATION_HR_ERRORS;
+    const isTest = dto.stage === ApplicationSkipStage.TEST;
+    if (await this.testService.hasOpenTest(id)) throw new BadRequestException(errors.TEST_OPEN);
+    if (isTest) {
+      if (application.status !== JobApplicationStatus.SHORTLISTED) {
+        throw new BadRequestException(errors.CANNOT_SKIP_TEST);
+      }
+      if (await this.testService.hasPassedTest(id)) {
+        throw new BadRequestException(errors.TEST_PASSED);
+      }
+      if (await this.testService.isTestSkipped(id)) {
+        throw new BadRequestException(errors.ALREADY_SKIPPED);
+      }
+    } else {
+      if (!SKIPPABLE_INTERVIEW_STATUSES.includes(application.status)) {
+        throw new BadRequestException(errors.CANNOT_SKIP_INTERVIEW);
+      }
+      if (await this.testService.isLatestTestFailed(id)) {
+        throw new BadRequestException(errors.TEST_FAILED);
+      }
+      if (await this.interviewService.hasOpenRound(id)) {
+        throw new BadRequestException(errors.ROUND_OPEN);
+      }
+      if (await this.interviewService.isInterviewSkipped(id)) {
+        throw new BadRequestException(errors.ALREADY_SKIPPED);
+      }
+    }
+
+    await this.dataSource.transaction(async (em) => {
+      const skips = em.getRepository(JobApplicationSkipEntity);
+      await skips.save(
+        skips.create({ applicationId: id, stage: dto.stage, reason, createdBy: userId }),
+      );
+      if (!isTest && application.status === JobApplicationStatus.SHORTLISTED) {
+        await this.repository.update(
+          id,
+          {
+            status: JobApplicationStatus.INTERVIEW,
+            statusChangedAt: new Date(),
+            updatedBy: userId,
+          },
+          em,
+        );
+        await this.repository.addEvent(
+          {
+            applicationId: id,
+            fromStatus: application.status,
+            toStatus: JobApplicationStatus.INTERVIEW,
+            note: reason,
+            actorType: ApplicationActorType.HR,
+            actorId: userId,
+            createdBy: userId,
+          },
+          em,
+        );
+      }
+    });
+    return {
+      message: isTest
+        ? JOB_APPLICATION_HR_RESPONSES.TEST_SKIPPED
+        : JOB_APPLICATION_HR_RESPONSES.INTERVIEW_SKIPPED,
+    };
   }
 
   /** A short-lived link to a file sent with the application, even if the candidate later replaced it. */

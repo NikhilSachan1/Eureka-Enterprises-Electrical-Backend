@@ -196,6 +196,7 @@ export class JobOpeningService {
         {
           id: job.id,
           title: job.title,
+          designation: job.designation,
           designationLabel: this.findLabel(options.designations, job.designation),
           location: job.location,
           employmentType: job.employmentType,
@@ -250,6 +251,12 @@ export class JobOpeningService {
   private findLabel(options: ConfigOption[], value: string | null): string | null {
     if (!value) return null;
     return options.find((option) => option.value === value)?.label ?? null;
+  }
+
+  /** Designation code → label, from the configuration list. */
+  async getDesignationLabels(): Promise<Map<string, string>> {
+    const options = await this.getConfigOptions(CONFIGURATION_KEYS.DESIGNATIONS);
+    return new Map(options.map((option) => [option.value, option.label]));
   }
 
   private async loadConfigOptions(): Promise<JobOpeningConfigOptions> {

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isInterviewSkipped } from '../job-applications/job-application-skip.rules';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
 import { JobApplicationEventEntity } from '../job-applications/entities/job-application-event.entity';
@@ -302,6 +303,20 @@ export class ApplicationInterviewService {
   // ==================== For the application services ====================
 
   /** Called when an application is rejected or withdrawn: rounds not yet held are cancelled. */
+  /** A round is waiting to be held or for its result. */
+  async hasOpenRound(applicationId: string): Promise<boolean> {
+    return (
+      (await this.repository.count({
+        where: { applicationId, status: In([...OPEN_INTERVIEW_STATUSES]) },
+      })) > 0
+    );
+  }
+
+  /** HR skipped the interviews after the latest round (or before any was held). */
+  async isInterviewSkipped(applicationId: string): Promise<boolean> {
+    return await isInterviewSkipped(this.dataSource, applicationId);
+  }
+
   async cancelOpenForApplication(applicationId: string, em: EntityManager): Promise<void> {
     await em
       .getRepository(ApplicationInterviewEntity)

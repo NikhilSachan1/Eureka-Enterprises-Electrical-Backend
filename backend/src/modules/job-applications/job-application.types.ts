@@ -4,6 +4,7 @@ import {
   ApplicationActorType,
   JobApplicationStatus,
   ApplicationHistoryKind,
+  ApplicationSkipStage,
 } from './constants/job-application.constants';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobOpeningSummary } from '../job-openings/job-opening.types';
@@ -115,7 +116,18 @@ export interface HrApplicationDetail {
   profile: JobApplicationEntity['profileSnapshot'];
   /** Statuses HR can move it to now. */
   allowedMoves: JobApplicationStatus[];
+  /** Stages HR skipped, newest first. */
+  skips: HrApplicationSkipView[];
   history: HrApplicationEventView[];
+}
+
+/** A skipped MCQ test or interviews: why, who and when. */
+export interface HrApplicationSkipView {
+  id: string;
+  stage: ApplicationSkipStage;
+  reason: string;
+  byName: string;
+  at: Date;
 }
 
 /** A job that has applications, for HR's job filter. */

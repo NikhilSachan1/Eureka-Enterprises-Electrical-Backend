@@ -46,10 +46,11 @@ export const OFFER_LIMITS = {
 } as const;
 
 export const OFFER_ERRORS = {
+  INVALID_DESIGNATION: 'Choose the designation from the list.',
   APPLICATION_NOT_FOUND: 'Application not found.',
   OFFER_NOT_FOUND: 'Offer not found.',
   NOT_READY:
-    'An offer can be sent once the latest interview round is passed and the application is in Interview.',
+    'An offer can be sent once the latest interview round is passed (or the interviews are skipped) and the application is in Interview.',
   ALREADY_OPEN: 'This application already has an offer waiting for an answer. Revise it instead.',
   ALREADY_ACCEPTED: 'The candidate has already accepted an offer.',
   NOT_OPEN: 'This offer is no longer open.',

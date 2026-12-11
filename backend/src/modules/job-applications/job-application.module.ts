@@ -8,6 +8,7 @@ import { InterviewModule } from '../interviews/interview.module';
 import { OfferModule } from '../offers/offer.module';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobApplicationEventEntity } from './entities/job-application-event.entity';
+import { JobApplicationSkipEntity } from './entities/job-application-skip.entity';
 import { JobApplicationReviewService } from './job-application-review.service';
 import { JobApplicationController } from './job-application.controller';
 import { JobApplicationRepository } from './job-application.repository';
@@ -17,7 +18,11 @@ import { CandidateApplicationController } from './candidate-application.controll
 /** Applications for job openings. HR's pipeline screens join here in a later phase. */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([JobApplicationEntity, JobApplicationEventEntity]),
+    TypeOrmModule.forFeature([
+      JobApplicationEntity,
+      JobApplicationEventEntity,
+      JobApplicationSkipEntity,
+    ]),
     CandidateModule,
     JobOpeningModule,
     FilesModule,

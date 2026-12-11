@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { isReadyForOffer } from '../job-applications/job-application-skip.rules';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
 import { BaseEntity } from 'src/utils/base-entity/base-entity';
 import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
@@ -15,12 +16,11 @@ import {
   ApplicationHistoryKind,
   JobApplicationStatus,
 } from '../job-applications/constants/job-application.constants';
-import { ApplicationInterviewEntity } from '../interviews/entities/application-interview.entity';
-import { InterviewStatus } from '../interviews/constants/interview.constants';
 import { CandidateEntity } from '../candidates/entities/candidate.entity';
 import { JobOpeningEntity } from '../job-openings/entities/job-opening.entity';
 import { ApplicationTestService } from '../mcq/application-test.service';
 import { SalaryStructureService } from '../salary-structures/salary-structure.service';
+import { JobOpeningService } from '../job-openings/job-opening.service';
 import { ApplicationOfferEntity } from './entities/application-offer.entity';
 import { CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
 import {
@@ -74,6 +74,7 @@ export class ApplicationOfferService {
     private readonly testService: ApplicationTestService,
     private readonly salaryService: SalaryStructureService,
     private readonly dateTimeService: DateTimeService,
+    private readonly jobOpeningService: JobOpeningService,
   ) {}
 
   // ==================== HR ====================
@@ -85,12 +86,15 @@ export class ApplicationOfferService {
       where: { applicationId },
       order: { version: 'DESC' },
     });
-    const names = await this.actorNames(offers, application.candidateId);
+    const [names, labels] = await Promise.all([
+      this.actorNames(offers, application.candidateId),
+      this.jobOpeningService.getDesignationLabels(),
+    ]);
     const isOpenApplication = application.status === JobApplicationStatus.OFFERED;
     return offers.map((offer) => {
       const isOpen = isOpenApplication && OPEN_OFFER_STATUSES.includes(offer.status);
       return {
-        ...this.toTerms(offer, names),
+        ...this.toTerms(offer, names, labels),
         events: this.toEvents(offer, names),
         canRevise: isOpen,
         canWithdraw: isOpen,
@@ -104,7 +108,7 @@ export class ApplicationOfferService {
     const application = await this.findApplication(applicationId);
     if (
       application.status !== OFFERABLE_APPLICATION_STATUS ||
-      !(await this.isLatestRoundPassed(applicationId))
+      !(await isReadyForOffer(this.dataSource, applicationId))
     ) {
       throw new BadRequestException(OFFER_ERRORS.NOT_READY);
     }
@@ -206,9 +210,12 @@ export class ApplicationOfferService {
     const job = await this.dataSource
       .getRepository(JobOpeningEntity)
       .findOne({ where: { id: application.jobOpeningId }, withDeleted: true });
-    const names = await this.actorNames([offer], candidateId);
+    const [names, labels] = await Promise.all([
+      this.actorNames([offer], candidateId),
+      this.jobOpeningService.getDesignationLabels(),
+    ]);
     return {
-      ...this.toTerms(offer, names),
+      ...this.toTerms(offer, names, labels),
       jobTitle: job?.title ?? '',
       events: this.toEvents(offer, names),
       canRespond: this.canRespond(offer, application),
@@ -300,13 +307,16 @@ export class ApplicationOfferService {
       where: { applicationId: In(applications.map((application) => application.id)) },
       order: { version: 'DESC' },
     });
-    const names = await this.findUserNames(offers.map((offer) => offer.createdBy));
+    const [names, labels] = await Promise.all([
+      this.findUserNames(offers.map((offer) => offer.createdBy)),
+      this.jobOpeningService.getDesignationLabels(),
+    ]);
     const byId = new Map(applications.map((application) => [application.id, application]));
     offers.forEach((offer) => {
       const application = byId.get(offer.applicationId);
       if (result.has(offer.applicationId) || !application) return;
       result.set(offer.applicationId, {
-        ...this.toTerms(offer, names),
+        ...this.toTerms(offer, names, labels),
         canRespond: this.canRespond(offer, application),
       });
     });
@@ -394,6 +404,11 @@ export class ApplicationOfferService {
     if (dto.isProbation && !dto.probationMonths) {
       throw new BadRequestException(OFFER_ERRORS.PROBATION_MONTHS);
     }
+    const designation = dto.designation.trim();
+    const labels = await this.jobOpeningService.getDesignationLabels();
+    if (labels.size && !labels.has(designation)) {
+      throw new BadRequestException(OFFER_ERRORS.INVALID_DESIGNATION);
+    }
     const components = {
       basic: dto.basicSalary,
       hra: dto.hra,
@@ -408,7 +423,7 @@ export class ApplicationOfferService {
     );
     if (estimate.grossSalary <= 0) throw new BadRequestException(OFFER_ERRORS.GROSS_REQUIRED);
     return {
-      designation: dto.designation.trim(),
+      designation,
       workLocation: dto.workLocation?.trim() || null,
       joiningDate,
       validUntil,
@@ -511,14 +526,6 @@ export class ApplicationOfferService {
     );
   }
 
-  private async isLatestRoundPassed(applicationId: string): Promise<boolean> {
-    const latest = await this.dataSource.getRepository(ApplicationInterviewEntity).findOne({
-      where: { applicationId, status: Not(InterviewStatus.CANCELLED) },
-      order: { createdAt: 'DESC' },
-    });
-    return latest?.status === InterviewStatus.PASSED;
-  }
-
   private canRespond(offer: ApplicationOfferEntity, application: JobApplicationEntity): boolean {
     return (
       application.status === JobApplicationStatus.OFFERED &&
@@ -542,14 +549,19 @@ export class ApplicationOfferService {
     return offer.status === OfferStatus.SENT && this.toDay(offer.validUntil) < this.today();
   }
 
-  private toTerms(offer: ApplicationOfferEntity, names: Map<string, string>): OfferTerms {
+  private toTerms(
+    offer: ApplicationOfferEntity,
+    names: Map<string, string>,
+    designationLabels: Map<string, string>,
+  ): OfferTerms {
     const ctc = Number(offer.ctc);
     return {
       id: offer.id,
       version: offer.version,
       status: offer.status,
       isExpired: this.isExpired(offer),
-      designation: offer.designation,
+      designation: designationLabels.get(offer.designation) ?? offer.designation,
+      designationCode: offer.designation,
       workLocation: offer.workLocation,
       joiningDate: this.toDay(offer.joiningDate),
       validUntil: this.toDay(offer.validUntil),

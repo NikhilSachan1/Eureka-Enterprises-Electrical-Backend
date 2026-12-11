@@ -26,7 +26,10 @@ export interface OfferTerms {
   status: OfferStatus;
   /** Sent, valid-until date passed, no answer. */
   isExpired: boolean;
+  /** The designation's label, as the candidate reads it. */
   designation: string;
+  /** The designation code stored on the offer (older offers hold free text here). */
+  designationCode: string;
   workLocation: string | null;
   joiningDate: string;
   validUntil: string;

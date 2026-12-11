@@ -7,6 +7,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
+import { JobApplicationSkipEntity } from '../job-applications/entities/job-application-skip.entity';
+import { ApplicationSkipStage } from '../job-applications/constants/job-application.constants';
 import {
   ApplicationActorType,
   ApplicationHistoryKind,
@@ -321,13 +323,46 @@ export class ApplicationTestService {
       );
   }
 
-  /** The latest test that was not cancelled was failed: no interview until that is settled. */
+  /**
+   * The latest test that was not cancelled was failed: no interview until that is settled. A
+   * skip after the failure settles it (HR's call).
+   */
   async isLatestTestFailed(applicationId: string): Promise<boolean> {
-    const latest = await this.repository.findOne({
+    const latest = await this.latestTest(applicationId);
+    if (latest?.status !== ApplicationTestStatus.FAILED) return false;
+    const skip = await this.latestSkip(applicationId);
+    return !skip || skip.createdAt <= (latest.decidedAt ?? latest.sentAt);
+  }
+
+  /** HR skipped the test after the latest one (or before any was sent). */
+  async isTestSkipped(applicationId: string): Promise<boolean> {
+    const [latest, skip] = await Promise.all([
+      this.latestTest(applicationId),
+      this.latestSkip(applicationId),
+    ]);
+    return !!skip && (!latest || skip.createdAt > latest.sentAt);
+  }
+
+  async hasPassedTest(applicationId: string): Promise<boolean> {
+    return (
+      (await this.repository.count({
+        where: { applicationId, status: ApplicationTestStatus.PASSED },
+      })) > 0
+    );
+  }
+
+  private async latestTest(applicationId: string): Promise<ApplicationTestEntity | null> {
+    return await this.repository.findOne({
       where: { applicationId, status: Not(ApplicationTestStatus.CANCELLED) },
       order: { sentAt: 'DESC' },
     });
-    return latest?.status === ApplicationTestStatus.FAILED;
+  }
+
+  private async latestSkip(applicationId: string): Promise<JobApplicationSkipEntity | null> {
+    return await this.dataSource.getRepository(JobApplicationSkipEntity).findOne({
+      where: { applicationId, stage: ApplicationSkipStage.TEST },
+      order: { createdAt: 'DESC' },
+    });
   }
 
   /** A test is waiting on the candidate or on HR's decision. */

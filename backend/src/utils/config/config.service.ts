@@ -102,6 +102,7 @@ import { CandidateProfileEntity } from 'src/modules/candidates/entities/candidat
 import { CandidateDocumentEntity } from 'src/modules/candidates/entities/candidate-document.entity';
 import { JobApplicationEntity } from 'src/modules/job-applications/entities/job-application.entity';
 import { JobApplicationEventEntity } from 'src/modules/job-applications/entities/job-application-event.entity';
+import { JobApplicationSkipEntity } from 'src/modules/job-applications/entities/job-application-skip.entity';
 import { McqQuestionEntity } from 'src/modules/mcq/entities/mcq-question.entity';
 import { ApplicationTestEntity } from 'src/modules/mcq/entities/application-test.entity';
 import { ApplicationInterviewEntity } from 'src/modules/interviews/entities/application-interview.entity';
@@ -270,6 +271,7 @@ export class ConfigService {
         CandidateDocumentEntity,
         JobApplicationEntity,
         JobApplicationEventEntity,
+        JobApplicationSkipEntity,
         McqQuestionEntity,
         ApplicationTestEntity,
         ApplicationInterviewEntity,
