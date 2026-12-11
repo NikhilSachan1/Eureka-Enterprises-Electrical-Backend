@@ -1,4 +1,6 @@
 import { OfferHistoryInfo, OfferTerms } from '../offers/offer.types';
+import { JoiningHistoryInfo } from '../joinings/joining.types';
+import { JoiningStatus } from '../joinings/constants/joining.constants';
 import { TestHistoryInfo } from '../mcq/mcq.types';
 import {
   ApplicationActorType,
@@ -101,6 +103,8 @@ export interface HrApplicationEventView {
   resultChange: ResultChangeInfo | null;
   /** Only for offer steps. */
   offer: OfferHistoryInfo | null;
+  /** Only for joining steps. */
+  joining: JoiningHistoryInfo | null;
 }
 
 /** Everything HR needs to decide on one application. */
@@ -138,4 +142,8 @@ export interface HrApplicationJobOption {
 }
 
 /** The newest offer on a candidate's application card. */
-export type CandidateOfferSummary = OfferTerms & { canRespond: boolean };
+export type CandidateOfferSummary = OfferTerms & {
+  canRespond: boolean;
+  /** Where the joining letter stands, once HR sends it. */
+  joiningStatus: JoiningStatus | null;
+};

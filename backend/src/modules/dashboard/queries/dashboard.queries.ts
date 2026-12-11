@@ -19,7 +19,7 @@ export const getEmployeeSummaryQuery = () => ({
                  AND "dateOfJoining" <= CURRENT_DATE THEN 1 END)::int as "newThisMonth",
       COUNT(CASE WHEN "lastWorkingDate" >= DATE_TRUNC('month', CURRENT_DATE)
                  AND "lastWorkingDate" <= (DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month - 1 day') THEN 1 END)::int as "exitingThisMonth",
-      COUNT(CASE WHEN "employeeType" = 'PROBATION' AND status = $1 THEN 1 END)::int as "onProbation"
+      COUNT(CASE WHEN LOWER("employeeType") = 'probation' AND status = $1 THEN 1 END)::int as "onProbation"
     FROM users
     WHERE "deletedAt" IS NULL
   `,
@@ -524,7 +524,7 @@ export const getProbationEmployeesQuery = () => ({
       "profilePicture",
       "employeeType"
     FROM users
-    WHERE "employeeType" = 'PROBATION'
+    WHERE LOWER("employeeType") = 'probation'
       AND status = $1
       AND "deletedAt" IS NULL
     ORDER BY "dateOfJoining" DESC

@@ -91,6 +91,7 @@ import { JobApplicationModule } from 'src/modules/job-applications/job-applicati
 import { McqModule } from 'src/modules/mcq/mcq.module';
 import { InterviewModule } from 'src/modules/interviews/interview.module';
 import { OfferModule } from 'src/modules/offers/offer.module';
+import { JoiningModule } from 'src/modules/joinings/joining.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
 @Module({
@@ -183,6 +184,7 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     McqModule,
     InterviewModule,
     OfferModule,
+    JoiningModule,
     DataSyncModule,
   ],
   controllers: [AppController],

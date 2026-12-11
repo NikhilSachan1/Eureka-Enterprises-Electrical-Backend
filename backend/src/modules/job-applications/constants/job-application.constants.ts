@@ -90,6 +90,13 @@ export enum ApplicationHistoryKind {
   /** HR skipped the MCQ test or the interviews, with a reason. */
   TEST_SKIPPED = 'TEST_SKIPPED',
   INTERVIEW_SKIPPED = 'INTERVIEW_SKIPPED',
+  JOINING_LETTER_SENT = 'JOINING_LETTER_SENT',
+  JOINING_LETTER_ACCEPTED = 'JOINING_LETTER_ACCEPTED',
+  /** The offer terms changed after the letter went out: a new issue to accept. */
+  JOINING_LETTER_REISSUED = 'JOINING_LETTER_REISSUED',
+  /** The candidate joined and became an employee. */
+  JOINED = 'JOINED',
+  JOINING_CANCELLED = 'JOINING_CANCELLED',
 }
 
 /** Interviews can be skipped from these; Shortlisted moves on to Interview. */

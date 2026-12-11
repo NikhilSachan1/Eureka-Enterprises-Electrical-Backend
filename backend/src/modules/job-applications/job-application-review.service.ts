@@ -4,6 +4,9 @@ import { FilesService } from '../common/file-upload/files.service';
 import { ApplicationTestService } from '../mcq/application-test.service';
 import { ApplicationInterviewService } from '../interviews/application-interview.service';
 import { ApplicationOfferService } from '../offers/application-offer.service';
+import { ApplicationJoiningService } from '../joinings/application-joining.service';
+import { cancelJoiningLetter } from '../joinings/joining.rules';
+import { JOINING_HISTORY_KIND } from '../joinings/constants/joining.constants';
 import { CandidateDocumentEntity } from '../candidates/entities/candidate-document.entity';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { JobApplicationRepository } from './job-application.repository';
@@ -45,6 +48,7 @@ export class JobApplicationReviewService {
     private readonly testService: ApplicationTestService,
     private readonly interviewService: ApplicationInterviewService,
     private readonly offerService: ApplicationOfferService,
+    private readonly joiningService: ApplicationJoiningService,
   ) {}
 
   async list(query: GetJobApplicationsDto): Promise<HrApplicationList> {
@@ -57,19 +61,28 @@ export class JobApplicationReviewService {
 
   async getDetail(id: string): Promise<HrApplicationDetail> {
     const application = await this.findOrFail(id);
-    const [jobs, [candidate], events, testEvents, interviewEvents, offerEvents, skips] =
-      await Promise.all([
-        this.jobOpeningService.findSummaries([application.jobOpeningId]),
-        this.repository.findCandidates([application.candidateId]),
-        this.repository.findEvents(id),
-        this.testService.historyFor(id),
-        this.interviewService.historyFor(id),
-        this.offerService.historyFor(id),
-        this.dataSource.getRepository(JobApplicationSkipEntity).find({
-          where: { applicationId: id },
-          order: { createdAt: 'DESC' },
-        }),
-      ]);
+    const [
+      jobs,
+      [candidate],
+      events,
+      testEvents,
+      interviewEvents,
+      offerEvents,
+      joiningEvents,
+      skips,
+    ] = await Promise.all([
+      this.jobOpeningService.findSummaries([application.jobOpeningId]),
+      this.repository.findCandidates([application.candidateId]),
+      this.repository.findEvents(id),
+      this.testService.historyFor(id),
+      this.interviewService.historyFor(id),
+      this.offerService.historyFor(id),
+      this.joiningService.historyFor(id),
+      this.dataSource.getRepository(JobApplicationSkipEntity).find({
+        where: { applicationId: id },
+        order: { createdAt: 'DESC' },
+      }),
+    ]);
     const job = jobs.get(application.jobOpeningId);
     if (!candidate || !job) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
 
@@ -119,6 +132,7 @@ export class JobApplicationReviewService {
             interview: null,
             resultChange: null,
             offer: null,
+            joining: null,
           }),
         ),
         ...events.map(
@@ -135,6 +149,7 @@ export class JobApplicationReviewService {
             interview: null,
             resultChange: null,
             offer: null,
+            joining: null,
           }),
         ),
         ...offerEvents.map(
@@ -151,6 +166,24 @@ export class JobApplicationReviewService {
             interview: null,
             resultChange: null,
             offer: event.offer,
+            joining: null,
+          }),
+        ),
+        ...joiningEvents.map(
+          (event): HrApplicationEventView => ({
+            id: event.id,
+            kind: JOINING_HISTORY_KIND[event.kind],
+            fromStatus: null,
+            toStatus: null,
+            note: event.note,
+            actorType: event.actorType,
+            actorName: event.actorName ?? `${candidate.firstName} ${candidate.lastName}`.trim(),
+            createdAt: event.at,
+            test: null,
+            interview: null,
+            resultChange: null,
+            offer: null,
+            joining: event.joining,
           }),
         ),
         ...interviewEvents.map(
@@ -167,6 +200,7 @@ export class JobApplicationReviewService {
             interview: event.interview,
             resultChange: event.resultChange,
             offer: null,
+            joining: null,
           }),
         ),
         ...testEvents.map(
@@ -183,6 +217,7 @@ export class JobApplicationReviewService {
             interview: null,
             resultChange: event.resultChange,
             offer: null,
+            joining: null,
           }),
         ),
       ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
@@ -228,6 +263,7 @@ export class JobApplicationReviewService {
       if (dto.status === JobApplicationStatus.REJECTED) {
         await this.interviewService.cancelOpenForApplication(id, em);
         await this.offerService.cancelOpenForApplication(id, em);
+        await cancelJoiningLetter(em, id, userId, note);
       }
     });
     return { message: JOB_APPLICATION_HR_RESPONSES.STATUS_UPDATED };

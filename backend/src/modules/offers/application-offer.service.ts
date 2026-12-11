@@ -22,6 +22,8 @@ import { ApplicationTestService } from '../mcq/application-test.service';
 import { SalaryStructureService } from '../salary-structures/salary-structure.service';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { ApplicationOfferEntity } from './entities/application-offer.entity';
+import { liveJoiningStatuses, reissueJoiningLetter } from '../joinings/joining.rules';
+import { CandidateOfferSummary } from '../job-applications/job-application.types';
 import { AmendOfferDto, CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
 import {
   OFFER_AMEND_FIELD_KEYS,
@@ -287,6 +289,8 @@ export class ApplicationOfferService {
         },
         next,
       );
+      // A joining letter already sent shows the old terms: a new issue goes to the candidate.
+      await reissueJoiningLetter(em, applicationId, userId, reason);
     });
     return { message: OFFER_RESPONSES.AMENDED };
   }
@@ -389,16 +393,20 @@ export class ApplicationOfferService {
   /** The newest version of each application's offer, for My applications. */
   async candidateSummariesFor(
     applications: JobApplicationEntity[],
-  ): Promise<Map<string, OfferTerms & { canRespond: boolean }>> {
-    const result = new Map<string, OfferTerms & { canRespond: boolean }>();
+  ): Promise<Map<string, CandidateOfferSummary>> {
+    const result = new Map<string, CandidateOfferSummary>();
     if (!applications.length) return result;
     const offers = await this.repository.find({
       where: { applicationId: In(applications.map((application) => application.id)) },
       order: { version: 'DESC' },
     });
-    const [names, labels] = await Promise.all([
+    const [names, labels, joinings] = await Promise.all([
       this.findUserNames(offers.map((offer) => offer.createdBy)),
       this.jobOpeningService.getDesignationLabels(),
+      liveJoiningStatuses(
+        this.dataSource.manager,
+        applications.map((application) => application.id),
+      ),
     ]);
     const byId = new Map(applications.map((application) => [application.id, application]));
     offers.forEach((offer) => {
@@ -407,6 +415,8 @@ export class ApplicationOfferService {
       result.set(offer.applicationId, {
         ...this.toTerms(offer, names, labels),
         canRespond: this.canRespond(offer, application),
+        joiningStatus:
+          offer.status === OfferStatus.ACCEPTED ? joinings.get(offer.applicationId) ?? null : null,
       });
     });
     return result;
