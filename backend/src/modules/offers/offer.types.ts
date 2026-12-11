@@ -1,5 +1,5 @@
 import { ApplicationActorType } from '../job-applications/constants/job-application.constants';
-import { OfferEventKind, OfferStatus } from './constants/offer.constants';
+import { OfferEventKind, OfferStatus, OfferAmendField } from './constants/offer.constants';
 
 /** A step stored on the offer row; `by` is a user id for HR, the candidate id for the candidate. */
 export interface OfferEventEntry {
@@ -8,6 +8,15 @@ export interface OfferEventEntry {
   actorType: ApplicationActorType;
   by: string | null;
   note: string | null;
+  /** Only for AMENDED: each term that changed, before and after. */
+  changes?: OfferTermChange[];
+}
+
+/** One changed term, as shown: dates "YYYY-MM-DD", the designation by its label. */
+export interface OfferTermChange {
+  field: OfferAmendField;
+  from: string | number | boolean | null;
+  to: string | number | boolean | null;
 }
 
 /** What the candidate asked for. */
@@ -71,6 +80,8 @@ export interface OfferEventView {
   actorType: ApplicationActorType;
   actorName: string;
   note: string | null;
+  /** Only for AMENDED. */
+  changes: OfferTermChange[];
 }
 
 /** HR's view: every version, newest first. */
@@ -81,6 +92,8 @@ export interface HrOfferView extends OfferTerms {
   canWithdraw: boolean;
   /** Countered: HR can keep the offer as it is. */
   canKeep: boolean;
+  /** Accepted and not joined yet: HR can change the joining date, probation, notice... */
+  canAmend: boolean;
 }
 
 /** The candidate's view of the current version. */
@@ -98,6 +111,8 @@ export interface OfferHistoryInfo {
   joiningDate: string;
   counterGross: number | null;
   counterJoiningDate: string | null;
+  /** Only for a change of terms. */
+  changes: OfferTermChange[];
 }
 
 export interface OfferHistoryEvent {

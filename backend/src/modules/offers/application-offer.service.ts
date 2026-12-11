@@ -22,12 +22,14 @@ import { ApplicationTestService } from '../mcq/application-test.service';
 import { SalaryStructureService } from '../salary-structures/salary-structure.service';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { ApplicationOfferEntity } from './entities/application-offer.entity';
-import { CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
+import { AmendOfferDto, CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
 import {
+  OFFER_AMEND_FIELD_KEYS,
   OFFER_ERRORS,
   OFFER_LIMITS,
   OFFER_RESPONSES,
   OFFERABLE_APPLICATION_STATUS,
+  OfferAmendField,
   OfferEventKind,
   OfferStatus,
   OPEN_OFFER_STATUSES,
@@ -39,6 +41,7 @@ import {
   OfferEventEntry,
   OfferEventView,
   OfferHistoryEvent,
+  OfferTermChange,
   OfferTerms,
 } from './offer.types';
 
@@ -53,7 +56,14 @@ const HISTORY_KIND: Record<OfferEventKind, ApplicationHistoryKind> = {
   [OfferEventKind.ACCEPTED]: ApplicationHistoryKind.OFFER_ACCEPTED,
   [OfferEventKind.DECLINED]: ApplicationHistoryKind.OFFER_DECLINED,
   [OfferEventKind.WITHDRAWN]: ApplicationHistoryKind.OFFER_WITHDRAWN,
+  [OfferEventKind.AMENDED]: ApplicationHistoryKind.OFFER_AMENDED,
 };
+
+/** The terms HR can change after acceptance, by column. */
+type AmendableTerms = Pick<
+  ApplicationOfferEntity,
+  (typeof OFFER_AMEND_FIELD_KEYS)[OfferAmendField]
+>;
 
 /** The terms of a version, without the answer columns. */
 type OfferValues = Omit<
@@ -99,6 +109,7 @@ export class ApplicationOfferService {
         canRevise: isOpen,
         canWithdraw: isOpen,
         canKeep: isOpen && offer.status === OfferStatus.COUNTERED,
+        canAmend: isOpenApplication && offer.status === OfferStatus.ACCEPTED,
       };
     });
   }
@@ -200,6 +211,84 @@ export class ApplicationOfferService {
       });
     });
     return { message: OFFER_RESPONSES.KEPT };
+  }
+
+  /**
+   * After acceptance and before joining: change the joining date, designation, place, probation
+   * or notice. The offer keeps its version; each change is recorded with before and after, who
+   * and why, and the candidate sees it.
+   */
+  async amend(applicationId: string, offerId: string, dto: AmendOfferDto, userId: string) {
+    const application = await this.findApplication(applicationId);
+    const offer = await this.repository.findOne({ where: { id: offerId, applicationId } });
+    if (!offer) throw new NotFoundException(OFFER_ERRORS.OFFER_NOT_FOUND);
+    if (
+      offer.status !== OfferStatus.ACCEPTED ||
+      application.status !== JobApplicationStatus.OFFERED
+    ) {
+      throw new BadRequestException(OFFER_ERRORS.NOT_AMENDABLE);
+    }
+    const reason = this.requireText(dto.reason, OFFER_ERRORS.REASON_REQUIRED);
+    const joiningDate = this.dateTimeService.toDateString(dto.joiningDate);
+    if (joiningDate < this.today()) throw new BadRequestException(OFFER_ERRORS.JOINING_IN_PAST);
+    if (dto.isProbation && !dto.probationMonths) {
+      throw new BadRequestException(OFFER_ERRORS.PROBATION_MONTHS);
+    }
+    const designation = dto.designation.trim();
+    const labels = await this.jobOpeningService.getDesignationLabels();
+    if (labels.size && !labels.has(designation)) {
+      throw new BadRequestException(OFFER_ERRORS.INVALID_DESIGNATION);
+    }
+
+    const next: AmendableTerms = {
+      designation,
+      workLocation: dto.workLocation?.trim() || null,
+      joiningDate,
+      isProbation: dto.isProbation,
+      probationMonths: dto.isProbation ? dto.probationMonths ?? null : null,
+      probationNoticeDays: dto.isProbation ? dto.probationNoticeDays ?? null : null,
+      noticePeriodDays: dto.noticePeriodDays,
+    };
+    const current: AmendableTerms = {
+      designation: offer.designation,
+      workLocation: offer.workLocation,
+      joiningDate: this.toDay(offer.joiningDate),
+      isProbation: offer.isProbation,
+      probationMonths: offer.probationMonths,
+      probationNoticeDays: offer.probationNoticeDays,
+      noticePeriodDays: offer.noticePeriodDays,
+    };
+    const shown = (field: OfferAmendField, value: OfferTermChange['from']) =>
+      field === OfferAmendField.DESIGNATION && typeof value === 'string'
+        ? labels.get(value) ?? value
+        : value;
+    const changes: OfferTermChange[] = Object.values(OfferAmendField)
+      .filter(
+        (field) => current[OFFER_AMEND_FIELD_KEYS[field]] !== next[OFFER_AMEND_FIELD_KEYS[field]],
+      )
+      .map((field) => ({
+        field,
+        from: shown(field, current[OFFER_AMEND_FIELD_KEYS[field]]),
+        to: shown(field, next[OFFER_AMEND_FIELD_KEYS[field]]),
+      }));
+    if (!changes.length) throw new BadRequestException(OFFER_ERRORS.NO_CHANGES);
+
+    await this.dataSource.transaction(async (em) => {
+      await this.updateWithEvent(
+        em,
+        offer,
+        OfferStatus.ACCEPTED,
+        {
+          kind: OfferEventKind.AMENDED,
+          actorType: ApplicationActorType.HR,
+          by: userId,
+          note: reason,
+          changes,
+        },
+        next,
+      );
+    });
+    return { message: OFFER_RESPONSES.AMENDED };
   }
 
   // ==================== Candidate ====================
@@ -375,6 +464,7 @@ export class ApplicationOfferService {
             event.kind === OfferEventKind.COUNTERED ? offer.counter?.expectedGross ?? null : null,
           counterJoiningDate:
             event.kind === OfferEventKind.COUNTERED ? offer.counter?.joiningDate ?? null : null,
+          changes: event.changes ?? [],
         },
       })),
     );
@@ -602,6 +692,7 @@ export class ApplicationOfferService {
       actorType: event.actorType,
       actorName: (event.by && names.get(event.by)) || '—',
       note: event.note,
+      changes: event.changes ?? [],
     }));
   }
 

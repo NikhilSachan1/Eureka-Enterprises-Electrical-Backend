@@ -23,7 +23,31 @@ export enum OfferEventKind {
   ACCEPTED = 'ACCEPTED',
   DECLINED = 'DECLINED',
   WITHDRAWN = 'WITHDRAWN',
+  /** HR changed the terms of an accepted offer (joining date, probation, notice...). */
+  AMENDED = 'AMENDED',
 }
+
+/** A term HR can change after the offer is accepted. Salary is not one: that needs a new offer. */
+export enum OfferAmendField {
+  DESIGNATION = 'DESIGNATION',
+  WORK_LOCATION = 'WORK_LOCATION',
+  JOINING_DATE = 'JOINING_DATE',
+  IS_PROBATION = 'IS_PROBATION',
+  PROBATION_MONTHS = 'PROBATION_MONTHS',
+  PROBATION_NOTICE_DAYS = 'PROBATION_NOTICE_DAYS',
+  NOTICE_PERIOD_DAYS = 'NOTICE_PERIOD_DAYS',
+}
+
+/** The offer column behind each changeable term. */
+export const OFFER_AMEND_FIELD_KEYS = {
+  [OfferAmendField.DESIGNATION]: 'designation',
+  [OfferAmendField.WORK_LOCATION]: 'workLocation',
+  [OfferAmendField.JOINING_DATE]: 'joiningDate',
+  [OfferAmendField.IS_PROBATION]: 'isProbation',
+  [OfferAmendField.PROBATION_MONTHS]: 'probationMonths',
+  [OfferAmendField.PROBATION_NOTICE_DAYS]: 'probationNoticeDays',
+  [OfferAmendField.NOTICE_PERIOD_DAYS]: 'noticePeriodDays',
+} as const;
 
 /** Waiting on someone: only one per application. */
 export const OPEN_OFFER_STATUSES: readonly OfferStatus[] = [
@@ -61,6 +85,8 @@ export const OFFER_ERRORS = {
   PROBATION_MONTHS: `Give the probation period, 1 to ${OFFER_LIMITS.MAX_PROBATION_MONTHS} months.`,
   GROSS_REQUIRED: 'Give the monthly salary.',
   REASON_REQUIRED: 'Add a reason.',
+  NOT_AMENDABLE: 'Only an accepted offer can be changed, and only before the candidate joins.',
+  NO_CHANGES: 'Nothing changed. Change at least one term.',
   MESSAGE_REQUIRED: 'Add a message for HR.',
 } as const;
 
@@ -72,6 +98,7 @@ export const OFFER_RESPONSES = {
   ACCEPTED: 'Offer accepted. HR will share the joining details.',
   DECLINED: 'Offer declined.',
   COUNTERED: 'Your request was sent to HR.',
+  AMENDED: 'Offer terms changed. The candidate sees the new terms and your reason.',
 } as const;
 
 export const POSTGRES_UNIQUE_VIOLATION = '23505';

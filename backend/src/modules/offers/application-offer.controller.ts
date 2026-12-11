@@ -4,7 +4,7 @@ import { GetUser } from 'src/modules/auth/decorators/get-user.decorator';
 import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 import { JOB_APPLICATION_PERMISSIONS } from '../job-applications/constants/job-application.constants';
 import { ApplicationOfferService } from './application-offer.service';
-import { OfferReasonDto, SendOfferDto } from './dto';
+import { AmendOfferDto, OfferReasonDto, SendOfferDto } from './dto';
 
 @ApiTags('Recruitment - Application Offers')
 @ApiBearerAuth('JWT-auth')
@@ -64,5 +64,19 @@ export class ApplicationOfferController {
     @GetUser('id') userId: string,
   ) {
     return this.service.withdraw(applicationId, offerId, dto, userId);
+  }
+
+  @Patch(':offerId/amend')
+  @RequiredPermission(JOB_APPLICATION_PERMISSIONS.UPDATE)
+  @ApiOperation({
+    summary: 'Change the terms of an accepted offer (joining date, probation, notice...)',
+  })
+  amend(
+    @Param('applicationId', ParseUUIDPipe) applicationId: string,
+    @Param('offerId', ParseUUIDPipe) offerId: string,
+    @Body() dto: AmendOfferDto,
+    @GetUser('id') userId: string,
+  ) {
+    return this.service.amend(applicationId, offerId, dto, userId);
   }
 }

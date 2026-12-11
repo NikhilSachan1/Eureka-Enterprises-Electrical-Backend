@@ -85,6 +85,8 @@ export enum ApplicationHistoryKind {
   OFFER_ACCEPTED = 'OFFER_ACCEPTED',
   OFFER_DECLINED = 'OFFER_DECLINED',
   OFFER_WITHDRAWN = 'OFFER_WITHDRAWN',
+  /** HR changed the terms of an accepted offer, with a reason. */
+  OFFER_AMENDED = 'OFFER_AMENDED',
   /** HR skipped the MCQ test or the interviews, with a reason. */
   TEST_SKIPPED = 'TEST_SKIPPED',
   INTERVIEW_SKIPPED = 'INTERVIEW_SKIPPED',
