@@ -14,6 +14,7 @@ import { ApplicationTestService } from '../mcq/application-test.service';
 import { CandidateTestSummary } from '../mcq/mcq.types';
 import { ApplicationInterviewService } from '../interviews/application-interview.service';
 import { CandidateInterviewView } from '../interviews/interview.types';
+import { ApplicationOfferService } from '../offers/application-offer.service';
 import {
   ACTIVE_STATUSES,
   ApplicationActorType,
@@ -40,6 +41,7 @@ export class JobApplicationService {
     private readonly dataSource: DataSource,
     private readonly testService: ApplicationTestService,
     private readonly interviewService: ApplicationInterviewService,
+    private readonly offerService: ApplicationOfferService,
   ) {}
 
   async listForCandidate(candidateId: string): Promise<CandidateApplicationList> {
@@ -48,10 +50,11 @@ export class JobApplicationService {
       ...new Set(applications.map((application) => application.jobOpeningId)),
     ]);
     const ids = applications.map((application) => application.id);
-    const [tests, notes, interviews] = await Promise.all([
+    const [tests, notes, interviews, offers] = await Promise.all([
       this.testService.summariesForApplications(ids),
       this.repository.findHrNotes(ids),
       this.interviewService.candidateViewsFor(ids),
+      this.offerService.candidateSummariesFor(applications),
     ]);
     const names = await this.repository.findActorNames(
       [],
@@ -66,6 +69,7 @@ export class JobApplicationService {
               job,
               tests.get(application.id) ?? null,
               interviews.get(application.id) ?? [],
+              offers.get(application.id) ?? null,
               (notes.get(application.id) ?? []).map((event) => ({
                 fromStatus: event.fromStatus,
                 status: event.toStatus,
@@ -169,6 +173,7 @@ export class JobApplicationService {
     job: JobOpeningSummary,
     test: CandidateTestSummary | null,
     interviews: CandidateInterviewView[],
+    offer: CandidateApplicationView['offer'],
     hrMessages: CandidateApplicationView['hrMessages'],
   ): CandidateApplicationView {
     return {
@@ -182,6 +187,7 @@ export class JobApplicationService {
       test,
       interviews,
       hrMessages,
+      offer,
     };
   }
 

@@ -1,3 +1,4 @@
+import { OfferHistoryInfo, OfferTerms } from '../offers/offer.types';
 import { TestHistoryInfo } from '../mcq/mcq.types';
 import {
   ApplicationActorType,
@@ -23,6 +24,8 @@ export interface CandidateApplicationView {
   interviews: CandidateInterviewView[];
   /** Notes written when moving the application (shortlist, reject, …), newest first. */
   hrMessages: CandidateHrMessage[];
+  /** The newest offer version, if any. */
+  offer: CandidateOfferSummary | null;
 }
 
 /** A note written with a status change, as the candidate sees it, with who and when. */
@@ -95,6 +98,8 @@ export interface HrApplicationEventView {
   interview: InterviewHistoryInfo | null;
   /** Only for a corrected test or interview result. */
   resultChange: ResultChangeInfo | null;
+  /** Only for offer steps. */
+  offer: OfferHistoryInfo | null;
 }
 
 /** Everything HR needs to decide on one application. */
@@ -119,3 +124,6 @@ export interface HrApplicationJobOption {
   title: string;
   applications: number;
 }
+
+/** The newest offer on a candidate's application card. */
+export type CandidateOfferSummary = OfferTerms & { canRespond: boolean };

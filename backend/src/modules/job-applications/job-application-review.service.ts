@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { FilesService } from '../common/file-upload/files.service';
 import { ApplicationTestService } from '../mcq/application-test.service';
 import { ApplicationInterviewService } from '../interviews/application-interview.service';
+import { ApplicationOfferService } from '../offers/application-offer.service';
 import { CandidateDocumentEntity } from '../candidates/entities/candidate-document.entity';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { JobApplicationRepository } from './job-application.repository';
@@ -18,6 +19,7 @@ import {
   JOB_APPLICATION_ERRORS,
   JOB_APPLICATION_HR_ERRORS,
   JOB_APPLICATION_HR_RESPONSES,
+  REOPEN_FALLBACK,
   REOPENABLE_TARGET_STATUSES,
 } from './constants/job-application.constants';
 import {
@@ -37,6 +39,7 @@ export class JobApplicationReviewService {
     private readonly dataSource: DataSource,
     private readonly testService: ApplicationTestService,
     private readonly interviewService: ApplicationInterviewService,
+    private readonly offerService: ApplicationOfferService,
   ) {}
 
   async list(query: GetJobApplicationsDto): Promise<HrApplicationList> {
@@ -49,13 +52,16 @@ export class JobApplicationReviewService {
 
   async getDetail(id: string): Promise<HrApplicationDetail> {
     const application = await this.findOrFail(id);
-    const [jobs, [candidate], events, testEvents, interviewEvents] = await Promise.all([
-      this.jobOpeningService.findSummaries([application.jobOpeningId]),
-      this.repository.findCandidates([application.candidateId]),
-      this.repository.findEvents(id),
-      this.testService.historyFor(id),
-      this.interviewService.historyFor(id),
-    ]);
+    const [jobs, [candidate], events, testEvents, interviewEvents, offerEvents] = await Promise.all(
+      [
+        this.jobOpeningService.findSummaries([application.jobOpeningId]),
+        this.repository.findCandidates([application.candidateId]),
+        this.repository.findEvents(id),
+        this.testService.historyFor(id),
+        this.interviewService.historyFor(id),
+        this.offerService.historyFor(id),
+      ],
+    );
     const job = jobs.get(application.jobOpeningId);
     if (!candidate || !job) throw new NotFoundException(JOB_APPLICATION_ERRORS.NOT_FOUND);
 
@@ -88,6 +94,23 @@ export class JobApplicationReviewService {
             test: null,
             interview: null,
             resultChange: null,
+            offer: null,
+          }),
+        ),
+        ...offerEvents.map(
+          (event): HrApplicationEventView => ({
+            id: event.id,
+            kind: event.kind as ApplicationHistoryKind,
+            fromStatus: null,
+            toStatus: null,
+            note: event.note,
+            actorType: event.actorType,
+            actorName: event.actorName ?? `${candidate.firstName} ${candidate.lastName}`.trim(),
+            createdAt: event.at,
+            test: null,
+            interview: null,
+            resultChange: null,
+            offer: event.offer,
           }),
         ),
         ...interviewEvents.map(
@@ -103,6 +126,7 @@ export class JobApplicationReviewService {
             test: null,
             interview: event.interview,
             resultChange: event.resultChange,
+            offer: null,
           }),
         ),
         ...testEvents.map(
@@ -118,6 +142,7 @@ export class JobApplicationReviewService {
             test: event.test,
             interview: null,
             resultChange: event.resultChange,
+            offer: null,
           }),
         ),
       ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
@@ -162,6 +187,7 @@ export class JobApplicationReviewService {
       // A rejected application has no rounds still to be held.
       if (dto.status === JobApplicationStatus.REJECTED) {
         await this.interviewService.cancelOpenForApplication(id, em);
+        await this.offerService.cancelOpenForApplication(id, em);
       }
     });
     return { message: JOB_APPLICATION_HR_RESPONSES.STATUS_UPDATED };
@@ -186,7 +212,7 @@ export class JobApplicationReviewService {
     const target =
       rejectedFrom && REOPENABLE_TARGET_STATUSES.includes(rejectedFrom)
         ? rejectedFrom
-        : JobApplicationStatus.IN_REVIEW;
+        : (rejectedFrom && REOPEN_FALLBACK[rejectedFrom]) ?? JobApplicationStatus.IN_REVIEW;
 
     await this.dataSource.transaction(async (em) => {
       await this.repository.update(

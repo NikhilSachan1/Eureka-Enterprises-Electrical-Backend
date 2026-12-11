@@ -77,11 +77,20 @@ export enum ApplicationHistoryKind {
   /** HR corrected a test or interview result. */
   TEST_RESULT_CHANGED = 'TEST_RESULT_CHANGED',
   INTERVIEW_RESULT_CHANGED = 'INTERVIEW_RESULT_CHANGED',
+  OFFER_SENT = 'OFFER_SENT',
+  OFFER_REVISED = 'OFFER_REVISED',
+  OFFER_COUNTERED = 'OFFER_COUNTERED',
+  /** HR answered a counter and kept the terms. */
+  OFFER_KEPT = 'OFFER_KEPT',
+  OFFER_ACCEPTED = 'OFFER_ACCEPTED',
+  OFFER_DECLINED = 'OFFER_DECLINED',
+  OFFER_WITHDRAWN = 'OFFER_WITHDRAWN',
 }
 
 /**
  * Moves HR can make with the status buttons; a rejection always needs a note. SHORTLISTED moves
- * to INTERVIEW when the first round is scheduled (not with a button). Offer steps come later.
+ * to INTERVIEW when the first round is scheduled, and INTERVIEW to OFFERED when an offer is sent
+ * (not with a button).
  */
 export const HR_STATUS_TRANSITIONS: Readonly<
   Partial<Record<JobApplicationStatus, readonly JobApplicationStatus[]>>
@@ -95,6 +104,7 @@ export const HR_STATUS_TRANSITIONS: Readonly<
   // No going back to review: a shortlisted application moves on (test, interview) or is rejected.
   [JobApplicationStatus.SHORTLISTED]: [JobApplicationStatus.REJECTED],
   [JobApplicationStatus.INTERVIEW]: [JobApplicationStatus.REJECTED],
+  [JobApplicationStatus.OFFERED]: [JobApplicationStatus.REJECTED],
 };
 
 export const JOB_APPLICATION_NOTE_MAX_LENGTH = 1000;
@@ -117,13 +127,22 @@ export const JOB_APPLICATION_HR_ERRORS = {
   )}`,
 } as const;
 
-/** A reopened application goes back to where it was rejected; anything else lands in review. */
+/**
+ * A reopened application goes back to where it was rejected; anything else lands in review. Rejected
+ * after an offer, it goes back to Interview: the offer was closed and HR sends a new one.
+ */
 export const REOPENABLE_TARGET_STATUSES: readonly JobApplicationStatus[] = [
   JobApplicationStatus.APPLIED,
   JobApplicationStatus.IN_REVIEW,
   JobApplicationStatus.SHORTLISTED,
   JobApplicationStatus.INTERVIEW,
 ];
+
+export const REOPEN_FALLBACK: Readonly<
+  Partial<Record<JobApplicationStatus, JobApplicationStatus>>
+> = {
+  [JobApplicationStatus.OFFERED]: JobApplicationStatus.INTERVIEW,
+};
 
 /** Closed: tests and interview results cannot be corrected until it is reopened. */
 export const CLOSED_STATUSES: readonly JobApplicationStatus[] = [

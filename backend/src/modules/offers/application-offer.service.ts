@@ -1,0 +1,674 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { DateTimeService } from 'src/utils/datetime/datetime.service';
+import { BaseEntity } from 'src/utils/base-entity/base-entity';
+import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
+import { JobApplicationEventEntity } from '../job-applications/entities/job-application-event.entity';
+import {
+  ApplicationActorType,
+  ApplicationHistoryKind,
+  JobApplicationStatus,
+} from '../job-applications/constants/job-application.constants';
+import { ApplicationInterviewEntity } from '../interviews/entities/application-interview.entity';
+import { InterviewStatus } from '../interviews/constants/interview.constants';
+import { CandidateEntity } from '../candidates/entities/candidate.entity';
+import { JobOpeningEntity } from '../job-openings/entities/job-opening.entity';
+import { ApplicationTestService } from '../mcq/application-test.service';
+import { SalaryStructureService } from '../salary-structures/salary-structure.service';
+import { ApplicationOfferEntity } from './entities/application-offer.entity';
+import { CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
+import {
+  OFFER_ERRORS,
+  OFFER_LIMITS,
+  OFFER_RESPONSES,
+  OFFERABLE_APPLICATION_STATUS,
+  OfferEventKind,
+  OfferStatus,
+  OPEN_OFFER_STATUSES,
+  POSTGRES_UNIQUE_VIOLATION,
+} from './constants/offer.constants';
+import {
+  CandidateOfferView,
+  HrOfferView,
+  OfferEventEntry,
+  OfferEventView,
+  OfferHistoryEvent,
+  OfferTerms,
+} from './offer.types';
+
+const DAY_MS = 86_400_000;
+const MONTHS_PER_YEAR = 12;
+
+/** History kind of each offer step; a later SENT is a revision. */
+const HISTORY_KIND: Record<OfferEventKind, ApplicationHistoryKind> = {
+  [OfferEventKind.SENT]: ApplicationHistoryKind.OFFER_SENT,
+  [OfferEventKind.COUNTERED]: ApplicationHistoryKind.OFFER_COUNTERED,
+  [OfferEventKind.KEPT]: ApplicationHistoryKind.OFFER_KEPT,
+  [OfferEventKind.ACCEPTED]: ApplicationHistoryKind.OFFER_ACCEPTED,
+  [OfferEventKind.DECLINED]: ApplicationHistoryKind.OFFER_DECLINED,
+  [OfferEventKind.WITHDRAWN]: ApplicationHistoryKind.OFFER_WITHDRAWN,
+};
+
+/** The terms of a version, without the answer columns. */
+type OfferValues = Omit<
+  ApplicationOfferEntity,
+  keyof BaseEntity | 'applicationId' | 'candidateId' | 'version' | 'status' | 'counter' | 'events'
+>;
+
+/**
+ * Job offers. HR sends, revises, keeps (after a counter) or withdraws an offer; the candidate
+ * accepts, declines or counters it. Every version is kept.
+ */
+@Injectable()
+export class ApplicationOfferService {
+  constructor(
+    @InjectRepository(ApplicationOfferEntity)
+    private readonly repository: Repository<ApplicationOfferEntity>,
+    private readonly dataSource: DataSource,
+    private readonly testService: ApplicationTestService,
+    private readonly salaryService: SalaryStructureService,
+    private readonly dateTimeService: DateTimeService,
+  ) {}
+
+  // ==================== HR ====================
+
+  /** Every version, newest first. */
+  async listForApplication(applicationId: string): Promise<HrOfferView[]> {
+    const application = await this.findApplication(applicationId);
+    const offers = await this.repository.find({
+      where: { applicationId },
+      order: { version: 'DESC' },
+    });
+    const names = await this.actorNames(offers, application.candidateId);
+    const isOpenApplication = application.status === JobApplicationStatus.OFFERED;
+    return offers.map((offer) => {
+      const isOpen = isOpenApplication && OPEN_OFFER_STATUSES.includes(offer.status);
+      return {
+        ...this.toTerms(offer, names),
+        events: this.toEvents(offer, names),
+        canRevise: isOpen,
+        canWithdraw: isOpen,
+        canKeep: isOpen && offer.status === OfferStatus.COUNTERED,
+      };
+    });
+  }
+
+  /** The first offer moves the application from Interview to Offered. */
+  async send(applicationId: string, dto: SendOfferDto, userId: string) {
+    const application = await this.findApplication(applicationId);
+    if (
+      application.status !== OFFERABLE_APPLICATION_STATUS ||
+      !(await this.isLatestRoundPassed(applicationId))
+    ) {
+      throw new BadRequestException(OFFER_ERRORS.NOT_READY);
+    }
+    const offers = await this.repository.find({ where: { applicationId } });
+    if (offers.some((offer) => OPEN_OFFER_STATUSES.includes(offer.status))) {
+      throw new ConflictException(OFFER_ERRORS.ALREADY_OPEN);
+    }
+    if (offers.some((offer) => offer.status === OfferStatus.ACCEPTED)) {
+      throw new ConflictException(OFFER_ERRORS.ALREADY_ACCEPTED);
+    }
+    const values = await this.toValues(dto);
+    const version = offers.reduce((max, offer) => Math.max(max, offer.version), 0) + 1;
+
+    try {
+      await this.dataSource.transaction(async (em) => {
+        await this.saveVersion(em, application, version, values, userId, null);
+        await this.moveApplication(
+          em,
+          application,
+          JobApplicationStatus.OFFERED,
+          ApplicationActorType.HR,
+          userId,
+          null,
+        );
+      });
+    } catch (error) {
+      if (this.isUniqueViolation(error)) throw new ConflictException(OFFER_ERRORS.ALREADY_OPEN);
+      throw error;
+    }
+    return { message: OFFER_RESPONSES.SENT };
+  }
+
+  /** A new version replaces the open one (also after a counter, or once it expired). */
+  async revise(applicationId: string, offerId: string, dto: SendOfferDto, userId: string) {
+    const application = await this.findApplication(applicationId);
+    const offer = await this.findOpenOffer(applicationId, offerId, application);
+    const values = await this.toValues(dto);
+    const note = dto.note?.trim() || null;
+    await this.dataSource.transaction(async (em) => {
+      await em
+        .getRepository(ApplicationOfferEntity)
+        .update(
+          { id: offer.id, status: offer.status },
+          { status: OfferStatus.REVISED, updatedBy: userId },
+        );
+      await this.saveVersion(em, application, offer.version + 1, values, userId, note);
+    });
+    return { message: OFFER_RESPONSES.REVISED };
+  }
+
+  /** Takes the offer back; the application returns to Interview so HR can decide again. */
+  async withdraw(applicationId: string, offerId: string, dto: OfferReasonDto, userId: string) {
+    const application = await this.findApplication(applicationId);
+    const offer = await this.findOpenOffer(applicationId, offerId, application);
+    const reason = this.requireText(dto.reason, OFFER_ERRORS.REASON_REQUIRED);
+    await this.dataSource.transaction(async (em) => {
+      await this.updateWithEvent(em, offer, OfferStatus.WITHDRAWN, {
+        kind: OfferEventKind.WITHDRAWN,
+        actorType: ApplicationActorType.HR,
+        by: userId,
+        note: reason,
+      });
+      await this.moveApplication(
+        em,
+        application,
+        JobApplicationStatus.INTERVIEW,
+        ApplicationActorType.HR,
+        userId,
+        reason,
+      );
+    });
+    return { message: OFFER_RESPONSES.WITHDRAWN };
+  }
+
+  /** Answers a counter without changing the terms: the offer is open again. */
+  async keep(applicationId: string, offerId: string, dto: OfferReasonDto, userId: string) {
+    const application = await this.findApplication(applicationId);
+    const offer = await this.findOpenOffer(applicationId, offerId, application);
+    if (offer.status !== OfferStatus.COUNTERED) {
+      throw new BadRequestException(OFFER_ERRORS.NOT_COUNTERED);
+    }
+    const reason = this.requireText(dto.reason, OFFER_ERRORS.REASON_REQUIRED);
+    await this.dataSource.transaction(async (em) => {
+      await this.updateWithEvent(em, offer, OfferStatus.SENT, {
+        kind: OfferEventKind.KEPT,
+        actorType: ApplicationActorType.HR,
+        by: userId,
+        note: reason,
+      });
+    });
+    return { message: OFFER_RESPONSES.KEPT };
+  }
+
+  // ==================== Candidate ====================
+
+  async getForCandidate(candidateId: string, offerId: string): Promise<CandidateOfferView> {
+    const offer = await this.findCandidateOffer(candidateId, offerId);
+    const application = await this.findApplication(offer.applicationId);
+    const job = await this.dataSource
+      .getRepository(JobOpeningEntity)
+      .findOne({ where: { id: application.jobOpeningId }, withDeleted: true });
+    const names = await this.actorNames([offer], candidateId);
+    return {
+      ...this.toTerms(offer, names),
+      jobTitle: job?.title ?? '',
+      events: this.toEvents(offer, names),
+      canRespond: this.canRespond(offer, application),
+    };
+  }
+
+  async accept(candidateId: string, offerId: string) {
+    const offer = await this.findCandidateOffer(candidateId, offerId);
+    const application = await this.findApplication(offer.applicationId);
+    this.assertCanRespond(offer, application, [OfferStatus.SENT]);
+    await this.dataSource.transaction(async (em) => {
+      await this.updateWithEvent(em, offer, OfferStatus.ACCEPTED, {
+        kind: OfferEventKind.ACCEPTED,
+        actorType: ApplicationActorType.CANDIDATE,
+        by: candidateId,
+        note: null,
+      });
+    });
+    return { message: OFFER_RESPONSES.ACCEPTED };
+  }
+
+  /** Declining closes the application as withdrawn by the candidate. */
+  async decline(candidateId: string, offerId: string, dto: OfferReasonDto) {
+    const offer = await this.findCandidateOffer(candidateId, offerId);
+    const application = await this.findApplication(offer.applicationId);
+    if (
+      application.status !== JobApplicationStatus.OFFERED ||
+      !OPEN_OFFER_STATUSES.includes(offer.status)
+    ) {
+      throw new BadRequestException(OFFER_ERRORS.NOT_OPEN);
+    }
+    const reason = this.requireText(dto.reason, OFFER_ERRORS.REASON_REQUIRED);
+    await this.dataSource.transaction(async (em) => {
+      await this.updateWithEvent(em, offer, OfferStatus.DECLINED, {
+        kind: OfferEventKind.DECLINED,
+        actorType: ApplicationActorType.CANDIDATE,
+        by: candidateId,
+        note: reason,
+      });
+      await this.moveApplication(
+        em,
+        application,
+        JobApplicationStatus.WITHDRAWN,
+        ApplicationActorType.CANDIDATE,
+        candidateId,
+        reason,
+      );
+    });
+    return { message: OFFER_RESPONSES.DECLINED };
+  }
+
+  /** Asks HR for a different salary or joining date. */
+  async counter(candidateId: string, offerId: string, dto: CounterOfferDto) {
+    const offer = await this.findCandidateOffer(candidateId, offerId);
+    const application = await this.findApplication(offer.applicationId);
+    this.assertCanRespond(offer, application, [OfferStatus.SENT]);
+    const message = this.requireText(dto.message, OFFER_ERRORS.MESSAGE_REQUIRED);
+    const joiningDate = dto.joiningDate ? this.dateTimeService.toDateString(dto.joiningDate) : null;
+    if (joiningDate && joiningDate < this.today()) {
+      throw new BadRequestException(OFFER_ERRORS.JOINING_IN_PAST);
+    }
+    const at = new Date();
+    await this.dataSource.transaction(async (em) => {
+      await this.updateWithEvent(
+        em,
+        offer,
+        OfferStatus.COUNTERED,
+        {
+          kind: OfferEventKind.COUNTERED,
+          actorType: ApplicationActorType.CANDIDATE,
+          by: candidateId,
+          note: message,
+        },
+        { counter: { expectedGross: dto.expectedGross, joiningDate, message, at } },
+      );
+    });
+    return { message: OFFER_RESPONSES.COUNTERED };
+  }
+
+  // ==================== For the application services ====================
+
+  /** The newest version of each application's offer, for My applications. */
+  async candidateSummariesFor(
+    applications: JobApplicationEntity[],
+  ): Promise<Map<string, OfferTerms & { canRespond: boolean }>> {
+    const result = new Map<string, OfferTerms & { canRespond: boolean }>();
+    if (!applications.length) return result;
+    const offers = await this.repository.find({
+      where: { applicationId: In(applications.map((application) => application.id)) },
+      order: { version: 'DESC' },
+    });
+    const names = await this.findUserNames(offers.map((offer) => offer.createdBy));
+    const byId = new Map(applications.map((application) => [application.id, application]));
+    offers.forEach((offer) => {
+      const application = byId.get(offer.applicationId);
+      if (result.has(offer.applicationId) || !application) return;
+      result.set(offer.applicationId, {
+        ...this.toTerms(offer, names),
+        canRespond: this.canRespond(offer, application),
+      });
+    });
+    return result;
+  }
+
+  /** Called when an application is rejected: an open offer is closed with it. */
+  async cancelOpenForApplication(applicationId: string, em: EntityManager): Promise<void> {
+    const repo = em.getRepository(ApplicationOfferEntity);
+    const open = await repo.find({
+      where: { applicationId, status: In([...OPEN_OFFER_STATUSES]) },
+    });
+    for (const offer of open) {
+      await this.updateWithEvent(em, offer, OfferStatus.WITHDRAWN, {
+        kind: OfferEventKind.WITHDRAWN,
+        actorType: ApplicationActorType.SYSTEM,
+        by: null,
+        note: null,
+      });
+    }
+  }
+
+  /** Every step of every version, for the history. Candidate steps carry no name. */
+  async historyFor(applicationId: string): Promise<OfferHistoryEvent[]> {
+    const offers = await this.repository.find({
+      where: { applicationId },
+      order: { version: 'ASC' },
+    });
+    const names = await this.findUserNames(
+      offers.flatMap((offer) =>
+        (offer.events ?? [])
+          .filter((event) => event.actorType === ApplicationActorType.HR)
+          .map((event) => event.by),
+      ),
+    );
+    return offers.flatMap((offer) =>
+      (offer.events ?? []).map((event, index) => ({
+        id: `${offer.id}-${index}`,
+        kind:
+          event.kind === OfferEventKind.SENT && offer.version > 1
+            ? ApplicationHistoryKind.OFFER_REVISED
+            : HISTORY_KIND[event.kind],
+        at: new Date(event.at),
+        actorType: event.actorType,
+        actorName:
+          event.actorType === ApplicationActorType.HR && event.by
+            ? names.get(event.by) ?? '—'
+            : null,
+        note: event.note,
+        offer: {
+          version: offer.version,
+          grossSalary: Number(offer.grossSalary),
+          annualCtc: Number(offer.ctc) * MONTHS_PER_YEAR,
+          joiningDate: offer.joiningDate,
+          counterGross:
+            event.kind === OfferEventKind.COUNTERED ? offer.counter?.expectedGross ?? null : null,
+          counterJoiningDate:
+            event.kind === OfferEventKind.COUNTERED ? offer.counter?.joiningDate ?? null : null,
+        },
+      })),
+    );
+  }
+
+  /** An accepted offer: the joining step starts from it. */
+  async hasAcceptedOffer(applicationId: string): Promise<boolean> {
+    return (
+      (await this.repository.count({
+        where: { applicationId, status: OfferStatus.ACCEPTED },
+      })) > 0
+    );
+  }
+
+  // ==================== Helpers ====================
+
+  /** Checks the dates and probation, and works out PF, ESIC, take-home and CTC. */
+  private async toValues(dto: SendOfferDto): Promise<OfferValues> {
+    const today = this.today();
+    const joiningDate = this.dateTimeService.toDateString(dto.joiningDate);
+    const validUntil = this.dateTimeService.toDateString(dto.validUntil);
+    if (joiningDate < today) throw new BadRequestException(OFFER_ERRORS.JOINING_IN_PAST);
+    const validDays = (Date.parse(validUntil) - Date.parse(today)) / DAY_MS;
+    if (validDays < 0 || validDays > OFFER_LIMITS.MAX_VALID_DAYS || validUntil > joiningDate) {
+      throw new BadRequestException(OFFER_ERRORS.VALID_UNTIL_RANGE);
+    }
+    if (dto.isProbation && !dto.probationMonths) {
+      throw new BadRequestException(OFFER_ERRORS.PROBATION_MONTHS);
+    }
+    const components = {
+      basic: dto.basicSalary,
+      hra: dto.hra,
+      conveyanceAllowance: 0,
+      medicalAllowance: 0,
+      specialAllowance: dto.specialAllowance,
+    };
+    const estimate = await this.salaryService.estimateFor(
+      components,
+      dto.pfApplicable,
+      joiningDate,
+    );
+    if (estimate.grossSalary <= 0) throw new BadRequestException(OFFER_ERRORS.GROSS_REQUIRED);
+    return {
+      designation: dto.designation.trim(),
+      workLocation: dto.workLocation?.trim() || null,
+      joiningDate,
+      validUntil,
+      isProbation: dto.isProbation,
+      probationMonths: dto.isProbation ? dto.probationMonths ?? null : null,
+      probationNoticeDays: dto.isProbation ? dto.probationNoticeDays ?? null : null,
+      noticePeriodDays: dto.noticePeriodDays,
+      terms: dto.terms?.trim() || null,
+      basicSalary: dto.basicSalary,
+      hra: dto.hra,
+      conveyanceAllowance: 0,
+      medicalAllowance: 0,
+      specialAllowance: dto.specialAllowance,
+      pfApplicable: dto.pfApplicable,
+      ...estimate,
+    };
+  }
+
+  private async saveVersion(
+    em: EntityManager,
+    application: JobApplicationEntity,
+    version: number,
+    values: OfferValues,
+    userId: string,
+    note: string | null,
+  ): Promise<void> {
+    const repo = em.getRepository(ApplicationOfferEntity);
+    await repo.save(
+      repo.create({
+        ...values,
+        applicationId: application.id,
+        candidateId: application.candidateId,
+        version,
+        status: OfferStatus.SENT,
+        counter: null,
+        events: [
+          {
+            kind: OfferEventKind.SENT,
+            at: new Date(),
+            actorType: ApplicationActorType.HR,
+            by: userId,
+            note,
+          },
+        ],
+        createdBy: userId,
+      }),
+    );
+  }
+
+  /** Changes the status only if nobody changed it meanwhile, and adds the step. */
+  private async updateWithEvent(
+    em: EntityManager,
+    offer: ApplicationOfferEntity,
+    status: OfferStatus,
+    event: Omit<OfferEventEntry, 'at'>,
+    extra: Partial<ApplicationOfferEntity> = {},
+  ): Promise<void> {
+    const result = await em.getRepository(ApplicationOfferEntity).update(
+      { id: offer.id, status: offer.status },
+      {
+        status,
+        events: [...(offer.events ?? []), { ...event, at: new Date() }],
+        ...(event.actorType === ApplicationActorType.HR && event.by ? { updatedBy: event.by } : {}),
+        ...extra,
+      },
+    );
+    if (!result.affected) throw new ConflictException(OFFER_ERRORS.NOT_OPEN);
+  }
+
+  private async moveApplication(
+    em: EntityManager,
+    application: JobApplicationEntity,
+    toStatus: JobApplicationStatus,
+    actorType: ApplicationActorType,
+    actorId: string,
+    note: string | null,
+  ): Promise<void> {
+    const now = new Date();
+    const isHr = actorType === ApplicationActorType.HR;
+    await em.getRepository(JobApplicationEntity).update(
+      { id: application.id },
+      {
+        status: toStatus,
+        statusChangedAt: now,
+        ...(toStatus === JobApplicationStatus.WITHDRAWN ? { withdrawnAt: now } : {}),
+        ...(isHr ? { updatedBy: actorId } : {}),
+      },
+    );
+    const events = em.getRepository(JobApplicationEventEntity);
+    await events.save(
+      events.create({
+        applicationId: application.id,
+        fromStatus: application.status,
+        toStatus,
+        note,
+        actorType,
+        actorId,
+        ...(isHr ? { createdBy: actorId } : {}),
+      }),
+    );
+  }
+
+  private async isLatestRoundPassed(applicationId: string): Promise<boolean> {
+    const latest = await this.dataSource.getRepository(ApplicationInterviewEntity).findOne({
+      where: { applicationId, status: Not(InterviewStatus.CANCELLED) },
+      order: { createdAt: 'DESC' },
+    });
+    return latest?.status === InterviewStatus.PASSED;
+  }
+
+  private canRespond(offer: ApplicationOfferEntity, application: JobApplicationEntity): boolean {
+    return (
+      application.status === JobApplicationStatus.OFFERED &&
+      offer.status === OfferStatus.SENT &&
+      !this.isExpired(offer)
+    );
+  }
+
+  private assertCanRespond(
+    offer: ApplicationOfferEntity,
+    application: JobApplicationEntity,
+    statuses: OfferStatus[],
+  ): void {
+    if (application.status !== JobApplicationStatus.OFFERED || !statuses.includes(offer.status)) {
+      throw new BadRequestException(OFFER_ERRORS.NOT_OPEN);
+    }
+    if (this.isExpired(offer)) throw new BadRequestException(OFFER_ERRORS.EXPIRED);
+  }
+
+  private isExpired(offer: ApplicationOfferEntity): boolean {
+    return offer.status === OfferStatus.SENT && this.toDay(offer.validUntil) < this.today();
+  }
+
+  private toTerms(offer: ApplicationOfferEntity, names: Map<string, string>): OfferTerms {
+    const ctc = Number(offer.ctc);
+    return {
+      id: offer.id,
+      version: offer.version,
+      status: offer.status,
+      isExpired: this.isExpired(offer),
+      designation: offer.designation,
+      workLocation: offer.workLocation,
+      joiningDate: this.toDay(offer.joiningDate),
+      validUntil: this.toDay(offer.validUntil),
+      isProbation: offer.isProbation,
+      probationMonths: offer.probationMonths,
+      probationNoticeDays: offer.probationNoticeDays,
+      noticePeriodDays: offer.noticePeriodDays,
+      terms: offer.terms,
+      salary: {
+        basicSalary: Number(offer.basicSalary),
+        hra: Number(offer.hra),
+        conveyanceAllowance: Number(offer.conveyanceAllowance),
+        medicalAllowance: Number(offer.medicalAllowance),
+        specialAllowance: Number(offer.specialAllowance),
+        pfApplicable: offer.pfApplicable,
+        grossSalary: Number(offer.grossSalary),
+        employeePf: Number(offer.employeePf),
+        employeeEsic: Number(offer.employeeEsic),
+        totalDeductions: Number(offer.totalDeductions),
+        netSalary: Number(offer.netSalary),
+        employerPf: Number(offer.employerPf),
+        employerEsic: Number(offer.employerEsic),
+        ctc,
+        annualCtc: ctc * MONTHS_PER_YEAR,
+      },
+      counter: offer.counter
+        ? { ...offer.counter, expectedGross: Number(offer.counter.expectedGross) }
+        : null,
+      sentAt: offer.createdAt,
+      sentByName: (offer.createdBy && names.get(offer.createdBy)) || '—',
+    };
+  }
+
+  private toEvents(offer: ApplicationOfferEntity, names: Map<string, string>): OfferEventView[] {
+    return (offer.events ?? []).map((event) => ({
+      kind: event.kind,
+      at: new Date(event.at),
+      actorType: event.actorType,
+      actorName: (event.by && names.get(event.by)) || '—',
+      note: event.note,
+    }));
+  }
+
+  /** HR users and the candidate, by id. */
+  private async actorNames(
+    offers: ApplicationOfferEntity[],
+    candidateId: string,
+  ): Promise<Map<string, string>> {
+    const names = await this.findUserNames(
+      offers.flatMap((offer) => [offer.createdBy, ...(offer.events ?? []).map((e) => e.by)]),
+    );
+    const candidate = await this.dataSource
+      .getRepository(CandidateEntity)
+      .findOne({ where: { id: candidateId }, withDeleted: true });
+    if (candidate) {
+      names.set(candidateId, `${candidate.firstName} ${candidate.lastName}`.trim());
+    }
+    return names;
+  }
+
+  private async findUserNames(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+    return await this.testService.findUserNames(ids);
+  }
+
+  private async findApplication(id: string): Promise<JobApplicationEntity> {
+    const application = await this.dataSource
+      .getRepository(JobApplicationEntity)
+      .findOne({ where: { id } });
+    if (!application) throw new NotFoundException(OFFER_ERRORS.APPLICATION_NOT_FOUND);
+    return application;
+  }
+
+  private async findOpenOffer(
+    applicationId: string,
+    offerId: string,
+    application: JobApplicationEntity,
+  ): Promise<ApplicationOfferEntity> {
+    const offer = await this.repository.findOne({ where: { id: offerId, applicationId } });
+    if (!offer) throw new NotFoundException(OFFER_ERRORS.OFFER_NOT_FOUND);
+    if (
+      application.status !== JobApplicationStatus.OFFERED ||
+      !OPEN_OFFER_STATUSES.includes(offer.status)
+    ) {
+      throw new BadRequestException(OFFER_ERRORS.NOT_OPEN);
+    }
+    return offer;
+  }
+
+  private async findCandidateOffer(
+    candidateId: string,
+    offerId: string,
+  ): Promise<ApplicationOfferEntity> {
+    const offer = await this.repository.findOne({ where: { id: offerId, candidateId } });
+    if (!offer) throw new NotFoundException(OFFER_ERRORS.OFFER_NOT_FOUND);
+    return offer;
+  }
+
+  private requireText(value: string | undefined, error: string): string {
+    const text = value?.trim();
+    if (!text) throw new BadRequestException(error);
+    return text;
+  }
+
+  private today(): string {
+    return this.dateTimeService.getTodayString();
+  }
+
+  /** A date column comes back as "YYYY-MM-DD" (or a Date with some drivers). */
+  private toDay(value: string | Date): string {
+    return typeof value === 'string'
+      ? value.slice(0, 10)
+      : this.dateTimeService.toDateString(value);
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    const { code, driverError } = (error ?? {}) as {
+      code?: string;
+      driverError?: { code?: string };
+    };
+    return code === POSTGRES_UNIQUE_VIOLATION || driverError?.code === POSTGRES_UNIQUE_VIOLATION;
+  }
+}

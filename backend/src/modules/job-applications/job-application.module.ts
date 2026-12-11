@@ -5,6 +5,7 @@ import { JobOpeningModule } from '../job-openings/job-opening.module';
 import { FilesModule } from '../common/file-upload/files.module';
 import { McqModule } from '../mcq/mcq.module';
 import { InterviewModule } from '../interviews/interview.module';
+import { OfferModule } from '../offers/offer.module';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobApplicationEventEntity } from './entities/job-application-event.entity';
 import { JobApplicationReviewService } from './job-application-review.service';
@@ -22,6 +23,7 @@ import { CandidateApplicationController } from './candidate-application.controll
     FilesModule,
     McqModule,
     InterviewModule,
+    OfferModule,
   ],
   controllers: [CandidateApplicationController, JobApplicationController],
   providers: [JobApplicationRepository, JobApplicationService, JobApplicationReviewService],
