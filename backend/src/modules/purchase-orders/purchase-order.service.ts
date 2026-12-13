@@ -85,9 +85,7 @@ export class PurchaseOrderService {
 
         // Amounts computed server-side from line items (+ GST %).
         const taxableAmount = this.round2(items.reduce((s, it) => s + Number(it.amount), 0));
-        const gstAmount = dto.gstPercentage
-          ? this.round2((taxableAmount * dto.gstPercentage) / 100)
-          : this.round2(dto.gstAmount ?? 0);
+        const gstAmount = this.round2((taxableAmount * dto.gstPercentage) / 100);
         const totalAmount = this.round2(taxableAmount + gstAmount);
 
         const created = await this.poRepository.create(
@@ -543,9 +541,8 @@ export class PurchaseOrderService {
         }
         const taxableAmount = this.round2(items.reduce((s, it) => s + Number(it.amount), 0));
         const gstPct = rest.gstPercentage ?? Number(po.gstPercentage ?? 0);
-        const gstAmount = gstPct
-          ? this.round2((taxableAmount * gstPct) / 100)
-          : this.round2(rest.gstAmount ?? Number(po.gstAmount));
+        // 0% is a real rate: GST is 0, not the old PO's GST amount.
+        const gstAmount = this.round2((taxableAmount * gstPct) / 100);
         const totalAmount = this.round2(taxableAmount + gstAmount);
 
         await this.poRepository.update(
@@ -555,7 +552,7 @@ export class PurchaseOrderService {
             poDate: rest.poDate ? new Date(rest.poDate) : undefined,
             taxableAmount,
             gstAmount,
-            gstPercentage: gstPct || null,
+            gstPercentage: gstPct,
             totalAmount,
             isSystemGenerated: items.length > 0 ? true : po.isSystemGenerated,
             updatedBy,

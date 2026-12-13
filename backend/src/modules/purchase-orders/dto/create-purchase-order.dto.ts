@@ -69,12 +69,12 @@ export class CreatePurchaseOrderDto {
   @IsOptional()
   gstAmount?: number = 0;
 
-  @ApiPropertyOptional({ description: 'GST percentage', example: 18 })
+  @ApiProperty({ description: 'GST percentage (0 allowed)', example: 18 })
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  @IsOptional()
-  gstPercentage?: number;
+  @IsNotEmpty()
+  gstPercentage: number;
 
   @ApiPropertyOptional({ description: 'Tax split for PDF', enum: ['CGST_SGST', 'IGST'] })
   @IsIn(['CGST_SGST', 'IGST'])
