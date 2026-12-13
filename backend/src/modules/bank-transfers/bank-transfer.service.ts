@@ -782,6 +782,37 @@ export class BankTransferService {
     em: EntityManager,
   ) {
     if (bt.partyType !== PartyType.PURCHASE) return;
+    const pdfData = await this.buildAdvicePdfData(bt, values, em);
+    this.paymentAdviceService.regeneratePdfAsync(id, pdfData);
+  }
+
+  /**
+   * On-demand "Regenerate advice": rebuilds the advice PDF of a PURCHASE transfer from the current
+   * data and waits for it. Same reference number and file path — only the content is refreshed.
+   */
+  async regenerateAdviceNow(id: string) {
+    const bt = await this.bankTransferRepository.findOne({ where: { id, deletedAt: IsNull() } });
+    if (!bt) throw new NotFoundException(BANK_TRANSFER_ERRORS.NOT_FOUND);
+    if (bt.partyType !== PartyType.PURCHASE) {
+      throw new BadRequestException(BANK_TRANSFER_ERRORS.ADVICE_ONLY_PURCHASE);
+    }
+
+    const pdfData = await this.buildAdvicePdfData(bt, {}, this.dataSource.manager);
+    const { referenceNumber } = await this.paymentAdviceService.regeneratePdf(id, pdfData);
+    return {
+      message: BANK_TRANSFER_RESPONSES.ADVICE_REGENERATED.replace(
+        '{referenceNumber}',
+        referenceNumber,
+      ),
+    };
+  }
+
+  /** Everything the advice PDF prints, read fresh for a transfer (values override the stored ones). */
+  private async buildAdvicePdfData(
+    bt: BankTransferEntity,
+    values: { utrNumber?: string; transferDate?: string; transferAmount?: number },
+    em: EntityManager,
+  ): Promise<PaymentAdvicePdfData> {
     const [vendor, site, bp] = await Promise.all([
       em.getRepository(VendorEntity).findOne({ where: { id: bt.vendorId } }),
       em.getRepository(SiteEntity).findOne({ where: { id: bt.siteId }, relations: ['company'] }),
@@ -790,8 +821,8 @@ export class BankTransferService {
         : Promise.resolve(null),
     ]);
 
-    // Fetch invoice + PO for reference numbers and invoice-level TDS
-    const [invoiceForPdf, poForPdf] = await Promise.all([
+    // Fetch invoice / advance + PO for reference numbers and invoice-level TDS
+    const [invoiceForPdf, poForPdf, advanceForPdf] = await Promise.all([
       bp?.invoiceId
         ? em
             .getRepository(SiteInvoiceEntity)
@@ -800,10 +831,16 @@ export class BankTransferService {
       bp?.poId
         ? em.getRepository(PurchaseOrderEntity).findOne({ where: { id: bp.poId } })
         : Promise.resolve(null),
+      // An advance booking has no invoice — the advance names the document instead.
+      bp?.advancePaymentId
+        ? em
+            .getRepository(AdvancePaymentEntity)
+            .findOne({ where: { id: bp.advancePaymentId, deletedAt: IsNull() } })
+        : Promise.resolve(null),
     ]);
 
-    this.paymentAdviceService.regeneratePdfAsync(id, {
-      referenceNumber: '', // overridden inside regeneratePdfAsync
+    return {
+      referenceNumber: '', // overridden by PaymentAdviceService with the advice's own number
       generatedAt: new Date(),
       financialYear: bt.financialYear,
       vendorName: vendor?.name ?? 'Unknown',
@@ -853,10 +890,11 @@ export class BankTransferService {
         ? String(invoiceForPdf.invoiceDate).split('T')[0]
         : null,
       poNumber: poForPdf?.poNumber ?? null,
+      advanceNumber: advanceForPdf?.advanceNumber ?? null,
       ...(bp?.sourceType === BookPaymentSourceType.GST_RELEASE
         ? gstReleaseAdviceOverrides(invoiceForPdf, Number(bp.gstAmount))
         : {}),
-    });
+    };
   }
 
   async remove(id: string, deletedBy: string) {

@@ -108,28 +108,38 @@ export class PaymentAdviceService {
   regeneratePdfAsync(bankTransferId: string, pdfData: PaymentAdvicePdfData): void {
     setImmediate(async () => {
       try {
-        const advice = await this.dataSource
-          .getRepository(PaymentAdviceEntity)
-          .findOne({ where: { bankTransferId, deletedAt: IsNull() } });
-        if (!advice) return;
-
-        const pdfKey = await this.pdfService.generate({
-          ...pdfData,
-          history: await this.historyFor(bankTransferId),
-          referenceNumber: advice.referenceNumber,
-          generatedAt: advice.generatedAt,
-          financialYear: advice.financialYear,
-        });
-
-        await this.dataSource
-          .getRepository(PaymentAdviceEntity)
-          .update({ id: advice.id }, { pdfKey });
-
-        this.logger.log(`PDF regenerated for advice ${advice.referenceNumber}`);
+        await this.regeneratePdf(bankTransferId, pdfData);
       } catch (err) {
         this.logger.error(`PDF regeneration failed for bankTransferId ${bankTransferId}: ${err}`);
       }
     });
+  }
+
+  /**
+   * Rebuilds the advice PDF of a bank transfer and waits for it — same reference number, same
+   * file path, current content. Used by the on-demand "Regenerate advice" action.
+   */
+  async regeneratePdf(
+    bankTransferId: string,
+    pdfData: PaymentAdvicePdfData,
+  ): Promise<{ referenceNumber: string; pdfKey: string }> {
+    const advice = await this.dataSource
+      .getRepository(PaymentAdviceEntity)
+      .findOne({ where: { bankTransferId, deletedAt: IsNull() } });
+    if (!advice) throw new NotFoundException(PAYMENT_ADVICE_ERRORS.NOT_FOUND);
+
+    const pdfKey = await this.pdfService.generate({
+      ...pdfData,
+      history: await this.historyFor(bankTransferId),
+      referenceNumber: advice.referenceNumber,
+      generatedAt: advice.generatedAt,
+      financialYear: advice.financialYear,
+    });
+
+    await this.dataSource.getRepository(PaymentAdviceEntity).update({ id: advice.id }, { pdfKey });
+
+    this.logger.log(`PDF regenerated for advice ${advice.referenceNumber}`);
+    return { referenceNumber: advice.referenceNumber, pdfKey };
   }
 
   /**

@@ -82,4 +82,13 @@ export class BankTransferController {
   unlock(@Param('id', ParseUUIDPipe) id: string, @GetUser('id') userId: string) {
     return this.bankTransferService.unlock(id, userId);
   }
+
+  @Post(':id/regenerate-advice')
+  @RequiredPermission('financials.payment-advices.regenerate')
+  @ApiOperation({
+    summary: 'Rebuild the payment advice PDF of a purchase bank transfer from current data',
+  })
+  regenerateAdvice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.bankTransferService.regenerateAdviceNow(id);
+  }
 }
