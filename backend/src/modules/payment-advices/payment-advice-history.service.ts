@@ -188,9 +188,11 @@ export class PaymentAdviceHistoryService {
     cutoff: Date,
   ): Promise<PaymentAdviceTransferRow[]> {
     const rows = await this.dataSource.query(
-      `SELECT bt.id, to_char(bt."transferDate", 'YYYY-MM-DD') AS "transferDate", bt."utrNumber", bt."transferAmount"
+      `SELECT bt.id, to_char(bt."transferDate", 'YYYY-MM-DD') AS "transferDate", bt."utrNumber", bt."transferAmount",
+              pa."referenceNumber" AS "adviceNumber"
          FROM bank_transfers bt
          JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+         LEFT JOIN payment_advices pa ON pa."bankTransferId" = bt.id
         WHERE ${bookingFilter}
           AND bp."deletedAt" IS NULL
           AND bt."deletedAt" IS NULL
@@ -203,6 +205,7 @@ export class PaymentAdviceHistoryService {
       id: r.id,
       transferDate: r.transferDate,
       utrNumber: r.utrNumber ?? null,
+      adviceNumber: r.adviceNumber ?? null,
       amount: num(r.transferAmount),
     }));
   }
@@ -213,6 +216,7 @@ export class PaymentAdviceHistoryService {
       date: t.transferDate,
       particulars: isCurrent ? 'Bank transfer (this payment)' : 'Bank transfer',
       reference: t.utrNumber,
+      adviceNumber: t.adviceNumber,
       amount: t.amount,
       balance: null,
       isCurrent,

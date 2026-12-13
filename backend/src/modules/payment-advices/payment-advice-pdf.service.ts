@@ -413,6 +413,7 @@ export class PaymentAdvicePdfService {
             <th>Date</th>
             <th>Particulars</th>
             <th>Reference / UTR</th>
+            <th>Advice No.</th>
             <th class="r">Amount (Rs.)</th>
             <th class="r">Balance (Rs.)</th>
           </tr>
@@ -428,11 +429,13 @@ export class PaymentAdvicePdfService {
                 const sno = r.isOpening ? '' : String(++serial);
                 const amount = r.isOpening ? '-' : fmtN(r.amount);
                 const balance = r.balance === null ? '-' : fmtN(r.balance);
+                // This payment's own advice is the document being printed.
+                const advice = r.adviceNumber ?? (r.isCurrent ? d.referenceNumber : null) ?? '-';
                 return `<tr${cls}><td>${sno}</td><td>${fmtDate(r.date)}</td><td>${
                   r.particulars
                 }</td><td>${
                   r.reference ?? '-'
-                }</td><td class="r">${amount}</td><td class="r">${balance}</td></tr>`;
+                }</td><td>${advice}</td><td class="r">${amount}</td><td class="r">${balance}</td></tr>`;
               })
               .join('');
           })()}
