@@ -5,6 +5,7 @@ import { CandidateAuthGuard } from '../candidates/guards/candidate-auth.guard';
 import { CurrentCandidate } from '../candidates/decorators/current-candidate.decorator';
 import { ApplicationOfferService } from './application-offer.service';
 import { CounterOfferDto, OfferReasonDto } from './dto';
+import { AcceptLetterDto } from '../joinings/dto';
 
 /** The signed-in candidate's offers. */
 @Public()
@@ -21,10 +22,20 @@ export class CandidateOfferController {
     return this.service.getForCandidate(candidateId, id);
   }
 
+  @Get(':id/letter')
+  @ApiOperation({ summary: 'A link to the offer letter PDF' })
+  letter(@CurrentCandidate('id') candidateId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.letterForCandidate(candidateId, id);
+  }
+
   @Post(':id/accept')
-  @ApiOperation({ summary: 'Accept the offer' })
-  accept(@CurrentCandidate('id') candidateId: string, @Param('id', ParseUUIDPipe) id: string) {
-    return this.service.accept(candidateId, id);
+  @ApiOperation({ summary: 'Accept the offer letter and the company policies' })
+  accept(
+    @CurrentCandidate('id') candidateId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AcceptLetterDto,
+  ) {
+    return this.service.accept(candidateId, id, dto);
   }
 
   @Post(':id/decline')
@@ -38,7 +49,9 @@ export class CandidateOfferController {
   }
 
   @Post(':id/counter')
-  @ApiOperation({ summary: 'Ask for a different salary or joining date' })
+  @ApiOperation({
+    summary: 'Ask for changes: salary, joining date, notice period or anything else',
+  })
   counter(
     @CurrentCandidate('id') candidateId: string,
     @Param('id', ParseUUIDPipe) id: string,

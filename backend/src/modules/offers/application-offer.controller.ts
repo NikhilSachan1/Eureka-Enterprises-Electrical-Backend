@@ -19,6 +19,16 @@ export class ApplicationOfferController {
     return this.service.listForApplication(applicationId);
   }
 
+  @Get(':offerId/letter')
+  @RequiredPermission(JOB_APPLICATION_PERMISSIONS.VIEW)
+  @ApiOperation({ summary: 'A link to the offer letter PDF of one version' })
+  letter(
+    @Param('applicationId', ParseUUIDPipe) applicationId: string,
+    @Param('offerId', ParseUUIDPipe) offerId: string,
+  ) {
+    return this.service.letterForHr(applicationId, offerId);
+  }
+
   @Post()
   @RequiredPermission(JOB_APPLICATION_PERMISSIONS.UPDATE)
   @ApiOperation({ summary: 'Send an offer (moves the application to Offered)' })

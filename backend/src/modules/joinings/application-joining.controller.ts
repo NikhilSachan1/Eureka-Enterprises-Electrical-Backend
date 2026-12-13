@@ -14,21 +14,21 @@ export class ApplicationJoiningController {
 
   @Get()
   @RequiredPermission(JOB_APPLICATION_PERMISSIONS.VIEW)
-  @ApiOperation({ summary: 'The joining letter, if sent, and what HR can do now' })
+  @ApiOperation({ summary: 'The appointment letter, if sent, and what HR can do now' })
   panel(@Param('applicationId', ParseUUIDPipe) applicationId: string) {
     return this.service.panelFor(applicationId);
   }
 
   @Get('letter')
   @RequiredPermission(JOB_APPLICATION_PERMISSIONS.VIEW)
-  @ApiOperation({ summary: 'A link to the joining letter PDF (a draft before it is sent)' })
+  @ApiOperation({ summary: 'A link to the appointment letter PDF (a draft before it is sent)' })
   letter(@Param('applicationId', ParseUUIDPipe) applicationId: string) {
     return this.service.letterForHr(applicationId);
   }
 
   @Post('letter')
   @RequiredPermission(JOB_APPLICATION_PERMISSIONS.UPDATE)
-  @ApiOperation({ summary: 'Send the joining letter of the accepted offer' })
+  @ApiOperation({ summary: 'Send the appointment letter of the accepted offer' })
   send(
     @Param('applicationId', ParseUUIDPipe) applicationId: string,
     @Body() dto: SendJoiningLetterDto,

@@ -1,4 +1,5 @@
 import { JoiningLetterData, JoiningLetterSalaryLine } from '../joining.types';
+import { LETTER_TITLES, LetterKind } from '../constants/joining.constants';
 
 const MONTHS_PER_YEAR = 12;
 
@@ -42,7 +43,7 @@ const totalRow = (label: string, monthly: number): string => `
 
 const probationText = (data: JoiningLetterData): string => {
   if (!data.isProbation || !data.probationMonths) {
-    return `Your appointment is confirmed from your date of joining, without a probation period.
+    return `Your employment is confirmed from your date of joining, without a probation period.
       Either side may end the employment by giving <strong>${plural(
         data.noticePeriodDays,
         'day',
@@ -85,19 +86,77 @@ const letterhead = (data: JoiningLetterData): string => `
     </div>
   </div>`;
 
-/** The joining letter, page one, and the salary annexure, page two: the same look as the FnF letters. */
+/** The opening paragraph: an offer invites, an appointment confirms. */
+const openingText = (
+  data: JoiningLetterData,
+  designation: string,
+  location: string | null,
+): string => {
+  const company = `<strong>${escapeHtml(data.companyName)}</strong>`;
+  const at = location ? `, based at <strong>${location}</strong>` : '';
+  if (data.kind === LetterKind.OFFER) {
+    const validity = data.validUntil
+      ? ` This offer is valid until <strong>${data.validUntil}</strong>. Please accept it, or ask for
+      changes, on the careers portal by then.`
+      : '';
+    return `We are pleased to offer you the position of <strong>${designation}</strong> with
+      ${company}${at}, on the terms set out below. Your date of joining will be
+      <strong>${data.joiningDate}</strong>.${validity}`;
+  }
+  return `Further to your acceptance of our offer, we are pleased to appoint you as
+      <strong>${designation}</strong> with ${company}${at}, on the terms set out below, with effect
+      from <strong>${data.joiningDate}</strong>, your date of joining.`;
+};
+
+/** Free text HR added to the offer: kept as written, line by line. */
+const otherTermsText = (text: string): string =>
+  escapeHtml(text)
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .join('<br>');
+
+/** Annexure B: every active policy section, in order. The HTML was cleaned when it was saved. */
+const policyAnnexure = (data: JoiningLetterData): string =>
+  data.policies.length
+    ? `
+  <div class="page-break"></div>
+  ${letterhead(data)}
+  <div class="title">Annexure B · Company Policies</div>
+  <p class="fine-print policy-intro">
+    These policies form part of this letter. The current version is always available in the
+    ERP under Company Policy.
+  </p>
+  ${data.policies
+    .map(
+      (policy, index) => `
+  <div class="policy">
+    <div class="section-title">${index + 1}. ${escapeHtml(policy.title)}</div>
+    <div class="policy-content">${policy.content}</div>
+  </div>`,
+    )
+    .join('')}`
+    : '';
+
+/**
+ * The offer letter or the appointment letter: page one, the salary annexure, then the company
+ * policies. The same look as the FnF letters.
+ */
 export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
   const name = escapeHtml(data.candidateName);
   const firstName = escapeHtml(data.candidateFirstName);
   const designation = escapeHtml(data.designation);
   const location = data.workLocation ? escapeHtml(data.workLocation) : null;
+  const title = LETTER_TITLES[data.kind];
+  const annexures = data.policies.length
+    ? 'this letter, its salary annexure (Annexure A) and the company policies (Annexure B)'
+    : 'this letter and its salary annexure (Annexure A)';
   return `
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Joining Letter</title>
+  <title>${title}</title>
   <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -267,6 +326,21 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
 
     .fine-print { font-size: 10px; color: #5a6c7d; margin-top: 10px; }
 
+    .policy-intro { margin: 0 0 4px; }
+    .policy { break-inside: auto; }
+    .policy .section-title { margin-top: 14px; break-after: avoid; }
+    .policy-content { font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+    .policy-content p { margin: 0 0 5px; }
+    .policy-content ul, .policy-content ol { margin: 3px 0 6px; padding-left: 18px; }
+    .policy-content li { margin-bottom: 3px; }
+    .policy-content h1, .policy-content h2, .policy-content h3 {
+      font-size: 12px; color: #1a3a5c; margin: 6px 0 4px;
+    }
+    .policy-content strong { color: #1a3a5c; }
+    .policy-content .ql-align-center { text-align: center; }
+    .policy-content .ql-align-right { text-align: right; }
+    .policy-content .ql-align-justify { text-align: justify; }
+
     .watermark {
       position: fixed;
       bottom: 30px;
@@ -282,7 +356,7 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
 
   ${data.isDraft ? '<div class="draft-banner">Draft · for HR review · not sent</div>' : ''}
 
-  <div class="title">Joining Letter</div>
+  <div class="title">${title}</div>
 
   <div class="addressee">
     <div class="name">${name}</div>
@@ -294,12 +368,7 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
     <p class="salutation">Dear ${firstName},</p>
 
     <p>
-      Further to your acceptance of our offer, we are pleased to appoint you as
-      <strong>${designation}</strong> with <strong>${escapeHtml(data.companyName)}</strong>${
-    location ? `, based at <strong>${location}</strong>` : ''
-  }, on the terms set out below. Please report on <strong>${
-    data.joiningDate
-  }</strong>, which will be your date of joining.
+      ${openingText(data, designation, location)}
     </p>
 
     <div class="key-details">
@@ -346,11 +415,20 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
         previous employment documents for verification, along with two passport-size photographs.
       </li>
       <li>
-        <span class="term-title">Conduct.</span>
+        <span class="term-title">Conduct and policies.</span>
         You will follow the rules, policies and code of conduct of the company as they stand
-        from time to time, and keep all company information confidential during and after your
-        employment.
-      </li>
+        from time to time${
+          data.policies.length ? ' (the current policies are given in Annexure B)' : ''
+        }, and keep all company information confidential during and after your employment.
+      </li>${
+        data.otherTerms
+          ? `
+      <li>
+        <span class="term-title">Other terms.</span>
+        ${otherTermsText(data.otherTerms)}
+      </li>`
+          : ''
+      }
     </ol>
 
     <p>
@@ -372,7 +450,7 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
     <div class="acceptance-title">Acceptance</div>
     ${
       data.acceptance
-        ? `<div>I have read and accept the terms of this letter and its annexure.</div>
+        ? `<div>I have read and accept the terms of ${annexures}.</div>
     <div class="acceptance-stamp">Accepted electronically by ${escapeHtml(
       data.acceptance.name,
     )} on ${data.acceptance.at}</div>`
@@ -446,6 +524,8 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
     PF and ESIC are worked out under the payroll rules in force on the date of this letter and
     may change with the law. Income tax is deducted at source as applicable.
   </p>
+
+  ${policyAnnexure(data)}
 
   <div class="watermark">This is a computer-generated document</div>
 </body>

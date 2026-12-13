@@ -4,7 +4,12 @@ import { FilesService } from '../common/file-upload/files.service';
 import { UtilityService } from 'src/utils/utility/utility.service';
 import { COMPANY_DETAILS } from 'src/utils/master-constants/master-constants';
 import { CandidateProfileEntity } from '../candidates/entities/candidate-profile.entity';
-import { JOINING_ERRORS, JOINING_LETTER } from './constants/joining.constants';
+import {
+  JOINING_ERRORS,
+  JOINING_LETTER,
+  LETTER_FILES,
+  LetterKind,
+} from './constants/joining.constants';
 import { getJoiningLetterTemplate } from './documents/joining-letter.template';
 import {
   JoiningLetterData,
@@ -16,7 +21,10 @@ import {
 const IST = 'Asia/Kolkata';
 const MONTHS_PER_YEAR = 12;
 
-/** Builds the joining letter PDF (letter and salary annexure), stores it and hands out links. */
+/**
+ * Builds the offer and appointment letter PDFs (letter, salary annexure, company policies),
+ * stores them and hands out links.
+ */
 @Injectable()
 export class JoiningLetterService {
   private readonly logger = new Logger(JoiningLetterService.name);
@@ -29,8 +37,9 @@ export class JoiningLetterService {
   /** Renders the letter and stores it; returns the file key. */
   async create(source: JoiningLetterSource, applicationId: string): Promise<string> {
     const pdf = await this.render(getJoiningLetterTemplate(this.toData(source)));
-    const name = source.isDraft ? JOINING_LETTER.DRAFT_FILE_NAME : JOINING_LETTER.FILE_NAME;
-    const key = `${JOINING_LETTER.STORAGE_PATH}/${applicationId}/${Date.now()}-${name}.pdf`;
+    const files = LETTER_FILES[source.kind];
+    const name = source.isDraft ? files.draftFileName : files.fileName;
+    const key = `${files.storagePath}/${applicationId}/${Date.now()}-${name}.pdf`;
     return await this.filesService.uploadFile(pdf, key, JOINING_LETTER.MIME_TYPE);
   }
 
@@ -38,7 +47,14 @@ export class JoiningLetterService {
     return await this.filesService.getDownloadFileUrl(key);
   }
 
-  /** "EE/JL/2026/3F2A91C0", "/R1" after the first re-issue. */
+  /** "EE/OL/2026/3F2A91C0/V2": the offer letter of one version. */
+  offerRefNumber(applicationId: string, sentAt: Date, version: number): string {
+    return `${JOINING_LETTER.OFFER_REF_PREFIX}/${sentAt.getFullYear()}/${applicationId
+      .substring(0, 8)
+      .toUpperCase()}/V${version}`;
+  }
+
+  /** "EE/AL/2026/3F2A91C0", "/R1" after the first re-issue. */
   refNumber(applicationId: string, issuedAt: Date, issueNumber: number): string {
     const base = `${JOINING_LETTER.REF_PREFIX}/${issuedAt.getFullYear()}/${applicationId
       .substring(0, 8)
@@ -54,6 +70,10 @@ export class JoiningLetterService {
     const name = `${candidate.firstName} ${candidate.lastName}`.trim();
     const ctcMonthly = money(offer.ctc);
     return {
+      kind: source.kind,
+      validUntil: source.kind === LetterKind.OFFER ? this.formatDay(offer.validUntil) : null,
+      otherTerms: offer.terms?.trim() || null,
+      policies: source.policies,
       companyName: COMPANY_DETAILS.NAME,
       companyAddress: COMPANY_DETAILS.FULL_ADDRESS,
       companyLogo: COMPANY_DETAILS.LOGO_URL,
@@ -135,10 +155,7 @@ export class JoiningLetterService {
     try {
       return await this.renderPdf(html);
     } catch (error) {
-      this.logger.error(
-        `Joining letter PDF failed: ${(error as Error).message}`,
-        (error as Error).stack,
-      );
+      this.logger.error(`Letter PDF failed: ${(error as Error).message}`, (error as Error).stack);
       throw new InternalServerErrorException(JOINING_ERRORS.LETTER_RENDER);
     }
   }

@@ -87,7 +87,7 @@ export const OFFER_ERRORS = {
   REASON_REQUIRED: 'Add a reason.',
   NOT_AMENDABLE: 'Only an accepted offer can be changed, and only before the candidate joins.',
   NO_CHANGES: 'Nothing changed. Change at least one term.',
-  MESSAGE_REQUIRED: 'Add a message for HR.',
+  MESSAGE_REQUIRED: 'Tell HR what you would like to change.',
 } as const;
 
 export const OFFER_RESPONSES = {
@@ -95,9 +95,9 @@ export const OFFER_RESPONSES = {
   REVISED: 'Revised offer sent to the candidate.',
   WITHDRAWN: 'Offer withdrawn.',
   KEPT: 'Reply sent. The offer stays as it is.',
-  ACCEPTED: 'Offer accepted. HR will share the joining details.',
+  ACCEPTED: 'Offer accepted. HR will send your appointment letter on your joining day.',
   DECLINED: 'Offer declined.',
-  COUNTERED: 'Your request was sent to HR.',
+  COUNTERED: 'Your request for changes was sent to HR.',
   AMENDED: 'Offer terms changed. The candidate sees the new terms and your reason.',
 } as const;
 

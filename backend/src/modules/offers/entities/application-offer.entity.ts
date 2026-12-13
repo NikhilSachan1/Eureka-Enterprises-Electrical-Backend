@@ -111,4 +111,8 @@ export class ApplicationOfferEntity extends BaseEntity {
 
   @Column({ type: 'jsonb', default: () => "'[]'" })
   events: OfferEventEntry[];
+
+  /** The offer letter PDF of this version; built when first opened, stamped again on acceptance. */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  letterKey: string | null;
 }

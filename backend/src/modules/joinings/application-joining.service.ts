@@ -28,7 +28,8 @@ import { UserEntity } from '../users/entities/user.entity';
 import { CreateEmployeeWithSalaryDto } from '../users/dto/create-employee-with-salary.dto';
 import { ApplicationJoiningEntity } from './entities/application-joining.entity';
 import { JoiningLetterService } from './joining-letter.service';
-import { MarkJoinedDto, SendJoiningLetterDto } from './dto';
+import { CompanyPolicyService } from '../company-policies/company-policy.service';
+import { AcceptLetterDto, MarkJoinedDto, SendJoiningLetterDto } from './dto';
 import {
   CANDIDATE_TO_EMPLOYEE_FILES,
   EMPLOYEE_TYPES_CONFIG_KEY,
@@ -43,6 +44,7 @@ import {
   JOINING_ROLES_BY_DESIGNATION,
   JoiningEventKind,
   JoiningStatus,
+  LetterKind,
   LIVE_JOINING_STATUSES,
   POSTGRES_UNIQUE_VIOLATION,
 } from './constants/joining.constants';
@@ -57,8 +59,9 @@ import {
 } from './joining.types';
 
 /**
- * Joining: HR sends the joining letter of an accepted offer, the candidate accepts it, and on the
- * joining day HR marks the joining, which makes the candidate an employee with the offer's salary.
+ * Joining: on the joining day HR releases the appointment letter of the accepted offer, the
+ * candidate accepts it (and the company policies), and HR marks the joining, which makes the
+ * candidate an employee with the offer's salary. The table keeps its old name, application_joinings.
  */
 @Injectable()
 export class ApplicationJoiningService {
@@ -71,6 +74,7 @@ export class ApplicationJoiningService {
     private readonly testService: ApplicationTestService,
     private readonly jobOpeningService: JobOpeningService,
     private readonly dateTimeService: DateTimeService,
+    private readonly companyPolicyService: CompanyPolicyService,
   ) {}
 
   // ==================== HR ====================
@@ -90,7 +94,8 @@ export class ApplicationJoiningService {
       joining: joining ? await this.toView(joining, offer, application.candidateId) : null,
       offerId: offer?.id ?? null,
       joiningDate,
-      canSend: isOffered && !!offer && !joining,
+      // Released on the joining day or later.
+      canSend: isOffered && !!offer && !joining && !isBeforeJoiningDate,
       canMarkJoined: isAccepted && !isBeforeJoiningDate,
       isBeforeJoiningDate,
       nextEmployeeId: isAccepted ? (await this.userService.getNextEmployeeId()).employeeId : null,
@@ -98,12 +103,21 @@ export class ApplicationJoiningService {
     };
   }
 
-  /** The letter goes to the candidate; it is built from the accepted offer when first opened. */
+  /**
+   * The appointment letter goes to the candidate on the joining day or later; it is built from
+   * the accepted offer when first opened.
+   */
   async send(applicationId: string, dto: SendJoiningLetterDto, userId: string) {
     const application = await this.findApplication(applicationId);
     const offer = await this.findAcceptedOffer(applicationId);
     if (application.status !== JobApplicationStatus.OFFERED || !offer) {
       throw new BadRequestException(JOINING_ERRORS.NO_ACCEPTED_OFFER);
+    }
+    const joiningDate = this.toDay(offer.joiningDate);
+    if (joiningDate > this.today()) {
+      throw new BadRequestException(
+        JOINING_ERRORS.SEND_BEFORE_JOINING_DATE(this.formatDay(joiningDate)),
+      );
     }
     if (await this.findLive(applicationId)) {
       throw new ConflictException(JOINING_ERRORS.ALREADY_SENT);
@@ -268,8 +282,12 @@ export class ApplicationJoiningService {
     return await this.letterLink(joining);
   }
 
-  /** The accepted copy carries the candidate's name and the time they accepted. */
-  async accept(candidateId: string, offerId: string) {
+  /**
+   * The accepted copy carries the candidate's name and the time they accepted. The candidate
+   * confirms they read the company policies printed in it.
+   */
+  async accept(candidateId: string, offerId: string, dto: AcceptLetterDto) {
+    if (dto.policyAccepted !== true) throw new BadRequestException(JOINING_ERRORS.POLICY_REQUIRED);
     const offer = await this.findCandidateOffer(candidateId, offerId);
     const application = await this.findApplication(offer.applicationId);
     const joining = await this.findLiveForOffer(offer);
@@ -419,12 +437,15 @@ export class ApplicationJoiningService {
     candidateId: string,
     letter: { refNumber: string; letterDate: Date; isDraft: boolean; acceptedAt: Date | null },
   ) {
-    const [candidate, profile, labels] = await Promise.all([
+    const [candidate, profile, labels, policies] = await Promise.all([
       this.findCandidate(candidateId),
       this.dataSource.getRepository(CandidateProfileEntity).findOne({ where: { candidateId } }),
       this.jobOpeningService.getDesignationLabels(),
+      this.companyPolicyService.sectionsForLetter(),
     ]);
     return {
+      kind: LetterKind.APPOINTMENT,
+      policies,
       offer,
       candidate,
       profile,

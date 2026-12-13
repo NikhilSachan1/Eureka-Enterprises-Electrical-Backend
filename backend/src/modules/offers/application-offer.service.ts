@@ -25,6 +25,11 @@ import { ApplicationOfferEntity } from './entities/application-offer.entity';
 import { liveJoinings, reissueJoiningLetter } from '../joinings/joining.rules';
 import { CandidateOfferSummary } from '../job-applications/job-application.types';
 import { AmendOfferDto, CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
+import { AcceptLetterDto } from '../joinings/dto';
+import { JoiningLetterService } from '../joinings/joining-letter.service';
+import { JOINING_ERRORS, LetterKind } from '../joinings/constants/joining.constants';
+import { CompanyPolicyService } from '../company-policies/company-policy.service';
+import { CandidateProfileEntity } from '../candidates/entities/candidate-profile.entity';
 import {
   OFFER_AMEND_FIELD_KEYS,
   OFFER_ERRORS,
@@ -43,6 +48,7 @@ import {
   OfferEventEntry,
   OfferEventView,
   OfferHistoryEvent,
+  OfferLetterLink,
   OfferTermChange,
   OfferTerms,
 } from './offer.types';
@@ -70,7 +76,14 @@ type AmendableTerms = Pick<
 /** The terms of a version, without the answer columns. */
 type OfferValues = Omit<
   ApplicationOfferEntity,
-  keyof BaseEntity | 'applicationId' | 'candidateId' | 'version' | 'status' | 'counter' | 'events'
+  | keyof BaseEntity
+  | 'applicationId'
+  | 'candidateId'
+  | 'version'
+  | 'status'
+  | 'counter'
+  | 'events'
+  | 'letterKey'
 >;
 
 /**
@@ -87,6 +100,8 @@ export class ApplicationOfferService {
     private readonly salaryService: SalaryStructureService,
     private readonly dateTimeService: DateTimeService,
     private readonly jobOpeningService: JobOpeningService,
+    private readonly letterService: JoiningLetterService,
+    private readonly companyPolicyService: CompanyPolicyService,
   ) {}
 
   // ==================== HR ====================
@@ -295,7 +310,19 @@ export class ApplicationOfferService {
     return { message: OFFER_RESPONSES.AMENDED };
   }
 
+  /** The offer letter PDF of one version. */
+  async letterForHr(applicationId: string, offerId: string): Promise<OfferLetterLink> {
+    const offer = await this.repository.findOne({ where: { id: offerId, applicationId } });
+    if (!offer) throw new NotFoundException(OFFER_ERRORS.OFFER_NOT_FOUND);
+    return await this.letterService.link(await this.ensureLetter(offer));
+  }
+
   // ==================== Candidate ====================
+
+  async letterForCandidate(candidateId: string, offerId: string): Promise<OfferLetterLink> {
+    const offer = await this.findCandidateOffer(candidateId, offerId);
+    return await this.letterService.link(await this.ensureLetter(offer));
+  }
 
   async getForCandidate(candidateId: string, offerId: string): Promise<CandidateOfferView> {
     const offer = await this.findCandidateOffer(candidateId, offerId);
@@ -315,17 +342,29 @@ export class ApplicationOfferService {
     };
   }
 
-  async accept(candidateId: string, offerId: string) {
+  /**
+   * The candidate accepts the offer letter and confirms they read the company policies. The
+   * letter is stamped with their name and the time, and that copy is kept.
+   */
+  async accept(candidateId: string, offerId: string, dto: AcceptLetterDto) {
+    if (dto.policyAccepted !== true) throw new BadRequestException(JOINING_ERRORS.POLICY_REQUIRED);
     const offer = await this.findCandidateOffer(candidateId, offerId);
     const application = await this.findApplication(offer.applicationId);
     this.assertCanRespond(offer, application, [OfferStatus.SENT]);
+    const letterKey = await this.buildLetter(offer, new Date());
     await this.dataSource.transaction(async (em) => {
-      await this.updateWithEvent(em, offer, OfferStatus.ACCEPTED, {
-        kind: OfferEventKind.ACCEPTED,
-        actorType: ApplicationActorType.CANDIDATE,
-        by: candidateId,
-        note: null,
-      });
+      await this.updateWithEvent(
+        em,
+        offer,
+        OfferStatus.ACCEPTED,
+        {
+          kind: OfferEventKind.ACCEPTED,
+          actorType: ApplicationActorType.CANDIDATE,
+          by: candidateId,
+          note: null,
+        },
+        { letterKey },
+      );
     });
     return { message: OFFER_RESPONSES.ACCEPTED };
   }
@@ -360,7 +399,7 @@ export class ApplicationOfferService {
     return { message: OFFER_RESPONSES.DECLINED };
   }
 
-  /** Asks HR for a different salary or joining date. */
+  /** Asks HR for changes: salary, joining date, notice period, or anything else in the message. */
   async counter(candidateId: string, offerId: string, dto: CounterOfferDto) {
     const offer = await this.findCandidateOffer(candidateId, offerId);
     const application = await this.findApplication(offer.applicationId);
@@ -382,7 +421,15 @@ export class ApplicationOfferService {
           by: candidateId,
           note: message,
         },
-        { counter: { expectedGross: dto.expectedGross, joiningDate, message, at } },
+        {
+          counter: {
+            expectedGross: dto.expectedGross ?? null,
+            joiningDate,
+            noticePeriodDays: dto.noticePeriodDays ?? null,
+            message,
+            at,
+          },
+        },
       );
     });
     return { message: OFFER_RESPONSES.COUNTERED };
@@ -486,6 +533,10 @@ export class ApplicationOfferService {
             event.kind === OfferEventKind.COUNTERED ? offer.counter?.expectedGross ?? null : null,
           counterJoiningDate:
             event.kind === OfferEventKind.COUNTERED ? offer.counter?.joiningDate ?? null : null,
+          counterNoticePeriodDays:
+            event.kind === OfferEventKind.COUNTERED
+              ? offer.counter?.noticePeriodDays ?? null
+              : null,
           changes: event.changes ?? [],
         },
       })),
@@ -700,7 +751,12 @@ export class ApplicationOfferService {
         annualCtc: ctc * MONTHS_PER_YEAR,
       },
       counter: offer.counter
-        ? { ...offer.counter, expectedGross: Number(offer.counter.expectedGross) }
+        ? {
+            ...offer.counter,
+            expectedGross:
+              offer.counter.expectedGross === null ? null : Number(offer.counter.expectedGross),
+            noticePeriodDays: offer.counter.noticePeriodDays ?? null,
+          }
         : null,
       sentAt: offer.createdAt,
       sentByName: (offer.createdBy && names.get(offer.createdBy)) || '—',
@@ -716,6 +772,57 @@ export class ApplicationOfferService {
       note: event.note,
       changes: event.changes ?? [],
     }));
+  }
+
+  /** The stored letter of a version, built the first time it is opened. */
+  private async ensureLetter(offer: ApplicationOfferEntity): Promise<string> {
+    if (offer.letterKey) return offer.letterKey;
+    const acceptedAt =
+      offer.status === OfferStatus.ACCEPTED
+        ? (offer.events ?? []).reduce<Date | null>(
+            (last, event) => (event.kind === OfferEventKind.ACCEPTED ? new Date(event.at) : last),
+            null,
+          )
+        : null;
+    const key = await this.buildLetter(offer, acceptedAt);
+    await this.repository.update({ id: offer.id }, { letterKey: key });
+    return key;
+  }
+
+  /** Renders the offer letter of a version, with the policies as they stand now. */
+  private async buildLetter(
+    offer: ApplicationOfferEntity,
+    acceptedAt: Date | null,
+  ): Promise<string> {
+    const [candidate, profile, labels, policies] = await Promise.all([
+      this.dataSource
+        .getRepository(CandidateEntity)
+        .findOneOrFail({ where: { id: offer.candidateId }, withDeleted: true }),
+      this.dataSource
+        .getRepository(CandidateProfileEntity)
+        .findOne({ where: { candidateId: offer.candidateId } }),
+      this.jobOpeningService.getDesignationLabels(),
+      this.companyPolicyService.sectionsForLetter(),
+    ]);
+    return await this.letterService.create(
+      {
+        kind: LetterKind.OFFER,
+        policies,
+        offer,
+        candidate,
+        profile,
+        designationLabel: labels.get(offer.designation) ?? offer.designation,
+        refNumber: this.letterService.offerRefNumber(
+          offer.applicationId,
+          offer.createdAt,
+          offer.version,
+        ),
+        letterDate: offer.createdAt,
+        isDraft: false,
+        acceptedAt,
+      },
+      offer.applicationId,
+    );
   }
 
   /** HR users and the candidate, by id. */

@@ -19,11 +19,14 @@ export interface OfferTermChange {
   to: string | number | boolean | null;
 }
 
-/** What the candidate asked for. */
+/** What the candidate asked to change; each part is optional, the message is not. */
 export interface OfferCounter {
   /** Monthly gross wanted. */
-  expectedGross: number;
+  expectedGross: number | null;
   joiningDate: string | null;
+  /** Notice period (days, after confirmation) wanted. */
+  noticePeriodDays?: number | null;
+  /** Anything else, and why. */
   message: string;
   at: Date;
 }
@@ -96,6 +99,12 @@ export interface HrOfferView extends OfferTerms {
   canAmend: boolean;
 }
 
+/** A link to an offer letter PDF. */
+export interface OfferLetterLink {
+  url: string;
+  key: string;
+}
+
 /** The candidate's view of the current version. */
 export interface CandidateOfferView extends OfferTerms {
   jobTitle: string;
@@ -111,6 +120,7 @@ export interface OfferHistoryInfo {
   joiningDate: string;
   counterGross: number | null;
   counterJoiningDate: string | null;
+  counterNoticePeriodDays: number | null;
   /** Only for a change of terms. */
   changes: OfferTermChange[];
 }

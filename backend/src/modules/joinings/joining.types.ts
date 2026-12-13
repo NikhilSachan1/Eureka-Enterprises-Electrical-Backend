@@ -2,7 +2,8 @@ import { ApplicationOfferEntity } from '../offers/entities/application-offer.ent
 import { CandidateEntity } from '../candidates/entities/candidate.entity';
 import { CandidateProfileEntity } from '../candidates/entities/candidate-profile.entity';
 import { ApplicationActorType } from '../job-applications/constants/job-application.constants';
-import { JoiningEventKind, JoiningStatus } from './constants/joining.constants';
+import { CompanyPolicySection } from '../company-policies/company-policy.types';
+import { JoiningEventKind, JoiningStatus, LetterKind } from './constants/joining.constants';
 
 /** A step stored on the joining row; `by` is a user id for HR, the candidate id for the candidate. */
 export interface JoiningEventEntry {
@@ -98,8 +99,15 @@ export interface JoiningLetterSalaryLine {
   monthly: number;
 }
 
-/** Everything the joining letter PDF prints. */
+/** Everything the offer or appointment letter PDF prints. */
 export interface JoiningLetterData {
+  kind: LetterKind;
+  /** Offer letter only: the last day to answer. */
+  validUntil: string | null;
+  /** Benefits, conditions, documents to bring: HR's own words on the offer. */
+  otherTerms: string | null;
+  /** Annexure B. */
+  policies: CompanyPolicySection[];
   companyName: string;
   companyAddress: string;
   companyLogo: string;
@@ -131,6 +139,8 @@ export interface JoiningLetterData {
 
 /** What a letter is written from. */
 export interface JoiningLetterSource {
+  kind: LetterKind;
+  policies: CompanyPolicySection[];
   offer: ApplicationOfferEntity;
   candidate: CandidateEntity;
   profile: CandidateProfileEntity | null;

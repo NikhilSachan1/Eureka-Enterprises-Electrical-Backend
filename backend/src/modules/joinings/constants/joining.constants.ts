@@ -47,13 +47,39 @@ export const JOINING_LIMITS = {
   NOTE_MAX_LENGTH: 2000,
 } as const;
 
+/** The two letters built from an offer: the offer letter, then the appointment letter. */
+export enum LetterKind {
+  OFFER = 'OFFER',
+  APPOINTMENT = 'APPOINTMENT',
+}
+
+export const LETTER_TITLES: Readonly<Record<LetterKind, string>> = {
+  [LetterKind.OFFER]: 'Offer Letter',
+  [LetterKind.APPOINTMENT]: 'Appointment Letter',
+};
+
+/** Where each kind of letter is stored and how it is named. */
+export const LETTER_FILES: Readonly<
+  Record<LetterKind, { storagePath: string; fileName: string; draftFileName: string }>
+> = {
+  [LetterKind.OFFER]: {
+    storagePath: 'offer-letters',
+    fileName: 'offer-letter',
+    draftFileName: 'offer-letter-draft',
+  },
+  [LetterKind.APPOINTMENT]: {
+    storagePath: 'appointment-letters',
+    fileName: 'appointment-letter',
+    draftFileName: 'appointment-letter-draft',
+  },
+};
+
 export const JOINING_LETTER = {
-  /** "EE/JL/2026/3F2A91C0", then "/R1", "/R2" for each re-issue. */
-  REF_PREFIX: 'EE/JL',
+  /** "EE/AL/2026/3F2A91C0", then "/R1", "/R2" for each re-issue. */
+  REF_PREFIX: 'EE/AL',
+  /** "EE/OL/2026/3F2A91C0/V2": one per offer version. */
+  OFFER_REF_PREFIX: 'EE/OL',
   DRAFT_REF: 'DRAFT',
-  STORAGE_PATH: 'joining-letters',
-  FILE_NAME: 'joining-letter',
-  DRAFT_FILE_NAME: 'joining-letter-draft',
   MIME_TYPE: 'application/pdf',
 } as const;
 
@@ -80,17 +106,20 @@ export const CANDIDATE_TO_EMPLOYEE_FILES: Readonly<Partial<Record<CandidateDocum
     [CandidateDocumentType.DEGREE_CERTIFICATE]: 'degreeDoc',
   };
 
-/** The accepted joining letter is filed on the employee as their offer letter. */
+/** The accepted appointment letter is filed on the employee as their offer letter. */
 export const JOINING_LETTER_EMPLOYEE_FILE = 'offerLetterDoc';
 
 export const JOINING_ERRORS = {
   APPLICATION_NOT_FOUND: 'Application not found.',
-  LETTER_RENDER: 'Could not build the joining letter PDF. Please try again or contact support.',
-  NOT_FOUND: 'No joining letter has been sent for this offer.',
-  NO_ACCEPTED_OFFER: 'The joining letter goes out once the candidate has accepted the offer.',
-  ALREADY_SENT: 'A joining letter has already been sent for this application.',
-  NOT_SENT: 'This joining letter is not waiting for your acceptance.',
-  NOT_ACCEPTED: 'The candidate has not accepted the joining letter yet.',
+  LETTER_RENDER: 'Could not build the letter PDF. Please try again or contact support.',
+  NOT_FOUND: 'No appointment letter has been sent for this offer.',
+  NO_ACCEPTED_OFFER: 'The appointment letter goes out once the candidate has accepted the offer.',
+  ALREADY_SENT: 'An appointment letter has already been sent for this application.',
+  NOT_SENT: 'This appointment letter is not waiting for your acceptance.',
+  NOT_ACCEPTED: 'The candidate has not accepted the appointment letter yet.',
+  SEND_BEFORE_JOINING_DATE: (joiningOn: string) =>
+    `The appointment letter is released on the joining day (${joiningOn}) or later. Change the joining date first if the candidate joins earlier.`,
+  POLICY_REQUIRED: 'Please confirm that you have read the company policies.',
   BEFORE_JOINING_DATE: (joiningOn: string) =>
     `The joining date is ${joiningOn}. Mark the joining on or after that day, or change the joining date first.`,
   ALREADY_EMPLOYEE: 'An employee with this email already exists.',
@@ -101,8 +130,8 @@ export const JOINING_ERRORS = {
 } as const;
 
 export const JOINING_RESPONSES = {
-  SENT: 'Joining letter sent to the candidate.',
-  ACCEPTED: 'Joining letter accepted. See you on your joining day!',
+  SENT: 'Appointment letter sent to the candidate.',
+  ACCEPTED: 'Appointment letter accepted. Welcome aboard!',
   JOINED: (employeeId: string) => `Joining confirmed. Employee code ${employeeId} created.`,
 } as const;
 

@@ -6,6 +6,7 @@ import { UsersModule } from '../users/user.module';
 import { McqModule } from '../mcq/mcq.module';
 import { CandidateModule } from '../candidates/candidate.module';
 import { JobOpeningModule } from '../job-openings/job-opening.module';
+import { CompanyPolicyModule } from '../company-policies/company-policy.module';
 import { ApplicationJoiningEntity } from './entities/application-joining.entity';
 import { ApplicationJoiningService } from './application-joining.service';
 import { JoiningLetterService } from './joining-letter.service';
@@ -22,9 +23,10 @@ import { CandidateJoiningController } from './candidate-joining.controller';
     McqModule,
     CandidateModule,
     JobOpeningModule,
+    CompanyPolicyModule,
   ],
   controllers: [ApplicationJoiningController, CandidateJoiningController],
   providers: [ApplicationJoiningService, JoiningLetterService],
-  exports: [ApplicationJoiningService],
+  exports: [ApplicationJoiningService, JoiningLetterService],
 })
 export class JoiningModule {}
