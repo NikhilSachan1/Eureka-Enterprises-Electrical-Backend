@@ -685,6 +685,21 @@ export class SalaryStructureService {
    * Full-month deductions, net and CTC of a structure under the payroll rules in force on its
    * effective date (the payroll itself is always worked out by the payroll engine).
    */
+  /** PF, ESIC, take-home and CTC for a salary not saved yet (e.g. a job offer), under the rules on a date. */
+  async estimateFor(
+    components: {
+      basic: number;
+      hra: number;
+      conveyanceAllowance: number;
+      medicalAllowance: number;
+      specialAllowance: number;
+    },
+    pfApplicable: boolean,
+    onDate: string,
+  ): Promise<SalaryEstimate> {
+    return estimateMonthlySalary(components, pfApplicable, await this.rulesOn(onDate));
+  }
+
   private async estimate(structure: Partial<SalaryStructureEntity>): Promise<SalaryEstimate> {
     const date = this.dateTimeService.toDateString(structure.effectiveFrom ?? new Date());
     const rules = await this.rulesOn(date);
