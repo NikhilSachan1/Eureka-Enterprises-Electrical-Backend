@@ -69,13 +69,19 @@ export class AdvancePaymentRepository {
   }
 
   /**
-   * Total of APPROVED advances on a PO. This is the figure the PO-headroom check consumes, so it
-   * deliberately ignores PENDING and REJECTED rows — a pending advance has not committed anything.
+   * Balance (amount − settledAmount) of APPROVED advances on a PO — the figure the PO-headroom
+   * check consumes. PENDING and REJECTED rows are ignored: a pending advance has committed nothing.
+   * The settled part is already inside the invoices it was settled into, so counting the full
+   * amount would count it twice.
    */
-  async sumApprovedByPo(poId: string, em?: EntityManager, excludeId?: string): Promise<number> {
+  async sumUnsettledApprovedByPo(
+    poId: string,
+    em?: EntityManager,
+    excludeId?: string,
+  ): Promise<number> {
     const qb = this.repo(em)
       .createQueryBuilder('ap')
-      .select('COALESCE(SUM(ap.amount), 0)', 'total')
+      .select('COALESCE(SUM(ap.amount - ap."settledAmount"), 0)', 'total')
       .where('ap."poId" = :poId', { poId })
       .andWhere('ap."deletedAt" IS NULL')
       .andWhere(`ap."approvalStatus" = 'APPROVED'`);
@@ -86,6 +92,49 @@ export class AdvancePaymentRepository {
 
     const row = await qb.getRawOne<{ total: string }>();
     return Number(row?.total ?? 0);
+  }
+
+  /**
+   * Money actually transferred to the vendor for an advance: bank transfers on its (live, not
+   * rejected) advance book payments. Only this much of an advance can be settled — settling an
+   * amount still waiting for a bank transfer would reduce the invoice for money the vendor has not
+   * received.
+   */
+  async sumPaidByAdvance(advancePaymentId: string, em?: EntityManager): Promise<number> {
+    const rows: { total: string }[] = await (em ?? this.repo().manager).query(
+      `SELECT COALESCE(SUM(bt."transferAmount"), 0) AS total
+         FROM bank_transfers bt
+         JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+        WHERE bp."advancePaymentId" = $1
+          AND bp."deletedAt" IS NULL
+          AND bp."approvalStatus" <> 'REJECTED'
+          AND bt."deletedAt" IS NULL
+          AND bt."approvalStatus" <> 'REJECTED'`,
+      [advancePaymentId],
+    );
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  /**
+   * What approved invoices on a PO still owe — net payable less advances settled and payments
+   * booked. An advance can be settled against this, so it is room an advance may use.
+   */
+  async sumOpenInvoiceDueByPo(poId: string, em?: EntityManager): Promise<number> {
+    const rows: { total: string }[] = await (em ?? this.repo().manager).query(
+      `SELECT COALESCE(SUM(GREATEST(
+                CASE WHEN i."isGstHold"
+                     THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0)
+                     ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0)
+                END
+                - COALESCE(i."advanceSettledAmount", 0) - COALESCE(i."bookedTotal", 0), 0)), 0) AS total
+         FROM site_invoices i
+        WHERE i."poId" = $1
+          AND i."partyType" = 'PURCHASE'
+          AND i."approvalStatus" = 'APPROVED'
+          AND i."deletedAt" IS NULL`,
+      [poId],
+    );
+    return Number(rows[0]?.total ?? 0);
   }
 
   /**

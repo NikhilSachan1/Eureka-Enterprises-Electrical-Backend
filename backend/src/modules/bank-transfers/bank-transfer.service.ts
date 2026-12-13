@@ -32,7 +32,7 @@ import {
 import type { PaymentAdvicePdfData } from 'src/modules/payment-advices/payment-advice-pdf.service';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
-import { roundInr } from 'src/modules/common/financials/amount-format.helper';
+import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
 import { SiteInvoiceEntity } from 'src/modules/site-invoices/entities/site-invoice.entity';
 import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/advance-payment.entity';
 import { BookPaymentEntity } from 'src/modules/book-payments/entities/book-payment.entity';
@@ -857,6 +857,35 @@ export class BankTransferService {
 
       if (bt.isLocked) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.LOCKED);
+      }
+
+      // An advance can only be settled up to what was transferred for it. Removing this transfer
+      // must not leave more settled than paid — the settlement has to be reversed first.
+      if (bt.bookPaymentId) {
+        const [adv]: { advanceNumber: string; settled: string; paid: string }[] = await em.query(
+          `SELECT ap."advanceNumber", ap."settledAmount" AS settled,
+                  (SELECT COALESCE(SUM(t."transferAmount"), 0)
+                     FROM bank_transfers t
+                     JOIN book_payments b ON b.id = t."bookPaymentId"
+                    WHERE b."advancePaymentId" = ap.id
+                      AND b."deletedAt" IS NULL AND b."approvalStatus" <> 'REJECTED'
+                      AND t."deletedAt" IS NULL AND t."approvalStatus" <> 'REJECTED') AS paid
+             FROM book_payments bp
+             JOIN advance_payments ap ON ap.id = bp."advancePaymentId"
+            WHERE bp.id = $1`,
+          [bt.bookPaymentId],
+        );
+        if (
+          adv &&
+          roundInr(Number(adv.settled)) > roundInr(Number(adv.paid) - Number(bt.transferAmount))
+        ) {
+          throw new BadRequestException(
+            BANK_TRANSFER_ERRORS.ADVANCE_SETTLED_ON_TRANSFER.replace(
+              '{advanceNumber}',
+              adv.advanceNumber,
+            ).replace('{settled}', formatInr(Number(adv.settled))),
+          );
+        }
       }
 
       // Cascade soft-delete payment advice if it exists

@@ -13,7 +13,14 @@ export const INVOICE_ERRORS = {
   SETTLE_NO_DUE:
     'This invoice has nothing left to settle — its net payable of {netPayable} is already covered by advances and booked payments.',
   SETTLE_EXCEEDS_DUE: 'Only {due} is due on this invoice. You entered {requested}.',
+  SETTLE_ADVANCE_NOT_PAID:
+    'Advance {advanceNumber} has not been paid to the vendor yet — its bank transfer is pending. It can be settled only after the money is transferred.',
+  SETTLE_EXCEEDS_PAID:
+    'Only {paid} of advance {advanceNumber} has been transferred to the vendor, so at most {settleable} can be settled now. You entered {requested}.',
   SETTLEMENT_NOT_FOUND: 'No settlement found to reverse for this invoice.',
+  /** Book-payment dropdown reason; same rule as BOOK_PAYMENT_ERRORS.PO_HAS_UNSETTLED_ADVANCE. */
+  BOOK_BLOCKED_UNSETTLED_ADVANCE:
+    'Settle advance first — {balance} of advance on this PO is not settled yet ({advances}). Pay it (bank transfer) if pending, settle it, then book',
   CANNOT_UNLOCK_HAS_SETTLEMENTS:
     'This invoice has {count} advance settlement(s) totalling {amount}. Remove them first — unlocking would let the amount change while the settlement still points at the old figure.',
 
