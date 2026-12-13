@@ -29,6 +29,7 @@ import {
   MCQ_RESPONSES,
   McqAnswerType,
   McqAutoSubmitReason,
+  MCQ_TAB_SWITCH_LIMIT,
   OPEN_TEST_STATUSES,
   POSTGRES_UNIQUE_VIOLATION,
   SCORED_TEST_STATUSES,
@@ -343,6 +344,15 @@ export class ApplicationTestService {
     return !!skip && (!latest || skip.createdAt > latest.sentAt);
   }
 
+  /** The MCQ stage is over: a test was passed, or HR skipped the test. Interviews come after it. */
+  async isTestCleared(applicationId: string): Promise<boolean> {
+    const [passed, skipped] = await Promise.all([
+      this.hasPassedTest(applicationId),
+      this.isTestSkipped(applicationId),
+    ]);
+    return passed || skipped;
+  }
+
   async hasPassedTest(applicationId: string): Promise<boolean> {
     return (
       (await this.repository.count({
@@ -376,28 +386,26 @@ export class ApplicationTestService {
   }
 
   /** The latest test that was not cancelled, per application. */
+  /** Every test of each application, cancelled ones included, newest first. */
   async summariesForApplications(
     applicationIds: string[],
-  ): Promise<Map<string, CandidateTestSummary>> {
+  ): Promise<Map<string, CandidateTestSummary[]>> {
     if (!applicationIds.length) return new Map();
     const tests = await this.finalizeExpired(
       await this.repository.find({
-        where: {
-          applicationId: In(applicationIds),
-          status: Not(ApplicationTestStatus.CANCELLED),
-        },
+        where: { applicationId: In(applicationIds) },
         order: { sentAt: 'DESC' },
       }),
     );
     const names = await this.findUserNames(tests.flatMap((test) => this.actorIds(test)));
-    // Newest first, so the first test seen for an application is its latest.
-    const latest = new Map<string, CandidateTestSummary>();
+    const grouped = new Map<string, CandidateTestSummary[]>();
     tests.forEach((test) => {
-      if (!latest.has(test.applicationId)) {
-        latest.set(test.applicationId, this.toSummary(test, names));
-      }
+      grouped.set(test.applicationId, [
+        ...(grouped.get(test.applicationId) ?? []),
+        this.toSummary(test, names),
+      ]);
     });
-    return latest;
+    return grouped;
   }
 
   // ==================== Shared with the candidate side ====================
@@ -429,6 +437,29 @@ export class ApplicationTestService {
             at: actedAt,
           }
         : null,
+      submittedAt: test.submittedAt,
+      isAutoSubmitted: test.isAutoSubmitted,
+      autoSubmitReason: test.autoSubmitReason,
+      tabSwitchCount: test.tabSwitchCount ?? 0,
+      tabSwitchLimit: MCQ_TAB_SWITCH_LIMIT,
+      startedAt: test.startedAt,
+      decision: actedAt
+        ? {
+            status: test.cancelledAt
+              ? ApplicationTestStatus.CANCELLED
+              : test.resultChanges?.[0]?.from ?? test.status,
+            note: test.note,
+            byName: (test.decidedBy && names.get(test.decidedBy)) || '—',
+            at: actedAt,
+          }
+        : null,
+      resultChanges: (test.resultChanges ?? []).map((change) => ({
+        from: change.from,
+        to: change.to,
+        reason: change.reason,
+        byName: names.get(change.by) ?? '—',
+        at: new Date(change.at),
+      })),
     };
   }
 

@@ -9,20 +9,26 @@ import { JobOpeningService } from '../job-openings/job-opening.service';
 import { JobOpeningSummary } from '../job-openings/job-opening.types';
 import { JobApplicationRepository } from './job-application.repository';
 import { JobApplicationEntity } from './entities/job-application.entity';
+import { JobApplicationEventEntity } from './entities/job-application-event.entity';
+import { JobApplicationSkipEntity } from './entities/job-application-skip.entity';
 import { DataSource } from 'typeorm';
 import { ApplicationTestService } from '../mcq/application-test.service';
 import { CandidateTestSummary } from '../mcq/mcq.types';
+import { ApplicationTestStatus } from '../mcq/constants/mcq.constants';
 import { ApplicationInterviewService } from '../interviews/application-interview.service';
 import { CandidateInterviewView } from '../interviews/interview.types';
+import { InterviewStatus } from '../interviews/constants/interview.constants';
 import { ApplicationOfferService } from '../offers/application-offer.service';
 import {
   ACTIVE_STATUSES,
   ApplicationActorType,
+  ApplicationSkipStage,
   IN_REVIEW_STATUSES,
   JobApplicationStatus,
   JOB_APPLICATION_ERRORS,
   JOB_APPLICATION_RESPONSES,
   POSTGRES_UNIQUE_VIOLATION,
+  SKIP_NOTE_WINDOW_MS,
   WITHDRAWABLE_STATUSES,
 } from './constants/job-application.constants';
 import {
@@ -50,16 +56,26 @@ export class JobApplicationService {
       ...new Set(applications.map((application) => application.jobOpeningId)),
     ]);
     const ids = applications.map((application) => application.id);
-    const [tests, notes, interviews, offers] = await Promise.all([
+    const [tests, events, skips, interviews, offers] = await Promise.all([
       this.testService.summariesForApplications(ids),
-      this.repository.findHrNotes(ids),
+      this.repository.findEventsFor(ids),
+      this.repository.findSkipsFor(ids),
       this.interviewService.candidateViewsFor(ids),
       this.offerService.candidateSummariesFor(applications),
     ]);
+    const allEvents = [...events.values()].flat();
+    const allSkips = [...skips.values()].flat();
     const names = await this.repository.findActorNames(
-      [],
-      [...notes.values()].flat().map((event) => event.actorId),
+      [candidateId],
+      [
+        ...allEvents
+          .filter((event) => event.actorType === ApplicationActorType.HR)
+          .map((event) => event.actorId),
+        ...allSkips.map((skip) => skip.createdBy).filter((by): by is string => !!by),
+      ],
     );
+    const nameOf = (event: JobApplicationEventEntity): string =>
+      event.actorType === ApplicationActorType.SYSTEM ? '' : names.get(event.actorId) ?? '—';
     const records = applications.flatMap((application) => {
       const job = jobs.get(application.jobOpeningId);
       return job
@@ -67,16 +83,13 @@ export class JobApplicationService {
             this.toView(
               application,
               job,
-              tests.get(application.id) ?? null,
+              tests.get(application.id) ?? [],
               interviews.get(application.id) ?? [],
               offers.get(application.id) ?? null,
-              (notes.get(application.id) ?? []).map((event) => ({
-                fromStatus: event.fromStatus,
-                status: event.toStatus,
-                note: event.note ?? '',
-                byName: names.get(event.actorId) ?? '—',
-                at: event.createdAt,
-              })),
+              events.get(application.id) ?? [],
+              skips.get(application.id) ?? [],
+              nameOf,
+              (skip) => (skip.createdBy && names.get(skip.createdBy)) || '—',
             ),
           ]
         : [];
@@ -171,11 +184,36 @@ export class JobApplicationService {
   private toView(
     application: JobApplicationEntity,
     job: JobOpeningSummary,
-    test: CandidateTestSummary | null,
+    tests: CandidateTestSummary[],
     interviews: CandidateInterviewView[],
     offer: CandidateApplicationView['offer'],
-    hrMessages: CandidateApplicationView['hrMessages'],
+    events: JobApplicationEventEntity[],
+    skips: JobApplicationSkipEntity[],
+    nameOf: (event: JobApplicationEventEntity) => string,
+    skipByName: (skip: JobApplicationSkipEntity) => string,
   ): CandidateApplicationView {
+    const test = tests.find((t) => t.status !== ApplicationTestStatus.CANCELLED) ?? null;
+    // Skipping interviews from Shortlisted also writes a status change with the same reason;
+    // the skip already shows it, so that note is left out of HR's messages.
+    const isSkipNote = (event: JobApplicationEventEntity): boolean =>
+      skips.some(
+        (skip) =>
+          skip.reason === event.note &&
+          Math.abs(skip.createdAt.getTime() - event.createdAt.getTime()) < SKIP_NOTE_WINDOW_MS,
+      );
+    const hrMessages = events
+      .filter(
+        (event) =>
+          event.actorType === ApplicationActorType.HR && !!event.note && !isSkipNote(event),
+      )
+      .reverse()
+      .map((event) => ({
+        fromStatus: event.fromStatus,
+        status: event.toStatus,
+        note: event.note ?? '',
+        byName: nameOf(event),
+        at: event.createdAt,
+      }));
     return {
       id: application.id,
       status: application.status,
@@ -185,10 +223,41 @@ export class JobApplicationService {
       canWithdraw: WITHDRAWABLE_STATUSES.includes(application.status),
       job,
       test,
+      tests,
       interviews,
       hrMessages,
       offer,
+      timeline: events.map((event) => ({
+        fromStatus: event.fromStatus,
+        status: event.toStatus,
+        actorType: event.actorType,
+        byName: nameOf(event),
+        at: event.createdAt,
+      })),
+      skips: skips.map((skip) => ({
+        stage: skip.stage,
+        isActive: this.isSkipActive(skip, skips, test, interviews),
+        reason: skip.reason,
+        byName: skipByName(skip),
+        at: skip.createdAt,
+      })),
     };
+  }
+
+  /** Same rule as the API: the newest skip of its stage, after the latest test sent or round made. */
+  private isSkipActive(
+    skip: JobApplicationSkipEntity,
+    skips: JobApplicationSkipEntity[],
+    test: CandidateTestSummary | null,
+    interviews: CandidateInterviewView[],
+  ): boolean {
+    const newest = skips.filter((other) => other.stage === skip.stage).at(-1);
+    if (newest !== skip) return false;
+    const after = (at: Date | undefined): boolean =>
+      !at || skip.createdAt.getTime() > new Date(at).getTime();
+    if (skip.stage === ApplicationSkipStage.TEST) return after(test?.sentAt);
+    const round = interviews.filter((r) => r.status !== InterviewStatus.CANCELLED).at(-1);
+    return after(round?.createdAt);
   }
 
   private summarise(applications: JobApplicationEntity[]): CandidateApplicationSummary {

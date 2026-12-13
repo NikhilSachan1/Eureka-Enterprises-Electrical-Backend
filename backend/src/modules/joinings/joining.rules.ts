@@ -85,11 +85,11 @@ export const cancelJoiningLetter = async (
   );
 };
 
-/** The live letter's status of each application, for the candidate's application cards. */
-export const liveJoiningStatuses = async (
+/** The live letter of each application, for the candidate's application cards. */
+export const liveJoinings = async (
   em: EntityManager,
   applicationIds: string[],
-): Promise<Map<string, JoiningStatus>> => {
+): Promise<Map<string, ApplicationJoiningEntity>> => {
   if (!applicationIds.length) return new Map();
   const rows = await em.getRepository(ApplicationJoiningEntity).find({
     where: {
@@ -97,5 +97,5 @@ export const liveJoiningStatuses = async (
       status: In([JoiningStatus.SENT, JoiningStatus.ACCEPTED, JoiningStatus.JOINED]),
     },
   });
-  return new Map(rows.map((row) => [row.applicationId, row.status]));
+  return new Map(rows.map((row) => [row.applicationId, row]));
 };

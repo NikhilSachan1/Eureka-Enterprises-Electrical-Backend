@@ -22,7 +22,7 @@ import { ApplicationTestService } from '../mcq/application-test.service';
 import { SalaryStructureService } from '../salary-structures/salary-structure.service';
 import { JobOpeningService } from '../job-openings/job-opening.service';
 import { ApplicationOfferEntity } from './entities/application-offer.entity';
-import { liveJoiningStatuses, reissueJoiningLetter } from '../joinings/joining.rules';
+import { liveJoinings, reissueJoiningLetter } from '../joinings/joining.rules';
 import { CandidateOfferSummary } from '../job-applications/job-application.types';
 import { AmendOfferDto, CounterOfferDto, OfferReasonDto, SendOfferDto } from './dto';
 import {
@@ -400,23 +400,35 @@ export class ApplicationOfferService {
       where: { applicationId: In(applications.map((application) => application.id)) },
       order: { version: 'DESC' },
     });
-    const [names, labels, joinings] = await Promise.all([
-      this.findUserNames(offers.map((offer) => offer.createdBy)),
+    const [labels, joinings] = await Promise.all([
       this.jobOpeningService.getDesignationLabels(),
-      liveJoiningStatuses(
+      liveJoinings(
         this.dataSource.manager,
         applications.map((application) => application.id),
       ),
+    ]);
+    const names = await this.findUserNames([
+      ...offers.flatMap((offer) => [offer.createdBy, ...(offer.events ?? []).map((e) => e.by)]),
+      ...[...joinings.values()].flatMap((joining) => (joining.events ?? []).map((e) => e.by)),
     ]);
     const byId = new Map(applications.map((application) => [application.id, application]));
     offers.forEach((offer) => {
       const application = byId.get(offer.applicationId);
       if (result.has(offer.applicationId) || !application) return;
+      const joining =
+        offer.status === OfferStatus.ACCEPTED ? joinings.get(offer.applicationId) : undefined;
       result.set(offer.applicationId, {
         ...this.toTerms(offer, names, labels),
         canRespond: this.canRespond(offer, application),
-        joiningStatus:
-          offer.status === OfferStatus.ACCEPTED ? joinings.get(offer.applicationId) ?? null : null,
+        joiningStatus: joining?.status ?? null,
+        events: this.toEvents(offer, names),
+        joiningEvents: (joining?.events ?? []).map((event) => ({
+          kind: event.kind,
+          at: new Date(event.at),
+          actorType: event.actorType,
+          actorName: (event.by && names.get(event.by)) || '—',
+          note: event.note,
+        })),
       });
     });
     return result;

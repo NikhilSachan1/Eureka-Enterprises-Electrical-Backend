@@ -106,6 +106,9 @@ export const SKIPPABLE_INTERVIEW_STATUSES: readonly JobApplicationStatus[] = [
 ];
 
 /** A stage HR can skip. */
+/** A skip and the status change it wrote are saved together; this tells them apart from others. */
+export const SKIP_NOTE_WINDOW_MS = 5000;
+
 export enum ApplicationSkipStage {
   TEST = 'TEST',
   INTERVIEW = 'INTERVIEW',
@@ -139,6 +142,8 @@ export const JOB_APPLICATION_PERMISSIONS = {
 } as const;
 
 export const JOB_APPLICATION_HR_ERRORS = {
+  TEST_FIRST:
+    'The MCQ test comes first: the candidate must pass it, or skip the test, before interviews.',
   INVALID_MOVE: (from: string, to: string) =>
     `An application that is ${from} cannot be moved to ${to}.`,
   NOTE_REQUIRED: 'Add a reason for rejecting this application.',

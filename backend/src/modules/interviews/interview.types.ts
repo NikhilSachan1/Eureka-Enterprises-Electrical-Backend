@@ -107,6 +107,8 @@ export interface InterviewResultNote {
 
 /** The candidate's view: no rating or feedback. */
 export interface CandidateInterviewView extends InterviewDetails {
+  /** When the round was scheduled; a skip after it is still in force. */
+  createdAt: Date;
   /** The latest reschedule. */
   rescheduled: { reason: string; byName: string; at: Date } | null;
   cancelled: { reason: string | null; byName: string | null; at: Date } | null;

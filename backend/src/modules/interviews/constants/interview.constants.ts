@@ -112,6 +112,8 @@ export const INTERVIEW_ERRORS = {
   CANNOT_SCHEDULE: 'Interviews can be scheduled only for a shortlisted application.',
   TEST_OPEN:
     'This application has an MCQ test that is not decided yet. Pass, fail or cancel it first.',
+  TEST_FIRST:
+    'The MCQ test comes first: the candidate must pass it, or HR must skip it, before interviews.',
   TEST_FAILED:
     'The candidate failed the latest MCQ test. Send a retest, correct the result, or reject the application.',
   ROUND_OPEN:

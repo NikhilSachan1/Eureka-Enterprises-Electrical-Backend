@@ -341,6 +341,13 @@ export class JobApplicationReviewService {
       if (await this.testService.isLatestTestFailed(id)) {
         throw new BadRequestException(errors.TEST_FAILED);
       }
+      // MCQ first: interviews can be skipped only after the test is passed or skipped.
+      if (
+        application.status === JobApplicationStatus.SHORTLISTED &&
+        !(await this.testService.isTestCleared(id))
+      ) {
+        throw new BadRequestException(errors.TEST_FIRST);
+      }
       if (await this.interviewService.hasOpenRound(id)) {
         throw new BadRequestException(errors.ROUND_OPEN);
       }

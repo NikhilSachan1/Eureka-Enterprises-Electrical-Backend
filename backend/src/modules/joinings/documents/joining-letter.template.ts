@@ -105,9 +105,9 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
     body {
       font-family: 'Source Sans Pro', 'Segoe UI', Arial, sans-serif;
       font-size: 12px;
-      line-height: 1.7;
+      line-height: 1.5;
       color: #2c3e50;
-      padding: 30px 45px;
+      padding: 0 10px;
       background: #fff;
     }
 
@@ -117,9 +117,9 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-bottom: 15px;
+      padding-bottom: 12px;
       border-bottom: 2px solid #1a3a5c;
-      margin-bottom: 20px;
+      margin-bottom: 14px;
     }
 
     .company-info { display: flex; align-items: center; gap: 20px; }
@@ -158,7 +158,7 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
       font-size: 16px;
       font-weight: 700;
       color: #1a3a5c;
-      margin: 18px 0 22px 0;
+      margin: 10px 0 14px 0;
       letter-spacing: 3px;
       text-transform: uppercase;
     }
@@ -172,22 +172,22 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
       margin: 8px auto 0;
     }
 
-    .addressee { margin-bottom: 15px; font-size: 12px; }
+    .addressee { margin-bottom: 10px; font-size: 12px; }
     .addressee .name { font-weight: 700; color: #1a3a5c; font-size: 13px; }
     .addressee .line { color: #5a6c7d; }
 
-    .salutation { font-weight: 600; color: #1a3a5c; margin-bottom: 12px; font-size: 13px; }
+    .salutation { font-weight: 600; color: #1a3a5c; margin-bottom: 8px; font-size: 13px; }
 
     .content { text-align: justify; }
-    .content p { margin-bottom: 12px; }
+    .content p { margin-bottom: 8px; }
     .content strong { color: #1a3a5c; font-weight: 600; }
 
-    .terms { margin: 10px 0 15px; padding-left: 18px; }
-    .terms li { margin-bottom: 8px; }
+    .terms { margin: 6px 0 8px; padding-left: 18px; }
+    .terms li { margin-bottom: 5px; }
     .terms .term-title { font-weight: 700; color: #1a3a5c; }
 
-    .key-details { margin: 15px 0; padding: 0 15px; }
-    .detail-row { display: flex; margin-bottom: 5px; font-size: 12px; }
+    .key-details { margin: 8px 0; padding: 8px 15px; background: #f8fafb; border-left: 3px solid #1a3a5c; }
+    .detail-row { display: flex; margin-bottom: 2px; font-size: 12px; }
     .detail-label { width: 170px; color: #5a6c7d; font-weight: 600; }
     .detail-value { color: #2c3e50; }
     .detail-value.highlight { font-weight: 700; color: #1a3a5c; }
@@ -200,16 +200,26 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
       font-size: 12px;
     }
 
-    .footer { margin-top: 30px; display: flex; justify-content: space-between; align-items: flex-end; }
-    .for-company { font-weight: 600; color: #1a3a5c; margin-bottom: 45px; }
+    /* Signature and acceptance side by side, never split across pages. */
+    .footer {
+      margin-top: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 24px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .for-company { font-weight: 600; color: #1a3a5c; margin-bottom: 36px; }
     .signature-block { width: 220px; }
     .signature-line { border-top: 1px solid #1a3a5c; margin-bottom: 8px; }
     .signatory-name { font-weight: 700; color: #1a3a5c; font-size: 13px; }
     .signatory-title { font-size: 11px; color: #5a6c7d; margin-top: 2px; }
 
     .acceptance {
-      margin-top: 25px;
-      padding: 12px 15px;
+      flex: 1;
+      max-width: 55%;
+      padding: 10px 14px;
       border: 1px solid #c8d3dc;
       border-radius: 4px;
     }
@@ -357,7 +367,6 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
         <div class="signatory-title">Human Resources Department</div>
       </div>
     </div>
-  </div>
 
   <div class="acceptance">
     <div class="acceptance-title">Acceptance</div>
@@ -369,6 +378,7 @@ export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
     )} on ${data.acceptance.at}</div>`
         : `<div class="acceptance-pending">To be accepted by ${name} on the careers portal.</div>`
     }
+  </div>
   </div>
 
   <div class="page-break"></div>

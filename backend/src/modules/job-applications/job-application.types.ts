@@ -1,6 +1,6 @@
-import { OfferHistoryInfo, OfferTerms } from '../offers/offer.types';
+import { OfferEventView, OfferHistoryInfo, OfferTerms } from '../offers/offer.types';
 import { JoiningHistoryInfo } from '../joinings/joining.types';
-import { JoiningStatus } from '../joinings/constants/joining.constants';
+import { JoiningEventKind, JoiningStatus } from '../joinings/constants/joining.constants';
 import { TestHistoryInfo } from '../mcq/mcq.types';
 import {
   ApplicationActorType,
@@ -23,12 +23,37 @@ export interface CandidateApplicationView {
   job: JobOpeningSummary;
   /** The latest test that was not cancelled. */
   test: CandidateTestSummary | null;
+  /** Every test sent, cancelled ones included, newest first. */
+  tests: CandidateTestSummary[];
   /** Interview rounds in order, cancelled ones included; no internal feedback. */
   interviews: CandidateInterviewView[];
   /** Notes written when moving the application (shortlist, reject, …), newest first. */
   hrMessages: CandidateHrMessage[];
   /** The newest offer version, if any. */
   offer: CandidateOfferSummary | null;
+  /** Every status change, oldest first: applied, in review, shortlisted, … with who and when. */
+  timeline: CandidateStatusStep[];
+  /** HR skipped the MCQ test or the interviews, oldest first, with the reason. */
+  skips: CandidateSkipView[];
+}
+
+/** One status change as the candidate sees it. byName is empty when the system made it. */
+export interface CandidateStatusStep {
+  fromStatus: JobApplicationStatus | null;
+  status: JobApplicationStatus;
+  actorType: ApplicationActorType;
+  byName: string;
+  at: Date;
+}
+
+/** HR skipped a stage, as the candidate sees it. */
+export interface CandidateSkipView {
+  stage: ApplicationSkipStage;
+  /** The newest skip of its stage, made after the latest test or round: the stage is skipped now. */
+  isActive: boolean;
+  reason: string;
+  byName: string;
+  at: Date;
 }
 
 /** A note written with a status change, as the candidate sees it, with who and when. */
@@ -146,4 +171,17 @@ export type CandidateOfferSummary = OfferTerms & {
   canRespond: boolean;
   /** Where the joining letter stands, once HR sends it. */
   joiningStatus: JoiningStatus | null;
+  /** This version's steps: sent, countered, accepted, …, oldest first. */
+  events: OfferEventView[];
+  /** The live joining letter's steps, oldest first; empty until HR sends it. */
+  joiningEvents: CandidateJoiningEvent[];
 };
+
+/** A joining letter step as the candidate sees it. */
+export interface CandidateJoiningEvent {
+  kind: JoiningEventKind;
+  at: Date;
+  actorType: ApplicationActorType;
+  actorName: string;
+  note: string | null;
+}

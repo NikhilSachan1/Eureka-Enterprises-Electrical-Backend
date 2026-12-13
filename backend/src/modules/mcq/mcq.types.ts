@@ -121,6 +121,23 @@ export interface HrApplicationTestView {
   review: TestQuestionReview[];
 }
 
+/** HR's first pass, fail or cancel on a test, with its note; corrections come separately. */
+export interface CandidateTestDecision {
+  status: ApplicationTestStatus;
+  note: string | null;
+  byName: string;
+  at: Date;
+}
+
+/** A result correction as the candidate sees it. */
+export interface CandidateTestResultChange {
+  from: ApplicationTestStatus;
+  to: ApplicationTestStatus;
+  reason: string;
+  byName: string;
+  at: Date;
+}
+
 /** The short form shown on the candidate's application card. */
 export interface CandidateTestSummary {
   id: string;
@@ -133,6 +150,19 @@ export interface CandidateTestSummary {
   deadlineAt: Date | null;
   /** The note written when the test was passed, failed or cancelled, with who and when. */
   actionNote: ActionNote | null;
+  submittedAt: Date | null;
+  /** Submitted for the candidate: the time ran out, or they left the test tab too often. */
+  isAutoSubmitted: boolean;
+  autoSubmitReason: McqAutoSubmitReason | null;
+  /** Times the candidate left the test tab; HR sees it too. */
+  tabSwitchCount: number;
+  /** Leaving the tab this many times submits the test. */
+  tabSwitchLimit: number;
+  startedAt: Date | null;
+  /** The first decision, as it was made; a later correction does not relabel it. */
+  decision: CandidateTestDecision | null;
+  /** Corrections after the decision, oldest first. */
+  resultChanges: CandidateTestResultChange[];
 }
 
 /** A note left with an action, shown with the name of whoever took it. */
@@ -156,19 +186,12 @@ export interface CandidateTestView extends CandidateTestSummary {
   jobTitle: string;
   marksPerQuestion: number;
   startedAt: Date | null;
-  submittedAt: Date | null;
   /** Server time, so the page can correct the candidate's clock. */
   serverNow: Date;
   questions: CandidateTestQuestion[];
   answers: TestAnswers;
   answeredCount: number;
   correctCount: number | null;
-  isAutoSubmitted: boolean;
-  autoSubmitReason: McqAutoSubmitReason | null;
-  /** Times the candidate left the test tab; the page reminds them HR sees it. */
-  tabSwitchCount: number;
-  /** Leaving the tab this many times submits the test. */
-  tabSwitchLimit: number;
   /** Once submitted: every question with the candidate's and the correct answer. */
   review: TestQuestionReview[];
 }

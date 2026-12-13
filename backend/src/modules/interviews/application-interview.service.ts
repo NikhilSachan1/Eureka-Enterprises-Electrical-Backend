@@ -99,6 +99,10 @@ export class ApplicationInterviewService {
       throw new BadRequestException(INTERVIEW_ERRORS.TEST_FAILED);
     }
     const rounds = await this.repository.find({ where: { applicationId } });
+    // MCQ first: the first round waits for a passed or skipped test.
+    if (!rounds.length && !(await this.testService.isTestCleared(applicationId))) {
+      throw new BadRequestException(INTERVIEW_ERRORS.TEST_FIRST);
+    }
     if (rounds.some((round) => OPEN_INTERVIEW_STATUSES.includes(round.status))) {
       throw new ConflictException(INTERVIEW_ERRORS.ROUND_OPEN);
     }
@@ -625,6 +629,7 @@ export class ApplicationInterviewService {
     );
     return {
       ...this.details(interview),
+      createdAt: interview.createdAt,
       rescheduled: lastReschedule
         ? { reason: lastReschedule.reason, byName: name(lastReschedule.by), at: lastReschedule.at }
         : null,

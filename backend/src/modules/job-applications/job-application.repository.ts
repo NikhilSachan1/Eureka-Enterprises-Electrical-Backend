@@ -1,9 +1,10 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, IsNull, Repository, In, Not } from 'typeorm';
+import { EntityManager, IsNull, Repository, In } from 'typeorm';
 import { JobApplicationEntity } from './entities/job-application.entity';
 import { JobApplicationEventEntity } from './entities/job-application-event.entity';
-import { ApplicationActorType, JobApplicationStatus } from './constants/job-application.constants';
+import { JobApplicationSkipEntity } from './entities/job-application-skip.entity';
+import { JobApplicationStatus } from './constants/job-application.constants';
 import { GetJobApplicationsDto } from './dto/get-job-applications.dto';
 import {
   HrApplicationJobOption,
@@ -38,6 +39,14 @@ interface HrApplicationRow {
 }
 
 const toNumber = (value: string | null): number | null => (value === null ? null : Number(value));
+
+const groupByApplication = <T extends { applicationId: string }>(rows: T[]): Map<string, T[]> => {
+  const grouped = new Map<string, T[]>();
+  rows.forEach((row) => {
+    grouped.set(row.applicationId, [...(grouped.get(row.applicationId) ?? []), row]);
+  });
+  return grouped;
+};
 
 @Injectable()
 export class JobApplicationRepository {
@@ -101,23 +110,24 @@ export class JobApplicationRepository {
     });
   }
 
-  /** HR's notes on status changes, newest first, grouped by application; the candidate sees them. */
-  async findHrNotes(applicationIds: string[]): Promise<Map<string, JobApplicationEventEntity[]>> {
-    const grouped = new Map<string, JobApplicationEventEntity[]>();
-    if (!applicationIds.length) return grouped;
+  /** Every status change, oldest first, grouped by application; the candidate sees them. */
+  async findEventsFor(applicationIds: string[]): Promise<Map<string, JobApplicationEventEntity[]>> {
+    if (!applicationIds.length) return new Map();
     const events = await this.events.find({
-      where: {
-        applicationId: In(applicationIds),
-        actorType: ApplicationActorType.HR,
-        note: Not(IsNull()),
-        deletedAt: IsNull(),
-      },
-      order: { createdAt: 'DESC' },
+      where: { applicationId: In(applicationIds), deletedAt: IsNull() },
+      order: { createdAt: 'ASC' },
     });
-    events.forEach((event) => {
-      grouped.set(event.applicationId, [...(grouped.get(event.applicationId) ?? []), event]);
+    return groupByApplication(events);
+  }
+
+  /** HR's skips of the MCQ test or the interviews, oldest first, grouped by application. */
+  async findSkipsFor(applicationIds: string[]): Promise<Map<string, JobApplicationSkipEntity[]>> {
+    if (!applicationIds.length) return new Map();
+    const skips = await this.events.manager.getRepository(JobApplicationSkipEntity).find({
+      where: { applicationId: In(applicationIds), deletedAt: IsNull() },
+      order: { createdAt: 'ASC' },
     });
-    return grouped;
+    return groupByApplication(skips);
   }
 
   /** Names for history rows: candidates and users by id. */
