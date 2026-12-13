@@ -32,7 +32,7 @@ import {
 import type { PaymentAdvicePdfData } from 'src/modules/payment-advices/payment-advice-pdf.service';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
-import { roundInr } from 'src/modules/common/financials/amount-format.helper';
+import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
 import { SiteInvoiceEntity } from 'src/modules/site-invoices/entities/site-invoice.entity';
 import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/advance-payment.entity';
 import { BookPaymentEntity } from 'src/modules/book-payments/entities/book-payment.entity';
@@ -393,7 +393,13 @@ export class BankTransferService {
           : Number(invoiceForPdf.taxableAmount) +
             Number(invoiceForPdf.gstAmount ?? 0) -
             Number(invoiceForPdf.tdsAmount ?? 0);
-        return Math.max(0, netPayable - Number(invoiceForPdf.paidTotal ?? 0));
+        // An advance settled against the invoice was already paid — it is not held back.
+        return Math.max(
+          0,
+          netPayable -
+            Number(invoiceForPdf.advanceSettledAmount ?? 0) -
+            Number(invoiceForPdf.paidTotal ?? 0),
+        );
       })();
       const advice = await this.paymentAdviceService.createForBankTransfer(
         created.id,
@@ -776,6 +782,37 @@ export class BankTransferService {
     em: EntityManager,
   ) {
     if (bt.partyType !== PartyType.PURCHASE) return;
+    const pdfData = await this.buildAdvicePdfData(bt, values, em);
+    this.paymentAdviceService.regeneratePdfAsync(id, pdfData);
+  }
+
+  /**
+   * On-demand "Regenerate advice": rebuilds the advice PDF of a PURCHASE transfer from the current
+   * data and waits for it. Same reference number and file path — only the content is refreshed.
+   */
+  async regenerateAdviceNow(id: string) {
+    const bt = await this.bankTransferRepository.findOne({ where: { id, deletedAt: IsNull() } });
+    if (!bt) throw new NotFoundException(BANK_TRANSFER_ERRORS.NOT_FOUND);
+    if (bt.partyType !== PartyType.PURCHASE) {
+      throw new BadRequestException(BANK_TRANSFER_ERRORS.ADVICE_ONLY_PURCHASE);
+    }
+
+    const pdfData = await this.buildAdvicePdfData(bt, {}, this.dataSource.manager);
+    const { referenceNumber } = await this.paymentAdviceService.regeneratePdf(id, pdfData);
+    return {
+      message: BANK_TRANSFER_RESPONSES.ADVICE_REGENERATED.replace(
+        '{referenceNumber}',
+        referenceNumber,
+      ),
+    };
+  }
+
+  /** Everything the advice PDF prints, read fresh for a transfer (values override the stored ones). */
+  private async buildAdvicePdfData(
+    bt: BankTransferEntity,
+    values: { utrNumber?: string; transferDate?: string; transferAmount?: number },
+    em: EntityManager,
+  ): Promise<PaymentAdvicePdfData> {
     const [vendor, site, bp] = await Promise.all([
       em.getRepository(VendorEntity).findOne({ where: { id: bt.vendorId } }),
       em.getRepository(SiteEntity).findOne({ where: { id: bt.siteId }, relations: ['company'] }),
@@ -784,8 +821,8 @@ export class BankTransferService {
         : Promise.resolve(null),
     ]);
 
-    // Fetch invoice + PO for reference numbers and invoice-level TDS
-    const [invoiceForPdf, poForPdf] = await Promise.all([
+    // Fetch invoice / advance + PO for reference numbers and invoice-level TDS
+    const [invoiceForPdf, poForPdf, advanceForPdf] = await Promise.all([
       bp?.invoiceId
         ? em
             .getRepository(SiteInvoiceEntity)
@@ -794,10 +831,16 @@ export class BankTransferService {
       bp?.poId
         ? em.getRepository(PurchaseOrderEntity).findOne({ where: { id: bp.poId } })
         : Promise.resolve(null),
+      // An advance booking has no invoice — the advance names the document instead.
+      bp?.advancePaymentId
+        ? em
+            .getRepository(AdvancePaymentEntity)
+            .findOne({ where: { id: bp.advancePaymentId, deletedAt: IsNull() } })
+        : Promise.resolve(null),
     ]);
 
-    this.paymentAdviceService.regeneratePdfAsync(id, {
-      referenceNumber: '', // overridden inside regeneratePdfAsync
+    return {
+      referenceNumber: '', // overridden by PaymentAdviceService with the advice's own number
       generatedAt: new Date(),
       financialYear: bt.financialYear,
       vendorName: vendor?.name ?? 'Unknown',
@@ -829,7 +872,13 @@ export class BankTransferService {
           : Number(invoiceForPdf.taxableAmount) +
             Number(invoiceForPdf.gstAmount ?? 0) -
             Number(invoiceForPdf.tdsAmount ?? 0);
-        return Math.max(0, netPayable - Number(invoiceForPdf.paidTotal ?? 0));
+        // Same as on create: a settled advance was already paid, it is not a hold.
+        return Math.max(
+          0,
+          netPayable -
+            Number(invoiceForPdf.advanceSettledAmount ?? 0) -
+            Number(invoiceForPdf.paidTotal ?? 0),
+        );
       })(),
       paymentHoldReason: bp?.paymentHoldReason ?? null,
       invoiceTaxableAmount: invoiceForPdf ? Number(invoiceForPdf.taxableAmount) : 0,
@@ -841,10 +890,11 @@ export class BankTransferService {
         ? String(invoiceForPdf.invoiceDate).split('T')[0]
         : null,
       poNumber: poForPdf?.poNumber ?? null,
+      advanceNumber: advanceForPdf?.advanceNumber ?? null,
       ...(bp?.sourceType === BookPaymentSourceType.GST_RELEASE
         ? gstReleaseAdviceOverrides(invoiceForPdf, Number(bp.gstAmount))
         : {}),
-    });
+    };
   }
 
   async remove(id: string, deletedBy: string) {
@@ -857,6 +907,35 @@ export class BankTransferService {
 
       if (bt.isLocked) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.LOCKED);
+      }
+
+      // An advance can only be settled up to what was transferred for it. Removing this transfer
+      // must not leave more settled than paid — the settlement has to be reversed first.
+      if (bt.bookPaymentId) {
+        const [adv]: { advanceNumber: string; settled: string; paid: string }[] = await em.query(
+          `SELECT ap."advanceNumber", ap."settledAmount" AS settled,
+                  (SELECT COALESCE(SUM(t."transferAmount"), 0)
+                     FROM bank_transfers t
+                     JOIN book_payments b ON b.id = t."bookPaymentId"
+                    WHERE b."advancePaymentId" = ap.id
+                      AND b."deletedAt" IS NULL AND b."approvalStatus" <> 'REJECTED'
+                      AND t."deletedAt" IS NULL AND t."approvalStatus" <> 'REJECTED') AS paid
+             FROM book_payments bp
+             JOIN advance_payments ap ON ap.id = bp."advancePaymentId"
+            WHERE bp.id = $1`,
+          [bt.bookPaymentId],
+        );
+        if (
+          adv &&
+          roundInr(Number(adv.settled)) > roundInr(Number(adv.paid) - Number(bt.transferAmount))
+        ) {
+          throw new BadRequestException(
+            BANK_TRANSFER_ERRORS.ADVANCE_SETTLED_ON_TRANSFER.replace(
+              '{advanceNumber}',
+              adv.advanceNumber,
+            ).replace('{settled}', formatInr(Number(adv.settled))),
+          );
+        }
       }
 
       // Cascade soft-delete payment advice if it exists

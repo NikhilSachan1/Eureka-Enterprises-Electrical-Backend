@@ -117,11 +117,14 @@ export class AdvancePaymentService {
   }
 
   /**
-   * An advance may only draw against the part of the PO that has **not** been invoiced.
+   * An advance may draw against two things:
+   *   1. the part of the PO not yet invoiced, and
+   *   2. what approved invoices on the PO still owe (not yet booked or covered by an advance) —
+   *      the advance gets settled against that due instead of the vendor being paid it again.
+   * Other approved advances' unsettled balances compete for the same room, so they come off.
    *
-   * Checking against `po.totalAmount` alone would let advances and invoices jointly exceed the PO:
-   * an advance is money paid for work not yet billed, so it competes with the uninvoiced remainder,
-   * not the whole PO value.
+   * (2) is safe because an invoice cannot be booked while any approved advance on its PO has a
+   * balance (BookPaymentService.assertNoUnsettledAdvance) — the advance must be settled first.
    *
    * Re-run at approval as well as create, because several advances can sit PENDING at once and
    * each would pass the create-time check in isolation.
@@ -132,21 +135,22 @@ export class AdvancePaymentService {
     em?: EntityManager,
     excludeAdvanceId?: string,
   ): Promise<void> {
-    const alreadyAdvanced = await this.advanceRepository.sumApprovedByPo(
-      po.id,
-      em,
-      excludeAdvanceId,
-    );
+    const [otherUnsettled, openInvoiceDue] = await Promise.all([
+      this.advanceRepository.sumUnsettledApprovedByPo(po.id, em, excludeAdvanceId),
+      this.advanceRepository.sumOpenInvoiceDueByPo(po.id, em),
+    ]);
     const poTotal = Number(po.totalAmount ?? 0);
     const invoiced = Number(po.invoicedTotal ?? 0);
-    const available = roundInr(poTotal - invoiced - alreadyAdvanced);
+    const uninvoiced = Math.max(0, poTotal - invoiced);
+    const available = roundInr(uninvoiced + openInvoiceDue - otherUnsettled);
 
     if (roundInr(amount) > available) {
       throw new BadRequestException(
         ADVANCE_PAYMENT_ERRORS.EXCEEDS_PO_LIMIT.replace('{requested}', formatInr(amount))
           .replace('{poTotal}', formatInr(poTotal))
           .replace('{invoiced}', formatInr(invoiced))
-          .replace('{advanced}', formatInr(alreadyAdvanced))
+          .replace('{openDue}', formatInr(openInvoiceDue))
+          .replace('{advanced}', formatInr(otherUnsettled))
           .replace('{available}', formatInr(Math.max(0, available))),
       );
     }
@@ -488,12 +492,15 @@ export class AdvancePaymentService {
         a.amount,
         a."settledAmount",
         a.amount - a."settledAmount" AS balance,
+        paid.total AS "paidAmount",
+        LEAST(a.amount, paid.total) - a."settledAmount" AS settleable,
         a."approvalStatus",
         po."poNumber",
         v.name AS "vendorName",
         CASE
           WHEN a."approvalStatus" <> 'APPROVED'                   THEN false
           WHEN a.amount - a."settledAmount" <= 0                  THEN false
+          WHEN LEAST(a.amount, paid.total) - a."settledAmount" <= 0 THEN false
           WHEN $2::numeric IS NOT NULL AND $2::numeric <= 0       THEN false
           ELSE true
         END AS eligible,
@@ -502,6 +509,8 @@ export class AdvancePaymentService {
           WHEN a."approvalStatus" = 'REJECTED' THEN 'Advance was rejected'
           WHEN a.amount - a."settledAmount" <= 0
             THEN 'Advance is fully settled — no balance left'
+          WHEN LEAST(a.amount, paid.total) - a."settledAmount" <= 0
+            THEN 'Advance not paid to the vendor yet — bank transfer pending. Settle after the money is transferred'
           WHEN $2::numeric IS NOT NULL AND $2::numeric <= 0
             THEN 'Invoice has nothing left to settle — already covered by advances and booked payments'
           ELSE NULL
@@ -509,6 +518,18 @@ export class AdvancePaymentService {
       FROM advance_payments a
       JOIN purchase_orders po ON po.id = a."poId"
       LEFT JOIN vendors    v  ON v.id  = a."vendorId" AND v."deletedAt" IS NULL
+      -- Money actually transferred for this advance (same rule as sumPaidByAdvance): only that
+      -- much can be settled.
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(SUM(bt."transferAmount"), 0) AS total
+          FROM bank_transfers bt
+          JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+         WHERE bp."advancePaymentId" = a.id
+           AND bp."deletedAt" IS NULL
+           AND bp."approvalStatus" <> 'REJECTED'
+           AND bt."deletedAt" IS NULL
+           AND bt."approvalStatus" <> 'REJECTED'
+      ) paid ON true
       WHERE a."poId" = $1
         AND a."deletedAt" IS NULL
       ORDER BY a."advanceDate" ASC, a."createdAt" ASC
@@ -523,6 +544,7 @@ export class AdvancePaymentService {
         : null,
       records: rows.map((r: Record<string, string | boolean | null>) => {
         const balance = Number(r.balance);
+        const settleable = Math.max(0, Number(r.settleable));
         return {
           id: r.id,
           label: `${r.advanceNumber} — ${formatInr(Number(r.amount))}`,
@@ -535,12 +557,14 @@ export class AdvancePaymentService {
             amount: Number(r.amount),
             settledAmount: Number(r.settledAmount),
             balanceAmount: balance,
+            // Transferred to the vendor so far; only the transferred part can be settled.
+            paidAmount: Number(r.paidAmount),
             approvalStatus: r.approvalStatus,
             poId: resolvedPoId,
             poNumber: r.poNumber,
             vendorName: r.vendorName,
             // Only meaningful with an invoice in hand; it is the cap `settleAdvance` enforces.
-            maxSettleableAmount: invoiceDue === null ? null : Math.min(balance, invoiceDue),
+            maxSettleableAmount: invoiceDue === null ? null : Math.min(settleable, invoiceDue),
           },
         };
       }),

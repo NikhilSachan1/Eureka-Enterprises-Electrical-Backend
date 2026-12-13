@@ -19,9 +19,10 @@ export const ADVANCE_PAYMENT_ERRORS = {
   PO_NOT_APPROVED:
     'Advance payments can only be created against an approved purchase order. This PO is {status}.',
   AMOUNT_MUST_BE_POSITIVE: 'Advance amount must be greater than zero.',
-  // PO headroom: what is not yet invoiced is what an advance may draw against.
+  // PO headroom: the uninvoiced part of the PO plus what approved invoices still owe (the advance
+  // is settled against that), less other advances not yet settled.
   EXCEEDS_PO_LIMIT:
-    'Advance of {requested} exceeds the remaining PO limit. PO total {poTotal}, already invoiced {invoiced}, already advanced {advanced} — {available} available.',
+    'Advance of {requested} exceeds the remaining PO limit. PO total {poTotal}, already invoiced {invoiced}, still due on approved invoices {openDue}, other advances not yet settled {advanced} — {available} available.',
   ALREADY_APPROVED: 'This advance payment is already approved.',
   ALREADY_REJECTED: 'This advance payment is already rejected.',
   NOT_APPROVED_FOR_BOOKING: 'Only an approved advance payment can be booked.',

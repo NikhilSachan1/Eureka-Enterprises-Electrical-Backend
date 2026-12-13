@@ -136,6 +136,8 @@ export class BookPaymentService {
         throw new BadRequestException(BOOK_PAYMENT_ERRORS.INVOICE_NOT_APPROVED);
       }
 
+      await this.assertNoUnsettledAdvance(invoice.poId, em);
+
       // Snapshot amounts from invoice (informational)
       const invoiceTaxable = Number(invoice.taxableAmount);
       const gstAmount = Number(invoice.gstAmount ?? 0);
@@ -245,6 +247,38 @@ export class BookPaymentService {
         remarks: dto.remarks ?? null,
         createdBy,
       }),
+    );
+  }
+
+  /**
+   * Refuses an invoice booking while any approved advance on the invoice's PO still has a balance.
+   *
+   * Without this, a vendor could be paid the full invoice by book payment + bank transfer while the
+   * advance sat unsettled, i.e. paid twice for the same work. The advance must be settled against
+   * the invoice first; settle caps at min(advance balance, invoice due), so after settling either
+   * the advance is cleared (booking may go ahead) or the invoice is covered (nothing left to book).
+   */
+  private async assertNoUnsettledAdvance(poId: string | null, em: EntityManager): Promise<void> {
+    if (!poId) return;
+
+    const rows: { advanceNumber: string; balance: string }[] = await em.query(
+      `SELECT ap."advanceNumber", ap.amount - ap."settledAmount" AS balance
+         FROM advance_payments ap
+        WHERE ap."poId" = $1
+          AND ap."deletedAt" IS NULL
+          AND ap."approvalStatus" = $2
+          AND ap.amount - ap."settledAmount" > 0
+        ORDER BY ap."advanceDate" ASC, ap."createdAt" ASC`,
+      [poId, FinancialApprovalStatus.APPROVED],
+    );
+    if (rows.length === 0) return;
+
+    const balance = roundInr(rows.reduce((sum, r) => sum + Number(r.balance), 0));
+    throw new BadRequestException(
+      BOOK_PAYMENT_ERRORS.PO_HAS_UNSETTLED_ADVANCE.replace('{balance}', formatInr(balance)).replace(
+        '{advances}',
+        rows.map((r) => r.advanceNumber).join(', '),
+      ),
     );
   }
 
@@ -586,6 +620,10 @@ export class BookPaymentService {
         }
 
         const delta = newTransferAmount - oldTransferAmount;
+        // Raising the amount is new booking, so the same rule as create(): settle advances first.
+        if (delta > 0) {
+          await this.assertNoUnsettledAdvance(invoice.poId, em);
+        }
         if (delta !== 0) {
           await em
             .getRepository(SiteInvoiceEntity)

@@ -18,6 +18,10 @@ export const BOOK_PAYMENT_ERRORS = {
   // to enter instead of having to work the remainder out themselves.
   INVOICE_CEILING_EXCEEDED_DETAIL:
     'Invoice net payable is {netPayable}. {advance} was already paid as an advance and {booked} is already booked, so you can book at most {remaining}. You entered {requested}.',
+  // An approved advance on the PO with any balance left must be settled against the invoice
+  // first; booking around it pays the vendor in full while the advance stays outstanding.
+  PO_HAS_UNSETTLED_ADVANCE:
+    'This PO still has {balance} of advance not settled ({advances}). Complete the advance bank transfer if it is still pending, settle the advance against this invoice (Invoices → Settle advance), then book the payment.',
   INVOICE_FULLY_BOOKED:
     'Invoice net payable of {netPayable} is already fully covered ({advance} by advance, {booked} booked). No further payment can be booked against it.',
   CANNOT_DELETE_HAS_TRANSFER:

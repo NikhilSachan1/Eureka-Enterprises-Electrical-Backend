@@ -2,6 +2,8 @@ export const BANK_TRANSFER_ERRORS = {
   CANNOT_CHANGE_FINANCIAL_YEAR:
     'The new transfer date is in a different financial year. Pick a date in the same financial year.',
   NOT_FOUND: 'Bank transfer not found.',
+  ADVANCE_SETTLED_ON_TRANSFER:
+    'Advance {advanceNumber} has {settled} settled against invoices using this transfer. Reverse the advance settlement first, then delete the transfer.',
   INVOICE_NOT_FOUND: 'Invoice not found.',
   INVOICE_NOT_APPROVED: 'Invoice must be approved before creating a bank transfer.',
   INVOICE_NOT_SALE_SIDE: 'Invoice must belong to a SALE side for this operation.',
@@ -27,6 +29,7 @@ export const BANK_TRANSFER_ERRORS = {
   LOCKED: 'Bank transfer is locked. Admin must unlock it before editing or deleting.',
   ALREADY_LOCKED: 'Bank transfer is already locked.',
   ALREADY_UNLOCKED: 'Bank transfer is already unlocked.',
+  ADVICE_ONLY_PURCHASE: 'A payment advice exists only for vendor (purchase) bank transfers.',
   CANNOT_CHANGE_AMOUNT_GST:
     'Cannot change the amount of a GST payment — it is the full held GST of the invoice.',
 };
@@ -47,6 +50,7 @@ export const BANK_TRANSFER_RESPONSES = {
   DELETED: 'Bank transfer deleted successfully.',
   LOCKED: 'Bank transfer locked successfully.',
   UNLOCKED: 'Bank transfer unlocked successfully.',
+  ADVICE_REGENERATED: 'Payment advice {referenceNumber} regenerated with the latest details.',
   PDF_GENERATING:
     'Payment advice PDF is being generated and will be ready within 2 minutes. You can download it from the payment advice details once ready.',
   TDS_AT_INVOICE:
