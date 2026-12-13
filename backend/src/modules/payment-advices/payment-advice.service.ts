@@ -4,6 +4,8 @@ import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-ac
 import { MailerService } from '@nestjs-modules/mailer';
 import { PaymentAdviceRepository } from './payment-advice.repository';
 import { PaymentAdvicePdfService, PaymentAdvicePdfData } from './payment-advice-pdf.service';
+import { PaymentAdviceHistoryService } from './payment-advice-history.service';
+import { PaymentAdviceHistory } from './types/payment-advice-history.types';
 import { PaymentAdviceEntity } from './entities/payment-advice.entity';
 import { GetPaymentAdviceDto, SendPaymentAdviceEmailDto } from './dto';
 import {
@@ -34,6 +36,7 @@ export class PaymentAdviceService {
     private readonly dataSource: DataSource,
     private readonly emailService: EmailService,
     private readonly filesService: FilesService,
+    private readonly historyService: PaymentAdviceHistoryService,
   ) {}
 
   /**
@@ -74,8 +77,16 @@ export class PaymentAdviceService {
     // Generate PDF asynchronously after transaction commits — don't block the response
     if (pdfData) {
       setImmediate(() => {
-        this.pdfService
-          .generate({ ...pdfData, referenceNumber, generatedAt, financialYear })
+        this.historyFor(bankTransferId)
+          .then((history) =>
+            this.pdfService.generate({
+              ...pdfData,
+              history,
+              referenceNumber,
+              generatedAt,
+              financialYear,
+            }),
+          )
           .then((pdfKey) =>
             this.dataSource
               .getRepository(PaymentAdviceEntity)
@@ -104,6 +115,7 @@ export class PaymentAdviceService {
 
         const pdfKey = await this.pdfService.generate({
           ...pdfData,
+          history: await this.historyFor(bankTransferId),
           referenceNumber: advice.referenceNumber,
           generatedAt: advice.generatedAt,
           financialYear: advice.financialYear,
@@ -118,6 +130,19 @@ export class PaymentAdviceService {
         this.logger.error(`PDF regeneration failed for bankTransferId ${bankTransferId}: ${err}`);
       }
     });
+  }
+
+  /**
+   * Payment history for the advice. Runs after the transfer's transaction has committed, so the
+   * transfer itself is included. A failure only drops the section — the advice is still produced.
+   */
+  private async historyFor(bankTransferId: string): Promise<PaymentAdviceHistory | null> {
+    try {
+      return await this.historyService.build(bankTransferId);
+    } catch (err) {
+      this.logger.warn(`Payment history skipped for bank transfer ${bankTransferId}: ${err}`);
+      return null;
+    }
   }
 
   async findAll(query: GetPaymentAdviceDto, userId: string, activeRole?: string) {

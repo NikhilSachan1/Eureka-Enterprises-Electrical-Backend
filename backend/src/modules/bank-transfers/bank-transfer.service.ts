@@ -393,7 +393,13 @@ export class BankTransferService {
           : Number(invoiceForPdf.taxableAmount) +
             Number(invoiceForPdf.gstAmount ?? 0) -
             Number(invoiceForPdf.tdsAmount ?? 0);
-        return Math.max(0, netPayable - Number(invoiceForPdf.paidTotal ?? 0));
+        // An advance settled against the invoice was already paid — it is not held back.
+        return Math.max(
+          0,
+          netPayable -
+            Number(invoiceForPdf.advanceSettledAmount ?? 0) -
+            Number(invoiceForPdf.paidTotal ?? 0),
+        );
       })();
       const advice = await this.paymentAdviceService.createForBankTransfer(
         created.id,
@@ -829,7 +835,13 @@ export class BankTransferService {
           : Number(invoiceForPdf.taxableAmount) +
             Number(invoiceForPdf.gstAmount ?? 0) -
             Number(invoiceForPdf.tdsAmount ?? 0);
-        return Math.max(0, netPayable - Number(invoiceForPdf.paidTotal ?? 0));
+        // Same as on create: a settled advance was already paid, it is not a hold.
+        return Math.max(
+          0,
+          netPayable -
+            Number(invoiceForPdf.advanceSettledAmount ?? 0) -
+            Number(invoiceForPdf.paidTotal ?? 0),
+        );
       })(),
       paymentHoldReason: bp?.paymentHoldReason ?? null,
       invoiceTaxableAmount: invoiceForPdf ? Number(invoiceForPdf.taxableAmount) : 0,

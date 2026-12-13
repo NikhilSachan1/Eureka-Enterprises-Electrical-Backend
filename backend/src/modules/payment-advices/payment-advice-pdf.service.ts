@@ -5,6 +5,7 @@ import puppeteer from 'puppeteer';
 import { FilesService } from 'src/modules/common/file-upload/files.service';
 import { PAYMENT_ADVICE_COMPANY_DETAILS } from 'src/utils/master-constants/master-constants';
 import { GST_HOLD_REMARK } from 'src/modules/book-payments/constants/book-payment.constants';
+import { PaymentAdviceHistory } from './types/payment-advice-history.types';
 
 export interface PaymentAdvicePdfData {
   referenceNumber: string;
@@ -59,6 +60,8 @@ export interface PaymentAdvicePdfData {
   paymentType?: 'GST_RELEASE';
   /** GST rate of the invoice, shown on a GST release. */
   gstPercentage?: number | null;
+  /** Earlier payments / advance adjustments and the balance left. Filled in at generation time. */
+  history?: PaymentAdviceHistory | null;
 }
 
 @Injectable()
@@ -396,6 +399,47 @@ export class PaymentAdvicePdfService {
       </div>`;
     }
 
+    // ── Payment history ──────────────────────────────────
+    const history = d.history;
+    const historySection = history?.rows.length
+      ? `
+      <div class="section-label">Payment History — ${
+        history.kind === 'ADVANCE' ? 'Advance' : 'Invoice'
+      } ${history.documentNumber ?? ''}</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:40px">S.No</th>
+            <th>Date</th>
+            <th>Particulars</th>
+            <th>Reference / UTR</th>
+            <th class="r">Amount (Rs.)</th>
+            <th class="r">Balance (Rs.)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${(() => {
+            // The opening line is the starting balance, not a payment: no serial number and no
+            // amount, so the Amount column only ever holds money that actually moved.
+            let serial = 0;
+            return history.rows
+              .map((r) => {
+                const cls = r.isOpening ? ' class="opening"' : r.isCurrent ? ' class="emph"' : '';
+                const sno = r.isOpening ? '' : String(++serial);
+                const amount = r.isOpening ? '-' : fmtN(r.amount);
+                const balance = r.balance === null ? '-' : fmtN(r.balance);
+                return `<tr${cls}><td>${sno}</td><td>${fmtDate(r.date)}</td><td>${
+                  r.particulars
+                }</td><td>${
+                  r.reference ?? '-'
+                }</td><td class="r">${amount}</td><td class="r">${balance}</td></tr>`;
+              })
+              .join('');
+          })()}
+        </tbody>
+      </table>`
+      : '';
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -438,6 +482,8 @@ export class PaymentAdvicePdfService {
   th.r { text-align: right; }
   td { border: 1px solid #000; padding: 5px 8px; }
   td.r { text-align: right; }
+  tr.emph td { font-weight: bold; background: #f3f3f3; }
+  tr.opening td { font-style: italic; color: #333; background: #fafafa; border-bottom: 2px solid #000; }
 
   /* ── Remarks block ───────────────────────────────────── */
   .remarks-block { font-size: 10px; border: 1px solid #ddd; background: #fafafa; padding: 8px 10px; margin-bottom: 14px; line-height: 1.6; }
@@ -543,6 +589,8 @@ export class PaymentAdvicePdfService {
 
   ${holdSection}`
   }
+
+  ${historySection}
 
   <!-- ── Footer ─────────────────────────────────────────── -->
   <div class="footer">
