@@ -4,6 +4,8 @@ export interface PaymentAdviceHistoryRow {
   particulars: string;
   /** UTR for a transfer, advance / invoice number for an adjustment. */
   reference: string | null;
+  /** Payment advice number of a bank transfer line; null for the other lines. */
+  adviceNumber?: string | null;
   amount: number;
   /** Left to pay after this line. Null where the line does not move it (advance adjusted on an advance advice). */
   balance: number | null;
@@ -18,6 +20,7 @@ export interface PaymentAdviceTransferRow {
   id: string;
   transferDate: string;
   utrNumber: string | null;
+  adviceNumber: string | null;
   amount: number;
 }
 
