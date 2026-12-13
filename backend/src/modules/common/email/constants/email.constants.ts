@@ -77,6 +77,8 @@ export const EMAIL_TEMPLATE = {
   ASSET_RECOVERED: 'assetRecovered',
   // Generic: the bell title + message as an email (notification requirements v7)
   NOTIFICATION: 'notification',
+  // Careers portal: sign-up verification and password reset codes
+  CANDIDATE_OTP: 'candidateOtp',
 };
 
 export const EMAIL_REDIRECT_ROUTES = {
@@ -110,4 +112,5 @@ export const TEMPLATE_CATEGORY_MAP: Record<string, CommunicationCategory> = {
   cronFailure: CommunicationCategory.CRON_FAILURE,
   assetLost: CommunicationCategory.ASSET_TRANSACTION,
   assetRecovered: CommunicationCategory.ASSET_TRANSACTION,
+  candidateOtp: CommunicationCategory.CANDIDATE_OTP,
 };

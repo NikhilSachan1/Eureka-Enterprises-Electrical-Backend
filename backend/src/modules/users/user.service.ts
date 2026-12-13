@@ -22,7 +22,7 @@ import {
   SYSTEM_USER_BLOCKED_ROLES,
   SYSTEM_USER_ERRORS,
 } from './constants/user.constants';
-import { UserMetrics } from './user.types';
+import { CreateEmployeeOptions, UserMetrics } from './user.types';
 import { DataSuccessOperationType, SortOrder } from 'src/utils/utility/constants/utility.constants';
 import { DataSource, EntityManager, FindOneOptions, FindOptionsWhere } from 'typeorm';
 import {
@@ -229,6 +229,7 @@ export class UserService {
       experienceLetterDoc?: Express.Multer.File[];
     },
     createdBy?: string,
+    options: CreateEmployeeOptions = {},
   ) {
     const { email, roles, employeeId: providedEmployeeId } = createEmployeeDto;
     const salaryDetails = (createEmployeeDto as CreateEmployeeWithSalaryDto).salary;
@@ -258,7 +259,14 @@ export class UserService {
       roleEntities.push(roleEntity);
     }
 
-    const generatedPassword = this.utilityService.generateSecurePassword();
+    // A hired candidate keeps the password they already sign in with; no one-time password then.
+    const generatedPassword = options.passwordHash
+      ? null
+      : this.utilityService.generateSecurePassword();
+    const passwordHash =
+      generatedPassword === null
+        ? options.passwordHash
+        : this.utilityService.createHash(generatedPassword);
 
     // Generate employee ID if not provided
     const employeeId = providedEmployeeId || (await this.userRepository.getNextEmployeeId());
@@ -268,16 +276,19 @@ export class UserService {
       uploadedFiles = await this.handleFileUploads(files, email);
     }
 
-    return await this.dataSource.transaction(async (entityManager) => {
+    // Files already stored elsewhere (a hired candidate's) are linked, never deleted on failure.
+    const linkedFiles = { ...(options.existingFileKeys ?? {}), ...uploadedFiles };
+
+    const createInTransaction = async (entityManager: EntityManager) => {
       try {
         // Only profilePicture goes to user table, other docs go to user_documents
         const userData: any = this.utilityService.convertEmptyStringsToNull({
           ...createEmployeeDto,
           employeeId,
-          password: this.utilityService.createHash(generatedPassword),
+          password: passwordHash,
           status: UserStatus.ACTIVE,
           createdBy,
-          profilePicture: uploadedFiles.profilePicture || null,
+          profilePicture: linkedFiles.profilePicture || null,
         });
 
         // Remove salary from userData as it goes to separate table
@@ -323,7 +334,7 @@ export class UserService {
         }
 
         // Create user documents for identity docs (isUpdate = false for new employee)
-        await this.createUserDocuments(user.id, uploadedFiles, createdBy, entityManager, false);
+        await this.createUserDocuments(user.id, linkedFiles, createdBy, entityManager, false);
 
         // Create user roles for all assigned roles
         for (const roleEntity of roleEntities) {
@@ -366,6 +377,15 @@ export class UserService {
             createdBy,
             entityManager,
           );
+        }
+
+        if (generatedPassword === null) {
+          return {
+            id: user.id,
+            employeeId: user.employeeId,
+            message: USERS_RESPONSES.EMPLOYEE_CREATED,
+            salaryCreated: !!salaryDetails,
+          };
         }
 
         // Send welcome email with credentials to the employee
@@ -412,7 +432,11 @@ export class UserService {
         }
         throw error;
       }
-    });
+    };
+
+    return options.entityManager
+      ? await createInTransaction(options.entityManager)
+      : await this.dataSource.transaction(createInTransaction);
   }
 
   async findAllSystemUsers(options: GetUsersDto) {

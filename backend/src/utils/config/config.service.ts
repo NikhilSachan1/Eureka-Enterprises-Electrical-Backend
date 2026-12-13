@@ -96,6 +96,20 @@ import { TdsPaymentEntity } from 'src/modules/tds/entities/tds-payment.entity';
 import { UserModuleDelegationEntity } from 'src/modules/user-delegations/entities/user-module-delegation.entity';
 import { NotificationEntity } from 'src/modules/notifications/entities/notification.entity';
 import { UserDeviceEntity } from 'src/modules/notifications/entities/user-device.entity';
+import { JobOpeningEntity } from 'src/modules/job-openings/entities/job-opening.entity';
+import { CandidateEntity } from 'src/modules/candidates/entities/candidate.entity';
+import { CandidateProfileEntity } from 'src/modules/candidates/entities/candidate-profile.entity';
+import { CandidateDocumentEntity } from 'src/modules/candidates/entities/candidate-document.entity';
+import { JobApplicationEntity } from 'src/modules/job-applications/entities/job-application.entity';
+import { JobApplicationEventEntity } from 'src/modules/job-applications/entities/job-application-event.entity';
+import { JobApplicationSkipEntity } from 'src/modules/job-applications/entities/job-application-skip.entity';
+import { McqQuestionEntity } from 'src/modules/mcq/entities/mcq-question.entity';
+import { ApplicationTestEntity } from 'src/modules/mcq/entities/application-test.entity';
+import { ApplicationInterviewEntity } from 'src/modules/interviews/entities/application-interview.entity';
+import { ApplicationOfferEntity } from 'src/modules/offers/entities/application-offer.entity';
+import { ApplicationJoiningEntity } from 'src/modules/joinings/entities/application-joining.entity';
+import { CompanyPolicyEntity } from 'src/modules/company-policies/entities/company-policy.entity';
+import { CompanyPolicyVersionEntity } from 'src/modules/company-policies/entities/company-policy-version.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -254,6 +268,20 @@ export class ConfigService {
         TdsPaymentEntity,
         UserModuleDelegationEntity,
         NotificationEntity,
+        JobOpeningEntity,
+        CandidateEntity,
+        CandidateProfileEntity,
+        CandidateDocumentEntity,
+        JobApplicationEntity,
+        JobApplicationEventEntity,
+        JobApplicationSkipEntity,
+        McqQuestionEntity,
+        ApplicationTestEntity,
+        ApplicationInterviewEntity,
+        ApplicationOfferEntity,
+        ApplicationJoiningEntity,
+        CompanyPolicyEntity,
+        CompanyPolicyVersionEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],
