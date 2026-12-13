@@ -108,6 +108,8 @@ import { ApplicationTestEntity } from 'src/modules/mcq/entities/application-test
 import { ApplicationInterviewEntity } from 'src/modules/interviews/entities/application-interview.entity';
 import { ApplicationOfferEntity } from 'src/modules/offers/entities/application-offer.entity';
 import { ApplicationJoiningEntity } from 'src/modules/joinings/entities/application-joining.entity';
+import { CompanyPolicyEntity } from 'src/modules/company-policies/entities/company-policy.entity';
+import { CompanyPolicyVersionEntity } from 'src/modules/company-policies/entities/company-policy-version.entity';
 
 export class ConfigService {
   static getValue(key: string) {
@@ -278,6 +280,8 @@ export class ConfigService {
         ApplicationInterviewEntity,
         ApplicationOfferEntity,
         ApplicationJoiningEntity,
+        CompanyPolicyEntity,
+        CompanyPolicyVersionEntity,
         UserDeviceEntity,
       ],
       migrations: [migrationDir],

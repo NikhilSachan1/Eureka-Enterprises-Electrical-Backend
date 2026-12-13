@@ -92,6 +92,7 @@ import { McqModule } from 'src/modules/mcq/mcq.module';
 import { InterviewModule } from 'src/modules/interviews/interview.module';
 import { OfferModule } from 'src/modules/offers/offer.module';
 import { JoiningModule } from 'src/modules/joinings/joining.module';
+import { CompanyPolicyModule } from 'src/modules/company-policies/company-policy.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
 @Module({
@@ -185,6 +186,7 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     InterviewModule,
     OfferModule,
     JoiningModule,
+    CompanyPolicyModule,
     DataSyncModule,
   ],
   controllers: [AppController],
