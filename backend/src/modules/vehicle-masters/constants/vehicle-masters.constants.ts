@@ -40,7 +40,10 @@ export enum VehicleMasterEntityFields {
 }
 
 export enum VehicleStatus {
+  /** Nobody holds it, but nobody confirmed it is at the office either (new, deallocated). */
   AVAILABLE = 'AVAILABLE',
+  /** Nobody holds it and the office has it: a return to office was accepted. */
+  AT_OFFICE = 'AT_OFFICE',
   ASSIGNED = 'ASSIGNED',
   UNDER_MAINTENANCE = 'UNDER_MAINTENANCE',
   DAMAGED = 'DAMAGED',
@@ -91,6 +94,8 @@ export enum VehicleEventTypes {
   RETURN_ACCEPTED = 'RETURN_ACCEPTED',
   RETURN_REJECTED = 'RETURN_REJECTED',
   RETURN_CANCELLED = 'RETURN_CANCELLED',
+  /** Written once by migration 026 for vehicles moved to AT_OFFICE without an event. Never a user action. */
+  MARKED_AT_OFFICE = 'MARKED_AT_OFFICE',
 }
 
 /**

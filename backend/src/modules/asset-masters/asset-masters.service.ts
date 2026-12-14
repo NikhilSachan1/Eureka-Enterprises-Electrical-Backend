@@ -425,11 +425,14 @@ export class AssetMastersService {
         total: Number(stats.total || 0),
         byStatus: {
           available: Number(stats.available || 0),
+          atOffice: Number(stats.atOffice || 0),
           assigned: Number(stats.assigned || 0),
           underMaintenance: Number(stats.underMaintenance || 0),
           damaged: Number(stats.damaged || 0),
           retired: Number(stats.retired || 0),
           lost: Number(stats.lost || 0),
+          inRepair: Number(stats.inRepair || 0),
+          withExternalParty: Number(stats.withExternalParty || 0),
         },
         byAssetType: {
           calibrated: Number(stats.calibrated || 0),
@@ -761,7 +764,10 @@ export class AssetMastersService {
       where: { assetMasterId: assetId, isActive: true },
     });
 
-    if (!isAdminOrHR && activeVersion?.status !== AssetStatus.AVAILABLE) {
+    const isUnheld =
+      activeVersion?.status === AssetStatus.AVAILABLE ||
+      activeVersion?.status === AssetStatus.AT_OFFICE;
+    if (!isAdminOrHR && !isUnheld) {
       throw new BadRequestException(
         ASSET_MASTERS_ERRORS.ASSET_CANNOT_DELETE_ASSIGNED.replace(
           '{status}',

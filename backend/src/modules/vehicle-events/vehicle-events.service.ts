@@ -541,7 +541,7 @@ export class VehicleEventsService {
             break;
           }
 
-          // Return accepted - the vehicle is back at the office: available, nobody holds it
+          // Return accepted - the vehicle is back at the office: AT_OFFICE, nobody holds it
           case VehicleEventTypes.RETURN_ACCEPTED: {
             const holderUserId = pendingReturn?.fromUser;
             const event = await this.create(
@@ -570,7 +570,7 @@ export class VehicleEventsService {
 
             await this.vehicleVersionsService.update(
               { vehicleMasterId, isActive: true },
-              { status: VehicleStatus.AVAILABLE, assignedTo: null, updatedBy: createdBy },
+              { status: VehicleStatus.AT_OFFICE, assignedTo: null, updatedBy: createdBy },
               entityManager,
             );
 

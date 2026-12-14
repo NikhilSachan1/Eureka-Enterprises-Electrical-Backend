@@ -27,6 +27,9 @@ export const ASSET_EVENTS_ERRORS = {
   ONLY_INITIATOR_CAN_CANCEL_RETURN: 'Only the user who started the return can cancel it',
   CANNOT_RESPOND_TO_OWN_RETURN: 'You cannot accept or reject a return you started yourself',
   RETURN_PERMISSION_REQUIRED: 'You do not have permission to {action} this return',
+  ONLY_HOLDER_CAN_SEND_OUT:
+    'Only the user the asset is assigned to can send it out or mark it back',
+  INVALID_OFFSITE_DETAILS: 'Invalid details: {errors}',
 };
 
 /** Who may answer a pending return. Checked in the service, as the action endpoint has no guard. */
@@ -41,7 +44,7 @@ export const ASSET_EVENTS_SUCCESS_MESSAGES: Record<string, string> = {
   [AssetEventTypes.HANDOVER_REJECTED]: 'Handover rejected successfully',
   [AssetEventTypes.HANDOVER_CANCELLED]: 'Handover cancelled successfully',
   [AssetEventTypes.RETURN_INITIATED]: 'Return to office initiated successfully',
-  [AssetEventTypes.RETURN_ACCEPTED]: 'Return accepted successfully. The asset is available again',
+  [AssetEventTypes.RETURN_ACCEPTED]: 'Return accepted successfully. The asset is at the office',
   [AssetEventTypes.RETURN_REJECTED]: 'Return rejected successfully',
   [AssetEventTypes.RETURN_CANCELLED]: 'Return cancelled successfully',
   [AssetEventTypes.DEALLOCATED]: 'Asset deallocated successfully',
@@ -55,17 +58,27 @@ export const ASSET_EVENTS_SUCCESS_MESSAGES: Record<string, string> = {
   [AssetEventTypes.UPDATED]: 'Asset updated successfully',
   [AssetEventTypes.LOST]: 'Asset marked as lost successfully',
   [AssetEventTypes.RECOVERED]: 'Asset marked as recovered successfully',
+  [AssetEventTypes.SENT_FOR_REPAIR]: 'Asset sent for repair successfully',
+  [AssetEventTypes.REPAIR_RETURNED]: 'Asset marked as back from repair successfully',
+  [AssetEventTypes.EXTERNAL_HANDOVER]: 'Asset handed over to the external party successfully',
+  [AssetEventTypes.EXTERNAL_RETURNED]: 'Asset marked as received back successfully',
 };
 
+/** An asset nobody holds (available or at the office) takes the same actions. */
+const UNHELD_ASSET_ACTIONS: AssetEventTypes[] = [
+  AssetEventTypes.HANDOVER_INITIATED,
+  AssetEventTypes.UNDER_MAINTENANCE,
+  AssetEventTypes.DAMAGED,
+  AssetEventTypes.RETIRED,
+  AssetEventTypes.CALIBRATED,
+  AssetEventTypes.LOST,
+  AssetEventTypes.SENT_FOR_REPAIR,
+  AssetEventTypes.EXTERNAL_HANDOVER,
+];
+
 export const VALID_ACTIONS_BY_STATUS: Record<string, AssetEventTypes[]> = {
-  [AssetStatus.AVAILABLE]: [
-    AssetEventTypes.HANDOVER_INITIATED,
-    AssetEventTypes.UNDER_MAINTENANCE,
-    AssetEventTypes.DAMAGED,
-    AssetEventTypes.RETIRED,
-    AssetEventTypes.CALIBRATED,
-    AssetEventTypes.LOST,
-  ],
+  [AssetStatus.AVAILABLE]: UNHELD_ASSET_ACTIONS,
+  [AssetStatus.AT_OFFICE]: UNHELD_ASSET_ACTIONS,
   [AssetStatus.ASSIGNED]: [
     AssetEventTypes.HANDOVER_INITIATED,
     AssetEventTypes.RETURN_INITIATED,
@@ -75,6 +88,8 @@ export const VALID_ACTIONS_BY_STATUS: Record<string, AssetEventTypes[]> = {
     AssetEventTypes.RETIRED,
     AssetEventTypes.CALIBRATED,
     AssetEventTypes.LOST,
+    AssetEventTypes.SENT_FOR_REPAIR,
+    AssetEventTypes.EXTERNAL_HANDOVER,
   ],
   [AssetStatus.UNDER_MAINTENANCE]: [
     AssetEventTypes.AVAILABLE,
@@ -82,15 +97,20 @@ export const VALID_ACTIONS_BY_STATUS: Record<string, AssetEventTypes[]> = {
     AssetEventTypes.RETIRED,
     AssetEventTypes.CALIBRATED,
     AssetEventTypes.LOST,
+    AssetEventTypes.SENT_FOR_REPAIR,
   ],
   [AssetStatus.DAMAGED]: [
     AssetEventTypes.AVAILABLE,
     AssetEventTypes.UNDER_MAINTENANCE,
     AssetEventTypes.RETIRED,
     AssetEventTypes.LOST,
+    AssetEventTypes.SENT_FOR_REPAIR,
   ],
   [AssetStatus.RETIRED]: [],
   [AssetStatus.LOST]: [AssetEventTypes.RECOVERED],
+  // While the asset is out, the only step is bringing it back (mark-lost has its own endpoint).
+  [AssetStatus.IN_REPAIR]: [AssetEventTypes.REPAIR_RETURNED],
+  [AssetStatus.WITH_EXTERNAL_PARTY]: [AssetEventTypes.EXTERNAL_RETURNED],
 };
 
 export const HANDOVER_RESPONSE_ACTIONS = [

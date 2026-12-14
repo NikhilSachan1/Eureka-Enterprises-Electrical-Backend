@@ -101,6 +101,10 @@ export class AssetMastersController {
     'asset.edit',
     'asset.mark-lost',
     'asset.mark-recovered',
+    'asset.send-for-repair',
+    'asset.repair-returned',
+    'asset.external-handover',
+    'asset.external-returned',
   )
   @ApiOperation({
     summary: 'Perform an action on an asset',

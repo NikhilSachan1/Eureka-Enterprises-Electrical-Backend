@@ -8,8 +8,13 @@ import {
   AssetEventTypes,
   AssetFileTypes,
   AssetStatus,
+  OFFSITE_RETURN_EVENT_TYPES,
+  OFFSITE_SEND_EVENT_STATUS,
   PENDING_REQUEST_EVENT_TYPES,
 } from '../asset-masters/constants/asset-masters.constants';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { OFFSITE_METADATA_DTOS } from './dto/asset-offsite-metadata.dto';
 import {
   ASSET_EVENTS_ERRORS,
   ASSET_EVENTS_SUCCESS_MESSAGES,
@@ -123,6 +128,8 @@ export class AssetEventsService {
       case AssetEventTypes.CALIBRATED:
         return AssetFileTypes.CALIBRATION_CERTIFICATE;
       case AssetEventTypes.DAMAGED:
+      case AssetEventTypes.SENT_FOR_REPAIR:
+      case AssetEventTypes.REPAIR_RETURNED:
         return AssetFileTypes.REPAIR_REPORT;
       default:
         return AssetFileTypes.OTHER;
@@ -241,6 +248,27 @@ export class AssetEventsService {
     }
   }
 
+  /** Sending out or bringing back: the event's own metadata DTO, validated, with unknown keys dropped. */
+  private parseOffsiteMetadata(
+    action: AssetEventTypes,
+    metadata: Record<string, any> | undefined,
+  ): Record<string, any> {
+    const dtoClass = OFFSITE_METADATA_DTOS[action];
+    if (!dtoClass) {
+      return metadata ?? {};
+    }
+
+    const details = plainToInstance(dtoClass, metadata ?? {});
+    const errors = validateSync(details as object, { whitelist: true });
+    if (errors.length > 0) {
+      const messages = errors.flatMap((error) => Object.values(error.constraints ?? {}));
+      throw new BadRequestException(
+        ASSET_EVENTS_ERRORS.INVALID_OFFSITE_DETAILS.replace('{errors}', messages.join(', ')),
+      );
+    }
+    return { ...details };
+  }
+
   private getUserFullName(user: UserEntity): string {
     const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
     return fullName || user.email || 'User';
@@ -337,6 +365,18 @@ export class AssetEventsService {
 
       if (action === AssetEventTypes.RETURN_INITIATED && activeVersion?.assignedTo !== fromUserId) {
         throw new BadRequestException(ASSET_EVENTS_ERRORS.ONLY_ASSIGNEE_CAN_RETURN);
+      }
+
+      // Repair and external handover: the holder sends it out and marks it back; an asset at the
+      // office is handled by anyone with the permission.
+      const offsiteSendStatus = OFFSITE_SEND_EVENT_STATUS[action];
+      const isOffsiteReturn = OFFSITE_RETURN_EVENT_TYPES.includes(action);
+      let offsiteMetadata: Record<string, any> | undefined;
+      if (offsiteSendStatus || isOffsiteReturn) {
+        if (activeVersion?.assignedTo && activeVersion.assignedTo !== fromUserId) {
+          throw new BadRequestException(ASSET_EVENTS_ERRORS.ONLY_HOLDER_CAN_SEND_OUT);
+        }
+        offsiteMetadata = this.parseOffsiteMetadata(action, metadata);
       }
 
       let whatsappNotification:
@@ -536,7 +576,7 @@ export class AssetEventsService {
             break;
           }
 
-          // Return accepted - the asset is back at the office: available, nobody holds it
+          // Return accepted - the asset is back at the office: AT_OFFICE, nobody holds it
           case AssetEventTypes.RETURN_ACCEPTED: {
             const holderUserId = pendingReturn?.fromUser;
             const event = await this.create(
@@ -565,7 +605,7 @@ export class AssetEventsService {
 
             await this.assetVersionsService.update(
               { assetMasterId, isActive: true },
-              { status: AssetStatus.AVAILABLE, assignedTo: null, updatedBy: createdBy },
+              { status: AssetStatus.AT_OFFICE, assignedTo: null, updatedBy: createdBy },
               entityManager,
             );
 
@@ -818,6 +858,48 @@ export class AssetEventsService {
             break;
           }
 
+          // Sent for repair / handed to an external party: the holder stays on the asset, only
+          // the status says where it is. `toUser` stays empty as the receiver has no account.
+          // Coming back puts it with the holder again, or at the office when nobody holds it.
+          case AssetEventTypes.SENT_FOR_REPAIR:
+          case AssetEventTypes.EXTERNAL_HANDOVER:
+          case AssetEventTypes.REPAIR_RETURNED:
+          case AssetEventTypes.EXTERNAL_RETURNED: {
+            const event = await this.create(
+              {
+                assetMasterId,
+                eventType: action,
+                fromUser: activeVersion?.assignedTo,
+                metadata: offsiteMetadata,
+                createdBy,
+              },
+              entityManager,
+            );
+
+            if (assetFiles && assetFiles.length > 0) {
+              await this.assetFilesService.create(
+                {
+                  assetMasterId,
+                  fileType: this.getFileTypeForAction(action),
+                  fileKeys: assetFiles,
+                  assetEventsId: event.id,
+                  createdBy,
+                },
+                entityManager,
+              );
+            }
+
+            const nextStatus =
+              offsiteSendStatus ??
+              (activeVersion?.assignedTo ? AssetStatus.ASSIGNED : AssetStatus.AT_OFFICE);
+            await this.assetVersionsService.update(
+              { assetMasterId, isActive: true },
+              { status: nextStatus, updatedBy: createdBy },
+              entityManager,
+            );
+            break;
+          }
+
           default:
             throw new BadRequestException(ASSET_EVENTS_ERRORS.INVALID_ACTION);
         }
@@ -911,6 +993,10 @@ export class AssetEventsService {
         RETURN_CANCELLED: Number(statsRow.RETURN_CANCELLED || 0),
         LOST: Number(statsRow.LOST || 0),
         RECOVERED: Number(statsRow.RECOVERED || 0),
+        SENT_FOR_REPAIR: Number(statsRow.SENT_FOR_REPAIR || 0),
+        REPAIR_RETURNED: Number(statsRow.REPAIR_RETURNED || 0),
+        EXTERNAL_HANDOVER: Number(statsRow.EXTERNAL_HANDOVER || 0),
+        EXTERNAL_RETURNED: Number(statsRow.EXTERNAL_RETURNED || 0),
       },
     };
 

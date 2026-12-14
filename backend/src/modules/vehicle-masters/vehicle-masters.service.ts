@@ -442,6 +442,7 @@ export class VehicleMastersService {
           total: Number(stats.total || 0),
           byStatus: {
             available: Number(stats.available || 0),
+            atOffice: Number(stats.atOffice || 0),
             assigned: Number(stats.assigned || 0),
             underMaintenance: Number(stats.underMaintenance || 0),
             damaged: Number(stats.damaged || 0),
@@ -830,7 +831,10 @@ export class VehicleMastersService {
       where: { vehicleMasterId: vehicleId, isActive: true },
     });
 
-    if (!isAdminOrHR && activeVersion?.status !== VehicleStatus.AVAILABLE) {
+    const isUnheld =
+      activeVersion?.status === VehicleStatus.AVAILABLE ||
+      activeVersion?.status === VehicleStatus.AT_OFFICE;
+    if (!isAdminOrHR && !isUnheld) {
       throw new BadRequestException(
         VEHICLE_MASTERS_ERRORS.VEHICLE_CANNOT_DELETE_ASSIGNED.replace(
           '{status}',

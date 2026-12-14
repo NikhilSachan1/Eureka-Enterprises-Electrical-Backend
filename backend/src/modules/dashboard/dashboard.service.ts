@@ -1258,6 +1258,7 @@ export class DashboardService {
   async getAssetSummary(userId: string | null = null): Promise<{
     total: number;
     available: number;
+    atOffice: number;
     assigned: number;
     lost: number;
     retired: number;
@@ -1280,6 +1281,7 @@ export class DashboardService {
     return {
       total,
       available: map['AVAILABLE'] || 0,
+      atOffice: map['AT_OFFICE'] || 0,
       assigned: map['ASSIGNED'] || 0,
       lost: map['LOST'] || 0,
       retired: map['RETIRED'] || 0,
@@ -1292,6 +1294,7 @@ export class DashboardService {
   async getVehicleSummary(userId: string | null = null): Promise<{
     total: number;
     available: number;
+    atOffice: number;
     assigned: number;
     retired: number;
   }> {
@@ -1312,6 +1315,7 @@ export class DashboardService {
     return {
       total,
       available: map['AVAILABLE'] || 0,
+      atOffice: map['AT_OFFICE'] || 0,
       assigned: map['ASSIGNED'] || 0,
       retired: map['RETIRED'] || 0,
     };
