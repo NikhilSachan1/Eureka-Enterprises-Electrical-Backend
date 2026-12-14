@@ -1726,7 +1726,7 @@ export const getFleetSummaryQuery = () => {
       SELECT
         COUNT(*) as "totalVehicles",
         COUNT(CASE WHEN vv."assignedTo" IS NOT NULL THEN 1 END) as assigned,
-        COUNT(CASE WHEN vv.status = 'AVAILABLE' THEN 1 END) as available,
+        COUNT(CASE WHEN vv.status IN ('AVAILABLE', 'AT_OFFICE') THEN 1 END) as available,
         COUNT(CASE WHEN vv.status = 'MAINTENANCE' THEN 1 END) as "underMaintenance"
       FROM vehicle_masters vm
       INNER JOIN vehicle_versions vv ON vm.id = vv."vehicleMasterId" AND vv."isActive" = true

@@ -59,18 +59,39 @@ export const getVehicleStatsQuery = () => {
       COUNT(DISTINCT vm."id") as "total",
       
       -- Status breakdown
-      COUNT(DISTINCT CASE WHEN vv."status" = '${VehicleStatus.AVAILABLE}' THEN vm."id" END) as "available",
-      COUNT(DISTINCT CASE WHEN vv."status" = '${VehicleStatus.ASSIGNED}' THEN vm."id" END) as "assigned",
-      COUNT(DISTINCT CASE WHEN vv."status" = '${VehicleStatus.UNDER_MAINTENANCE}' THEN vm."id" END) as "underMaintenance",
-      COUNT(DISTINCT CASE WHEN vv."status" = '${VehicleStatus.DAMAGED}' THEN vm."id" END) as "damaged",
-      COUNT(DISTINCT CASE WHEN vv."status" = '${VehicleStatus.RETIRED}' THEN vm."id" END) as "retired",
+      COUNT(DISTINCT CASE WHEN vv."status" = '${
+        VehicleStatus.AVAILABLE
+      }' THEN vm."id" END) as "available",
+      COUNT(DISTINCT CASE WHEN vv."status" = '${
+        VehicleStatus.AT_OFFICE
+      }' THEN vm."id" END) as "atOffice",
+      COUNT(DISTINCT CASE WHEN vv."status" = '${
+        VehicleStatus.ASSIGNED
+      }' THEN vm."id" END) as "assigned",
+      COUNT(DISTINCT CASE WHEN vv."status" = '${
+        VehicleStatus.UNDER_MAINTENANCE
+      }' THEN vm."id" END) as "underMaintenance",
+      COUNT(DISTINCT CASE WHEN vv."status" = '${
+        VehicleStatus.DAMAGED
+      }' THEN vm."id" END) as "damaged",
+      COUNT(DISTINCT CASE WHEN vv."status" = '${
+        VehicleStatus.RETIRED
+      }' THEN vm."id" END) as "retired",
       
       -- Fuel type breakdown
-      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${VehicleFuelType.PETROL}' THEN vm."id" END) as "petrol",
-      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${VehicleFuelType.DIESEL}' THEN vm."id" END) as "diesel",
+      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${
+        VehicleFuelType.PETROL
+      }' THEN vm."id" END) as "petrol",
+      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${
+        VehicleFuelType.DIESEL
+      }' THEN vm."id" END) as "diesel",
       COUNT(DISTINCT CASE WHEN vv."fuelType" = '${VehicleFuelType.CNG}' THEN vm."id" END) as "cng",
-      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${VehicleFuelType.ELECTRIC}' THEN vm."id" END) as "electric",
-      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${VehicleFuelType.HYBRID}' THEN vm."id" END) as "hybrid",
+      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${
+        VehicleFuelType.ELECTRIC
+      }' THEN vm."id" END) as "electric",
+      COUNT(DISTINCT CASE WHEN vv."fuelType" = '${
+        VehicleFuelType.HYBRID
+      }' THEN vm."id" END) as "hybrid",
       
       -- Insurance status breakdown
       COUNT(DISTINCT CASE 

@@ -87,12 +87,19 @@ export enum AssetType {
 }
 
 export enum AssetStatus {
+  /** Nobody holds it, but nobody has confirmed it is at the office either (new, deallocated, recovered). */
   AVAILABLE = 'AVAILABLE',
+  /** Nobody holds it and the office has it: a return to office was accepted, or it came back to the office. */
+  AT_OFFICE = 'AT_OFFICE',
   ASSIGNED = 'ASSIGNED',
   UNDER_MAINTENANCE = 'UNDER_MAINTENANCE',
   DAMAGED = 'DAMAGED',
   RETIRED = 'RETIRED',
   LOST = 'LOST',
+  /** Sent to an outside repair company. The holder (assignedTo) stays responsible meanwhile. */
+  IN_REPAIR = 'IN_REPAIR',
+  /** Given to a person who has no portal account. The holder (assignedTo) stays responsible meanwhile. */
+  WITH_EXTERNAL_PARTY = 'WITH_EXTERNAL_PARTY',
 }
 
 export enum CalibrationStatus {
@@ -141,7 +148,28 @@ export enum AssetEventTypes {
   RETURN_CANCELLED = 'RETURN_CANCELLED',
   LOST = 'LOST',
   RECOVERED = 'RECOVERED',
+  /**
+   * The asset leaves for an outside repair company, or goes to a person with no portal account,
+   * and later comes back. Details (company, place, issue, recipient) live in the event `metadata`,
+   * validated by the DTOs in `asset-events/dto/asset-offsite-metadata.dto.ts`. `fromUser` is the
+   * holder at that time; `toUser` stays empty as the receiver is outside the portal.
+   */
+  SENT_FOR_REPAIR = 'SENT_FOR_REPAIR',
+  REPAIR_RETURNED = 'REPAIR_RETURNED',
+  EXTERNAL_HANDOVER = 'EXTERNAL_HANDOVER',
+  EXTERNAL_RETURNED = 'EXTERNAL_RETURNED',
 }
+
+/** Sending the asset out of the company, and bringing it back, with the status each one sets. */
+export const OFFSITE_SEND_EVENT_STATUS: Partial<Record<AssetEventTypes, AssetStatus>> = {
+  [AssetEventTypes.SENT_FOR_REPAIR]: AssetStatus.IN_REPAIR,
+  [AssetEventTypes.EXTERNAL_HANDOVER]: AssetStatus.WITH_EXTERNAL_PARTY,
+};
+
+export const OFFSITE_RETURN_EVENT_TYPES: AssetEventTypes[] = [
+  AssetEventTypes.REPAIR_RETURNED,
+  AssetEventTypes.EXTERNAL_RETURNED,
+];
 
 /**
  * Events shown as `latestEvent` on the asset list — the most recent one of these wins.
@@ -159,6 +187,10 @@ export const HANDOVER_EVENT_TYPES: AssetEventTypes[] = [
   AssetEventTypes.RETURN_CANCELLED,
   AssetEventTypes.DEALLOCATED,
   AssetEventTypes.LOST,
+  AssetEventTypes.SENT_FOR_REPAIR,
+  AssetEventTypes.REPAIR_RETURNED,
+  AssetEventTypes.EXTERNAL_HANDOVER,
+  AssetEventTypes.EXTERNAL_RETURNED,
 ];
 
 /** A request waiting for an answer. Only one may be open per asset, whichever kind it is. */
@@ -229,6 +261,10 @@ export const ASSET_ACTION_PERMISSIONS: Partial<Record<AssetEventTypes, string>> 
   [AssetEventTypes.RETIRED]: 'asset.retire',
   [AssetEventTypes.LOST]: 'asset.mark-lost',
   [AssetEventTypes.RECOVERED]: 'asset.mark-recovered',
+  [AssetEventTypes.SENT_FOR_REPAIR]: 'asset.send-for-repair',
+  [AssetEventTypes.REPAIR_RETURNED]: 'asset.repair-returned',
+  [AssetEventTypes.EXTERNAL_HANDOVER]: 'asset.external-handover',
+  [AssetEventTypes.EXTERNAL_RETURNED]: 'asset.external-returned',
 };
 
 export const ASSET_ACTION_DEFAULT_PERMISSION = 'asset.edit';

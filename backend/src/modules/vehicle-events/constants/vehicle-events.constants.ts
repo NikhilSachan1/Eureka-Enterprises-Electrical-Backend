@@ -42,13 +42,17 @@ export const VEHICLE_EVENTS_DTO_ERRORS = {
   INVALID_SORT_FIELD: 'Invalid sort field. Please choose from the following: {sortFields}',
 };
 
+/** A vehicle nobody holds (available or at the office) takes the same actions. */
+const UNHELD_VEHICLE_ACTIONS: VehicleEventTypes[] = [
+  VehicleEventTypes.HANDOVER_INITIATED,
+  VehicleEventTypes.UNDER_MAINTENANCE,
+  VehicleEventTypes.DAMAGED,
+  VehicleEventTypes.RETIRED,
+];
+
 export const VALID_ACTIONS_BY_STATUS: Record<string, VehicleEventTypes[]> = {
-  [VehicleStatus.AVAILABLE]: [
-    VehicleEventTypes.HANDOVER_INITIATED,
-    VehicleEventTypes.UNDER_MAINTENANCE,
-    VehicleEventTypes.DAMAGED,
-    VehicleEventTypes.RETIRED,
-  ],
+  [VehicleStatus.AVAILABLE]: UNHELD_VEHICLE_ACTIONS,
+  [VehicleStatus.AT_OFFICE]: UNHELD_VEHICLE_ACTIONS,
   [VehicleStatus.ASSIGNED]: [
     VehicleEventTypes.HANDOVER_INITIATED,
     VehicleEventTypes.RETURN_INITIATED,
@@ -88,8 +92,7 @@ export const VEHICLE_EVENTS_SUCCESS_MESSAGES: Record<string, string> = {
   [VehicleEventTypes.HANDOVER_REJECTED]: 'Handover rejected successfully',
   [VehicleEventTypes.HANDOVER_CANCELLED]: 'Handover cancelled successfully',
   [VehicleEventTypes.RETURN_INITIATED]: 'Return to office initiated successfully',
-  [VehicleEventTypes.RETURN_ACCEPTED]:
-    'Return accepted successfully. The vehicle is available again',
+  [VehicleEventTypes.RETURN_ACCEPTED]: 'Return accepted successfully. The vehicle is at the office',
   [VehicleEventTypes.RETURN_REJECTED]: 'Return rejected successfully',
   [VehicleEventTypes.RETURN_CANCELLED]: 'Return cancelled successfully',
   [VehicleEventTypes.DEALLOCATED]: 'Vehicle deallocated successfully',

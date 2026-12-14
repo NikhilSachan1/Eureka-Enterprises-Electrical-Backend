@@ -40,7 +40,10 @@ export enum VehicleMasterEntityFields {
 }
 
 export enum VehicleStatus {
+  /** Nobody holds it, but nobody confirmed it is at the office either (new, deallocated). */
   AVAILABLE = 'AVAILABLE',
+  /** Nobody holds it and the office has it: a return to office was accepted. */
+  AT_OFFICE = 'AT_OFFICE',
   ASSIGNED = 'ASSIGNED',
   UNDER_MAINTENANCE = 'UNDER_MAINTENANCE',
   DAMAGED = 'DAMAGED',

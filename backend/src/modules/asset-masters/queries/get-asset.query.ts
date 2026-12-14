@@ -121,9 +121,16 @@ export const getAssetStatsQuery = () => {
       COUNT(DISTINCT CASE WHEN av."status" = '${
         AssetStatus.RETIRED
       }' THEN am."id" END) as "retired",
+      COUNT(DISTINCT CASE WHEN av."status" = '${AssetStatus.LOST}' THEN am."id" END) as "lost",
       COUNT(DISTINCT CASE WHEN av."status" = '${
-        AssetStatus.LOST
-      }' THEN am."id" END) as "lost",
+        AssetStatus.IN_REPAIR
+      }' THEN am."id" END) as "inRepair",
+      COUNT(DISTINCT CASE WHEN av."status" = '${
+        AssetStatus.AT_OFFICE
+      }' THEN am."id" END) as "atOffice",
+      COUNT(DISTINCT CASE WHEN av."status" = '${
+        AssetStatus.WITH_EXTERNAL_PARTY
+      }' THEN am."id" END) as "withExternalParty",
 
       -- Asset type breakdown
       COUNT(DISTINCT CASE WHEN av."assetType" = '${
