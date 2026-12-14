@@ -94,6 +94,8 @@ export enum VehicleEventTypes {
   RETURN_ACCEPTED = 'RETURN_ACCEPTED',
   RETURN_REJECTED = 'RETURN_REJECTED',
   RETURN_CANCELLED = 'RETURN_CANCELLED',
+  /** Written once by migration 026 for vehicles moved to AT_OFFICE without an event. Never a user action. */
+  MARKED_AT_OFFICE = 'MARKED_AT_OFFICE',
 }
 
 /**

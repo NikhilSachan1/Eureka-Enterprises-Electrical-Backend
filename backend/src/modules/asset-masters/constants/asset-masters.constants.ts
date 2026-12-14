@@ -158,6 +158,8 @@ export enum AssetEventTypes {
   REPAIR_RETURNED = 'REPAIR_RETURNED',
   EXTERNAL_HANDOVER = 'EXTERNAL_HANDOVER',
   EXTERNAL_RETURNED = 'EXTERNAL_RETURNED',
+  /** Written once by migration 026 for items moved to AT_OFFICE without an event. Never a user action. */
+  MARKED_AT_OFFICE = 'MARKED_AT_OFFICE',
 }
 
 /** Sending the asset out of the company, and bringing it back, with the status each one sets. */
