@@ -6,7 +6,7 @@ const FULL_MONTH_DAYS = 30;
 
 /**
  * Full-month view of a salary structure under a rules version (what the salary screen shows):
- * same calculator as payroll, a whole month present. ESIC is assumed when the gross is within
+ * same calculator as payroll, a whole month present. ESIC is assumed when the basic is within
  * the threshold; the real month uses the contribution-period rule.
  */
 export function estimateMonthlySalary(
@@ -48,7 +48,9 @@ export function estimateMonthlySalary(
       },
     ],
     rules,
-    esicApplicable: gross > 0 && gross <= rules.esic.grossThreshold,
+    esicApplicable:
+      Number(components.basic || 0) > 0 &&
+      Number(components.basic || 0) <= rules.esic.basicThreshold,
   });
 
   const employerPf = result.employer.pfEps + result.employer.pfEpf;

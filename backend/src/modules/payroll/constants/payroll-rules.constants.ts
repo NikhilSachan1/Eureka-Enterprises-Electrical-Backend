@@ -31,7 +31,7 @@ export const DEFAULT_PAYROLL_RULES: PayrollRules = {
     enabled: true,
     employeeRate: 0.75,
     employerRate: 3.25,
-    grossThreshold: 21000,
+    basicThreshold: 21000,
   },
   salarySplit: {
     slabs: [

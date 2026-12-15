@@ -128,13 +128,29 @@ describe('estimateMonthlySalary', () => {
     expect(estimateMonthlySalary(components, true, DEFAULT_PAYROLL_RULES)).toEqual({
       grossSalary: 17000,
       employeePf: 1428,
-      employeeEsic: 128,
-      totalDeductions: 1428 + 128,
-      netSalary: 17000 - 1556,
+      employeeEsic: 90, // ceil(0.75% × 11900 basic)
+      totalDeductions: 1428 + 90,
+      netSalary: 17000 - 1518,
       employerPf: 1428,
-      employerEsic: 553,
-      ctc: 17000 + 1428 + 553,
+      employerEsic: 387, // ceil(3.25% × 11900 basic)
+      ctc: 17000 + 1428 + 387,
     });
+  });
+
+  it('covers ESIC by basic, even when gross is above the limit', () => {
+    const result = estimateMonthlySalary(
+      { ...components, basic: 15000, hra: 10000 },
+      true,
+      DEFAULT_PAYROLL_RULES,
+    );
+    expect(result.grossSalary).toBe(25000);
+    expect(result.employeeEsic).toBe(113); // ceil(0.75% × 15000)
+    const aboveLimit = estimateMonthlySalary(
+      { ...components, basic: 22000 },
+      true,
+      DEFAULT_PAYROLL_RULES,
+    );
+    expect(aboveLimit.employeeEsic).toBe(0);
   });
 
   it('deducts nothing when no rules are in force', () => {

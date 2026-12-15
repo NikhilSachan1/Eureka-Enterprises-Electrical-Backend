@@ -122,10 +122,11 @@ describe('calculatePayroll', () => {
     expect(withoutPf.employer.pfEps + withoutPf.employer.pfEpf).toBe(0);
   });
 
-  it('takes ESIC on earned gross only when covered, rounded up', () => {
+  it('takes ESIC on earned basic only when covered, rounded up', () => {
     const covered = run([segment({ basic: 11900, hra: 5100 }, { present: 31 })], { esic: true });
-    expect(covered.deductions.esic).toBe(128); // ceil(0.75% × 17000)
-    expect(covered.employer.esic).toBe(553); // ceil(3.25% × 17000)
+    expect(covered.esicWage).toBe(11900);
+    expect(covered.deductions.esic).toBe(90); // ceil(0.75% × 11900)
+    expect(covered.employer.esic).toBe(387); // ceil(3.25% × 11900)
     const notCovered = run([segment({ basic: 11900, hra: 5100 }, { present: 31 })], {
       esic: false,
     });
