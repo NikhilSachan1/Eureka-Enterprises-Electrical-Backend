@@ -1184,7 +1184,7 @@ export class AnalyticsService {
         opExpByCategoryResult,
         fuelTotalResult,
         fuelByEmployeeResult,
-        bankTransferTotalsResult,
+        transferredAdvanceResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
@@ -1198,7 +1198,7 @@ export class AnalyticsService {
         this.executeQuery(queries.getOpExpenseByCategoryQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseTotalQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseByEmployeeQuery(siteId, startDate, endDate)),
-        this.executeQuery(queries.getBankTransferTotalsBySideQuery(siteId)),
+        this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId)),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1318,18 +1318,17 @@ export class AnalyticsService {
       const totalOperationalExpense = round2(totalRegularExpense + totalFuelExpense);
 
       // ── Payments: what moves through the bank ────────────────────────────────────────────────
-      const bt = bankTransferTotalsResult[0] || {};
       const salesNetReceivable = sum(saleInvoices, 'netAmount');
       const salesReceived = sum(saleInvoices, 'paidAmount');
       const salesAdvanceAdjusted = sum(saleInvoices, 'advanceAdjustedAmount');
       const purchaseNetPayable = sum(purchaseInvoices, 'netAmount');
       const purchasePaid = sum(purchaseInvoices, 'paidAmount');
       const purchaseAdvanceAdjusted = sum(purchaseInvoices, 'advanceAdjustedAmount');
-      // Advance money already sent to vendors but not yet adjusted against any invoice.
-      const purchaseAdvanceUnadjusted = Math.max(
-        0,
-        round2(num(bt.purchaseTransferred) - purchasePaid - purchaseAdvanceAdjusted),
-      );
+      // Advance money already bank-transferred to vendors but not yet adjusted against any invoice.
+      const transferredAdvance = transferredAdvanceResult[0] || {};
+      const purchaseAdvanceUnadjusted = round2(num(transferredAdvance.unadjustedAmount));
+      const purchaseAdvanceUnadjustedCount =
+        parseInt(transferredAdvance.unadjustedCount ?? '0') || 0;
 
       // ── Profitability (taxable basis) ────────────────────────────────────────────────────────
       const revenue = totalSalesTaxableAmount;
@@ -1337,6 +1336,13 @@ export class AnalyticsService {
       const totalProjectCost = round2(vendorCost + totalEmployeeCost + totalOperationalExpense);
       const grossProfit = round2(revenue - vendorCost);
       const netProfit = round2(revenue - totalProjectCost);
+
+      // Same P&L with the unadjusted vendor advance counted as cost now. An advance has no tax
+      // split, so its whole amount is taken as cost.
+      const vendorCostWithAdvance = round2(vendorCost + purchaseAdvanceUnadjusted);
+      const totalProjectCostWithAdvance = round2(totalProjectCost + purchaseAdvanceUnadjusted);
+      const grossProfitWithAdvance = round2(revenue - vendorCostWithAdvance);
+      const netProfitWithAdvance = round2(revenue - totalProjectCostWithAdvance);
 
       return {
         metaSummary: {
@@ -1443,6 +1449,18 @@ export class AnalyticsService {
           netProfit,
           profitMarginPercentage: pct(netProfit, revenue),
           expenseRatioPercentage: pct(totalProjectCost, revenue),
+          /** Same P&L with vendor advance paid by bank, not yet adjusted, counted as cost. */
+          withAdvance: {
+            advanceAmount: purchaseAdvanceUnadjusted,
+            advanceCount: purchaseAdvanceUnadjustedCount,
+            vendorCost: vendorCostWithAdvance,
+            totalProjectCost: totalProjectCostWithAdvance,
+            grossProfit: grossProfitWithAdvance,
+            grossMarginPercentage: pct(grossProfitWithAdvance, revenue),
+            netProfit: netProfitWithAdvance,
+            profitMarginPercentage: pct(netProfitWithAdvance, revenue),
+            expenseRatioPercentage: pct(totalProjectCostWithAdvance, revenue),
+          },
         },
       };
     } catch (error) {

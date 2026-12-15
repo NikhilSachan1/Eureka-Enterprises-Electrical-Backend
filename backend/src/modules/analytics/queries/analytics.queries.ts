@@ -2371,15 +2371,41 @@ export const getSitesFuelSummaryQuery = (siteIds: string[]) => ({
 
 // ── Payment (bank_transfers) ──────────────────────────────────────────────────
 
-/** Bank transfer totals for SALE and PURCHASE sides. */
-export const getBankTransferTotalsBySideQuery = (siteId: string) => ({
+/**
+ * Vendor advances on a site that have reached the vendor's bank but are not yet adjusted against
+ * any invoice. Only bank-transferred money counts (a booked advance still waiting for its transfer
+ * is not paid), capped at the advance amount, less what approved invoices have already consumed —
+ * that part is already in vendor cost through the invoice.
+ */
+export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
   query: `
+    WITH advance_paid AS (
+      SELECT
+        ap.id,
+        ap.amount,
+        ap."settledAmount",
+        COALESCE((
+          SELECT SUM(bt."transferAmount")
+            FROM bank_transfers bt
+            JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+           WHERE bp."advancePaymentId" = ap.id
+             AND bp."deletedAt" IS NULL
+             AND bp."approvalStatus" <> 'REJECTED'
+             AND bt."deletedAt" IS NULL
+             AND bt."approvalStatus" <> 'REJECTED'
+        ), 0) as transferred
+      FROM advance_payments ap
+      WHERE ap."siteId" = $1
+        AND ap."deletedAt" IS NULL
+        AND ap."approvalStatus" = 'APPROVED'
+    ), advance_open AS (
+      SELECT GREATEST(0, LEAST(amount, transferred) - COALESCE("settledAmount", 0)) as unadjusted
+      FROM advance_paid
+    )
     SELECT
-      COALESCE(SUM(CASE WHEN bt."partyType" = 'SALE'     THEN bt."transferAmount" ELSE 0 END), 0)::numeric as "saleTransferred",
-      COALESCE(SUM(CASE WHEN bt."partyType" = 'PURCHASE' THEN bt."transferAmount" ELSE 0 END), 0)::numeric as "purchaseTransferred"
-    FROM bank_transfers bt
-    WHERE bt."siteId" = $1
-      AND bt."deletedAt" IS NULL
+      COALESCE(SUM(unadjusted), 0)::numeric        as "unadjustedAmount",
+      COUNT(*) FILTER (WHERE unadjusted > 0)::int  as "unadjustedCount"
+    FROM advance_open
   `,
   params: [siteId],
 });
