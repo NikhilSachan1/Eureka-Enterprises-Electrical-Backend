@@ -36,7 +36,7 @@ export const INVOICE_ERRORS = {
   AMOUNT_VALIDATION_FAILED: 'Total amount must equal taxable + GST amount',
   CANNOT_DELETE_HAS_CHILDREN: 'Cannot delete invoice — payments / book payments exist against it.',
   PO_CEILING_EXCEEDED_ON_SAVE:
-    'Invoice total amount exceeds the remaining PO capacity. Reduce the amount or check other pending/approved invoices on this PO.',
+    'PO total is {poTotal} and other pending/approved invoices on this PO come to {existing}, so this invoice can be at most {remaining}. You entered {requested}. Reduce the amount or amend the PO.',
   INVOICE_INCOMPLETE:
     'Invoice is incomplete — invoiceNumber, invoiceDate, amounts, and attachment must all be filled before approving.',
 };

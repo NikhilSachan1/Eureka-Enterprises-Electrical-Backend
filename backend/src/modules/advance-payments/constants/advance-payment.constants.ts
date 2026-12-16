@@ -22,7 +22,7 @@ export const ADVANCE_PAYMENT_ERRORS = {
   // PO headroom: the uninvoiced part of the PO plus what approved invoices still owe (the advance
   // is settled against that), less other advances not yet settled.
   EXCEEDS_PO_LIMIT:
-    'Advance of {requested} exceeds the remaining PO limit. PO total {poTotal}, already invoiced {invoiced}, still due on approved invoices {openDue}, other advances not yet settled {advanced} — {available} available.',
+    'You can give at most {available} as advance on this PO. You entered {requested}. ({available} = PO total {poTotal} − already invoiced {invoiced} + still due on approved invoices {openDue} − other advances not yet settled {advanced}.)',
   ALREADY_APPROVED: 'This advance payment is already approved.',
   ALREADY_REJECTED: 'This advance payment is already rejected.',
   NOT_APPROVED_FOR_BOOKING: 'Only an approved advance payment can be booked.',

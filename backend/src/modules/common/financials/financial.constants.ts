@@ -33,7 +33,7 @@ export const FINANCIAL_ERRORS = {
   PARENT_NOT_APPROVED: 'Parent document must be approved before this child can be created.',
   PARENT_NOT_FOUND: 'Parent document not found.',
   PO_CEILING_EXCEEDED:
-    'PO ceiling exceeded — sum of invoiced amount cannot exceed PO total amount.',
+    'PO total is {poTotal} and {invoiced} is already invoiced, so at most {remaining} can be invoiced. This invoice is {requested}. Reduce the invoice amount or amend the PO.',
   INVOICE_CEILING_EXCEEDED:
     'Invoice ceiling exceeded — sum of payments cannot exceed invoice total amount.',
   BOOK_PAYMENT_AMOUNT_MISMATCH: 'Bank transfer amount must equal the book payment amount exactly.',

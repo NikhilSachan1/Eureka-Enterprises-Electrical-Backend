@@ -616,7 +616,21 @@ export class BookPaymentService {
         const existingBooked = await this.bookPaymentRepository.sumByInvoice(bp.invoiceId, em);
         const adjustedBooked = existingBooked - oldTransferAmount + newTransferAmount;
         if (roundInr(adjustedBooked + advanceSettled) > roundInr(invoiceNetPayable)) {
-          throw new BadRequestException(BOOK_PAYMENT_ERRORS.INVOICE_CEILING_EXCEEDED);
+          // Other bookings only: this payment's old amount is being replaced by the new one.
+          const otherBooked = existingBooked - oldTransferAmount;
+          throw new BadRequestException(
+            BOOK_PAYMENT_ERRORS.INVOICE_CEILING_EXCEEDED_DETAIL.replace(
+              '{netPayable}',
+              formatInr(invoiceNetPayable),
+            )
+              .replace('{advance}', formatInr(advanceSettled))
+              .replace('{booked}', formatInr(otherBooked))
+              .replace(
+                '{remaining}',
+                formatInr(Math.max(0, roundInr(invoiceNetPayable - advanceSettled - otherBooked))),
+              )
+              .replace('{requested}', formatInr(newTransferAmount)),
+          );
         }
 
         const delta = newTransferAmount - oldTransferAmount;

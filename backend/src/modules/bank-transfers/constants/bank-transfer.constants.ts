@@ -13,7 +13,7 @@ export const BANK_TRANSFER_ERRORS = {
   AMOUNT_MISMATCH_PURCHASE:
     'Bank transfer amount must equal the book payment amount exactly for PURCHASE side.',
   INVOICE_CEILING_EXCEEDED:
-    'Invoice ceiling exceeded — sum of bank transfers cannot exceed invoice total amount.',
+    'Invoice net payable is {netPayable}. {paid} is already transferred, so you can transfer at most {remaining}. You entered {requested}.',
   INVALID_PARTY_SALE: 'For SALE side, invoiceId is required and bookPaymentId must be null.',
   INVALID_PARTY_PURCHASE:
     'For PURCHASE side, bookPaymentId is required and invoiceId must be null.',

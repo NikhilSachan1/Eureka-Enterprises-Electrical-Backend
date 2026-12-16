@@ -48,7 +48,11 @@ import { JmcEntity } from 'src/modules/jmc/entities/jmc.entity';
 import { SiteReportEntity } from 'src/modules/site-reports/entities/site-report.entity';
 import { PurchaseOrderRepository } from 'src/modules/purchase-orders/purchase-order.repository';
 import { AdvancePaymentRepository } from 'src/modules/advance-payments/advance-payment.repository';
-import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
+import {
+  formatInr,
+  poCeilingMessage,
+  roundInr,
+} from 'src/modules/common/financials/amount-format.helper';
 import {
   PartyType,
   FinancialApprovalStatus,
@@ -647,7 +651,9 @@ export class SiteInvoiceService {
       if (!po) throw new NotFoundException(FINANCIAL_ERRORS.PARENT_NOT_FOUND);
       const newInvoicedTotal = Number(po.invoicedTotal) + Number(inv.totalAmount);
       if (roundInr(newInvoicedTotal) > roundInr(Number(po.totalAmount))) {
-        throw new BadRequestException(FINANCIAL_ERRORS.PO_CEILING_EXCEEDED);
+        throw new BadRequestException(
+          poCeilingMessage(po.totalAmount, po.invoicedTotal, inv.totalAmount),
+        );
       }
 
       // Approve invoice
@@ -962,7 +968,12 @@ export class SiteInvoiceService {
     const poTotal = Number(poRow.totalAmount);
 
     if (roundInr(existing + Number(newTotal)) > roundInr(poTotal)) {
-      throw new BadRequestException(INVOICE_ERRORS.PO_CEILING_EXCEEDED_ON_SAVE);
+      throw new BadRequestException(
+        INVOICE_ERRORS.PO_CEILING_EXCEEDED_ON_SAVE.replace('{poTotal}', formatInr(poTotal))
+          .replace('{existing}', formatInr(existing))
+          .replace('{remaining}', formatInr(Math.max(0, roundInr(poTotal - existing))))
+          .replace('{requested}', formatInr(newTotal)),
+      );
     }
   }
 

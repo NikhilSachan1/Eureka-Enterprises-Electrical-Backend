@@ -151,7 +151,8 @@ export class AdvancePaymentService {
           .replace('{invoiced}', formatInr(invoiced))
           .replace('{openDue}', formatInr(openInvoiceDue))
           .replace('{advanced}', formatInr(otherUnsettled))
-          .replace('{available}', formatInr(Math.max(0, available))),
+          // {available} appears twice in the message (the limit, then the working), so replace all.
+          .replace(/\{available\}/g, formatInr(Math.max(0, available))),
       );
     }
   }

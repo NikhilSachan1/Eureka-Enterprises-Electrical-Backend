@@ -126,6 +126,17 @@ export class BankTransferService {
     }
   }
 
+  /** States the invoice figures, so the user can see the most they can transfer. */
+  private invoiceCeilingMessage(netPayable: number, paid: number, requested: number): string {
+    return BANK_TRANSFER_ERRORS.INVOICE_CEILING_EXCEEDED.replace(
+      '{netPayable}',
+      formatInr(netPayable),
+    )
+      .replace('{paid}', formatInr(paid))
+      .replace('{remaining}', formatInr(Math.max(0, roundInr(netPayable - paid))))
+      .replace('{requested}', formatInr(requested));
+  }
+
   /**
    * SALE side: transfer linked to invoice, ceiling check Σ(transferAmount) ≤ invoice.taxableAmount − invoice.tdsAmount.
    * GST is excluded — tracked in the GST register and settled separately.
@@ -158,7 +169,9 @@ export class BankTransferService {
           Number(invoice.tdsAmount ?? 0);
       const existingPaid = await this.bankTransferRepository.sumByInvoice(dto.invoiceId, em);
       if (roundInr(existingPaid + Number(dto.transferAmount)) > roundInr(invoiceNetPayable)) {
-        throw new BadRequestException(BANK_TRANSFER_ERRORS.INVOICE_CEILING_EXCEEDED);
+        throw new BadRequestException(
+          this.invoiceCeilingMessage(invoiceNetPayable, existingPaid, Number(dto.transferAmount)),
+        );
       }
 
       const financialYear = getFinancialYear(dto.transferDate);
@@ -695,7 +708,9 @@ export class BankTransferService {
         const existingPaid = await this.bankTransferRepository.sumByInvoice(bt.invoiceId, em);
         const adjustedPaid = existingPaid - oldTransfer + newTransfer;
         if (roundInr(adjustedPaid) > roundInr(invoiceNetPayable)) {
-          throw new BadRequestException(BANK_TRANSFER_ERRORS.INVOICE_CEILING_EXCEEDED);
+          throw new BadRequestException(
+            this.invoiceCeilingMessage(invoiceNetPayable, existingPaid - oldTransfer, newTransfer),
+          );
         }
 
         const delta = newTransfer - oldTransfer;

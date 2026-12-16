@@ -1,3 +1,5 @@
+import { FINANCIAL_ERRORS } from './financial.constants';
+
 /**
  * Shared helper — formats an amount for display inside user-facing messages
  * (validation errors, notifications) using Indian digit grouping: ₹1,00,000.00
@@ -22,4 +24,21 @@ export function formatInr(amount: number | string | null | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+/**
+ * FINANCIAL_ERRORS.PO_CEILING_EXCEEDED with its figures filled in, so the user sees how much of
+ * the PO is left to invoice. Shared by invoice approval and the PO's own ceiling check.
+ */
+export function poCeilingMessage(
+  poTotal: number | string | null | undefined,
+  invoiced: number | string | null | undefined,
+  requested: number | string | null | undefined,
+): string {
+  const total = Number(poTotal ?? 0);
+  const done = Number(invoiced ?? 0);
+  return FINANCIAL_ERRORS.PO_CEILING_EXCEEDED.replace('{poTotal}', formatInr(total))
+    .replace('{invoiced}', formatInr(done))
+    .replace('{remaining}', formatInr(Math.max(0, roundInr(total - done))))
+    .replace('{requested}', formatInr(requested));
 }

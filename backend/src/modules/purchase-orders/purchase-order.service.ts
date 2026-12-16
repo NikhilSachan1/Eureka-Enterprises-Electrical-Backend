@@ -46,6 +46,7 @@ import {
   FINANCIAL_ERRORS,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
+import { poCeilingMessage } from 'src/modules/common/financials/amount-format.helper';
 import { ContractorEntity } from 'src/modules/contractors/entities/contractor.entity';
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { SiteContractorEntity } from 'src/modules/sites/entities/site-contractor.entity';
@@ -724,7 +725,9 @@ export class PurchaseOrderService {
     if (delta.invoicedTotal !== undefined) {
       const next = Number(po.invoicedTotal) + delta.invoicedTotal;
       if (next > Number(po.totalAmount)) {
-        throw new BadRequestException(FINANCIAL_ERRORS.PO_CEILING_EXCEEDED);
+        throw new BadRequestException(
+          poCeilingMessage(po.totalAmount, po.invoicedTotal, delta.invoicedTotal),
+        );
       }
     }
     return po;
