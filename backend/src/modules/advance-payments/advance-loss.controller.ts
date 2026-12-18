@@ -17,7 +17,7 @@ import { RejectDto } from 'src/modules/purchase-orders/dto/approval.dto';
 
 /**
  * Vendor advance money booked as loss. Own permissions under Advance Payment: loss-create,
- * loss-approve (approve + reject / reverse) and loss-delete; listing uses view-list.
+ * loss-approve, loss-reject (reject / reverse) and loss-delete; listing uses view-list.
  */
 @ApiTags('Advance Losses')
 @ApiBearerAuth('JWT-auth')
@@ -82,7 +82,7 @@ export class AdvanceLossController {
   }
 
   @Post(':id/reject')
-  @RequiredPermission('financials.advance-payments.loss-approve')
+  @RequiredPermission('financials.advance-payments.loss-reject')
   @ApiOperation({
     summary: 'Reject a loss entry (reason required)',
     description: 'On an approved loss this reverses it: the amount is open on the advance again.',

@@ -1461,6 +1461,15 @@ export class AnalyticsService {
           expenseRatioPercentage: pct(totalProjectCost, revenue),
           /** Same P&L with vendor advance paid by bank, not yet adjusted, counted as cost. */
           withAdvance: {
+            /**
+             * Where the advance paid by bank stands now:
+             * paidAmount − adjustedAmount − refundedAmount − lossAmount = advanceAmount.
+             */
+            paidAmount: round2(num(transferredAdvance.paidAmount)),
+            adjustedAmount: round2(num(transferredAdvance.adjustedAmount)),
+            refundedAmount: purchaseAdvanceRefunded,
+            lossAmount: purchaseAdvanceLoss,
+            /** Still lying with vendors: paid, not adjusted, refunded or booked as loss. */
             advanceAmount: purchaseAdvanceUnadjusted,
             advanceCount: purchaseAdvanceUnadjustedCount,
             vendorCost: vendorCostWithAdvance,

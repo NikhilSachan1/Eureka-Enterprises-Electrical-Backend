@@ -2399,6 +2399,7 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
         ap.id,
         ap.amount,
         ap."settledAmount",
+        ap."recoveredAmount",
         COALESCE((
           SELECT SUM(bt."transferAmount")
             FROM bank_transfers bt
@@ -2414,7 +2415,12 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
         AND ap."deletedAt" IS NULL
         AND ap."approvalStatus" = 'APPROVED'
     ), advance_open AS (
-      SELECT GREATEST(0, LEAST(amount, transferred) - COALESCE("settledAmount", 0)) as unadjusted
+      SELECT
+        LEAST(amount, transferred) as paid,
+        -- Invoice-adjusted part of what was paid (settled minus refunds / losses).
+        GREATEST(0, LEAST(amount, transferred, COALESCE("settledAmount", 0))
+                    - COALESCE("recoveredAmount", 0)) as adjusted,
+        GREATEST(0, LEAST(amount, transferred) - COALESCE("settledAmount", 0)) as unadjusted
       FROM advance_paid
     )
     -- Refunds and approved losses are already inside "settledAmount", so they are not unadjusted.
@@ -2441,6 +2447,8 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
     SELECT
       COALESCE(SUM(unadjusted), 0)::numeric        as "unadjustedAmount",
       COUNT(*) FILTER (WHERE unadjusted > 0)::int  as "unadjustedCount",
+      COALESCE(SUM(paid), 0)::numeric              as "paidAmount",
+      COALESCE(SUM(adjusted), 0)::numeric          as "adjustedAmount",
       MAX(c.loss)::numeric                         as "lossAmount",
       MAX(c.refunded)::numeric                     as "refundedAmount"
     FROM advance_open CROSS JOIN closed c
