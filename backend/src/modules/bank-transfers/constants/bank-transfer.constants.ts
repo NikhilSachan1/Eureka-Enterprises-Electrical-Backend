@@ -30,6 +30,8 @@ export const BANK_TRANSFER_ERRORS = {
   ALREADY_LOCKED: 'Bank transfer is already locked.',
   ALREADY_UNLOCKED: 'Bank transfer is already unlocked.',
   ADVICE_ONLY_PURCHASE: 'A payment advice exists only for vendor (purchase) bank transfers.',
+  REFUND_CANNOT_CHANGE_AMOUNT:
+    'Cannot change the amount of a refund. Delete it and record it again.',
   CANNOT_CHANGE_AMOUNT_GST:
     'Cannot change the amount of a GST payment — it is the full held GST of the invoice.',
 };
@@ -48,6 +50,7 @@ export const BANK_TRANSFER_RESPONSES = {
   CREATED: 'Bank transfer created successfully.',
   UPDATED: 'Bank transfer updated successfully.',
   DELETED: 'Bank transfer deleted successfully.',
+  REFUND_CREATED: 'Refund recorded. The advance balance is closed by this amount.',
   LOCKED: 'Bank transfer locked successfully.',
   UNLOCKED: 'Bank transfer unlocked successfully.',
   ADVICE_REGENERATED: 'Payment advice {referenceNumber} regenerated with the latest details.',

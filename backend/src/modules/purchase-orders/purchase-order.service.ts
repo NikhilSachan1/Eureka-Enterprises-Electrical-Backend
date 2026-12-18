@@ -883,7 +883,7 @@ export class PurchaseOrderService {
       LEFT JOIN LATERAL (
         SELECT
           COALESCE(SUM(ap.amount), 0) AS "advancePaid",
-          COALESCE(SUM(ap."settledAmount"), 0) AS "advanceSettled",
+          COALESCE(SUM(ap."settledAmount" - ap."recoveredAmount"), 0) AS "advanceSettled",
           COALESCE(SUM(ap.amount - ap."settledAmount"), 0) AS "advanceRemaining"
         FROM advance_payments ap
         WHERE ap."poId" = po.id

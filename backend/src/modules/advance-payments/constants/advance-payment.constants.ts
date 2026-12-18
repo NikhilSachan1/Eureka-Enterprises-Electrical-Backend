@@ -52,3 +52,56 @@ export enum AdvancePaymentSortableFields {
   AMOUNT = 'amount',
   CREATED_AT = 'createdAt',
 }
+
+// ─────────────────────────── advance refund / loss ───────────────────────────
+
+/**
+ * How the open balance of an advance was closed when no invoice will consume it. A refund is a
+ * bank transfer received from the vendor; a loss is an `advance_losses` row.
+ */
+export enum AdvanceClosureType {
+  /** The vendor paid the money back into our bank account. */
+  REFUND = 'REFUND',
+  /** The money will not come back; closed as a loss (project cost). */
+  LOSS = 'LOSS',
+}
+
+/** Shared by refunds (bank transfers) and losses: how much of an advance can still be closed. */
+export const ADVANCE_CLOSURE_ERRORS = {
+  ADVANCE_NOT_FOUND: 'Advance payment not found',
+  ADVANCE_NOT_APPROVED:
+    'Only an approved advance can be refunded or booked as loss. This advance is {status}.',
+  NOTHING_TO_CLOSE:
+    'Advance {advanceNumber} has nothing left to close. Paid to vendor {paid}, adjusted in invoices {settled}, already refunded / loss {recovered}, loss waiting for approval {pending}.',
+  EXCEEDS_CLOSABLE:
+    'You can close at most {available} on advance {advanceNumber}. You entered {requested}. ({available} = paid to vendor {paid} − adjusted in invoices {settled} − already refunded / loss {recovered} − loss waiting for approval {pending}.)',
+  AMOUNT_MUST_BE_POSITIVE: 'Amount must be greater than zero.',
+  // Taking a refund / loss back out must not leave the advance with more closed than settled.
+  CANNOT_REVERSE:
+    'This cannot be reversed — the advance would be left with more refund / loss than its settled amount.',
+};
+
+export const ADVANCE_LOSS_ERRORS = {
+  NOT_FOUND: 'Advance loss entry not found',
+  // One loss waits for approval at a time per advance.
+  PENDING_EXISTS:
+    'Advance {advanceNumber} already has a loss of {amount} waiting for approval. Approve or reject it first.',
+  REMARKS_REQUIRED: 'Reason is required for a loss entry.',
+  ALREADY_APPROVED: 'This loss entry is already approved.',
+  ALREADY_REJECTED: 'This loss entry is already rejected.',
+  DELETE_ONLY_PENDING: 'Only a pending or rejected loss entry can be deleted. Reject it first.',
+  REJECT_REASON_REQUIRED: 'Rejection reason is required.',
+};
+
+export const ADVANCE_LOSS_RESPONSES = {
+  CREATED: 'Loss recorded. It is waiting for approval.',
+  DELETED: 'Loss entry deleted successfully',
+  APPROVED: 'Loss approved. The advance balance is closed by this amount.',
+  REJECTED: 'Loss entry rejected',
+};
+
+export enum AdvanceLossSortableFields {
+  LOSS_DATE = 'lossDate',
+  AMOUNT = 'amount',
+  CREATED_AT = 'createdAt',
+}

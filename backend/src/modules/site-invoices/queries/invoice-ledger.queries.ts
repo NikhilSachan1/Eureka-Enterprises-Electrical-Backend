@@ -1,3 +1,8 @@
+import {
+  transferIsRefundSql,
+  transferSettlesSql,
+} from 'src/modules/common/financials/advance-closure.helper';
+
 /**
  * Regular (non-GST) bank transfers that paid one invoice. SALE transfers carry the invoice id;
  * PURCHASE ones reach it through their booking — two indexed lookups (UNION ALL) rather than one
@@ -322,13 +327,29 @@ export const invoiceLedgerBalanceQuery = `
     SELECT bt."transferDate"::date AS d, bt."transferAmount"::numeric AS amt
       FROM bank_transfers bt
       INNER JOIN sites s ON s."id" = bt."siteId"
-     WHERE {transferWhere}
+     WHERE {transferWhere} AND ${transferSettlesSql('bt')}
+  ),
+  -- Vendor advance money closed without an invoice: refunds (bank transfers received from the
+  -- vendor) and approved losses. They close money we paid ahead, so they add back to the account
+  -- on their date (a refund like a receipt, a loss a journal).
+  recv AS (
+    SELECT bt."transferDate"::date AS d, bt."transferAmount"::numeric AS amt
+      FROM bank_transfers bt
+      INNER JOIN sites s ON s."id" = bt."siteId"
+     WHERE {transferWhere} AND ${transferIsRefundSql('bt')}
+    UNION ALL
+    SELECT l."lossDate"::date AS d, l."amount"::numeric AS amt
+      FROM advance_losses l
+      INNER JOIN advance_payments a ON a."id" = l."advancePaymentId"
+      INNER JOIN sites s ON s."id" = l."siteId"
+     WHERE l."deletedAt" IS NULL AND l."approvalStatus" = 'APPROVED' AND {advanceWhere}
   ),
   before AS (
     SELECT
       (SELECT COALESCE(SUM(basic + gst), 0) FROM inv WHERE {start} IS NOT NULL AND d < {start})
         - (SELECT COALESCE(SUM(tds), 0) FROM inv WHERE {start} IS NOT NULL AND tdsd < {start})
-        - (SELECT COALESCE(SUM(amt), 0) FROM pay WHERE {start} IS NOT NULL AND d < {start}) AS opening
+        - (SELECT COALESCE(SUM(amt), 0) FROM pay WHERE {start} IS NOT NULL AND d < {start})
+        + (SELECT COALESCE(SUM(amt), 0) FROM recv WHERE {start} IS NOT NULL AND d < {start}) AS opening
   ),
   inv_period AS (
     SELECT
@@ -342,6 +363,11 @@ export const invoiceLedgerBalanceQuery = `
   pay_period AS (
     SELECT COALESCE(SUM(amt), 0) AS "paidTransfers"
     FROM pay
+    WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
+  ),
+  recv_period AS (
+    SELECT COALESCE(SUM(amt), 0) AS recovered
+    FROM recv
     WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
   ),
   -- Advances paid by the period end and not yet adjusted against any invoice. They are in the
@@ -366,10 +392,10 @@ export const invoiceLedgerBalanceQuery = `
     b.opening,
     ip."billedBasic", ip."billedGst",
     ip."billedBasic" + ip."billedGst"   AS billed,
-    pp."paidTransfers", ip."paidTds",
-    pp."paidTransfers" + ip."paidTds"   AS paid,
-    b.opening + ip."billedBasic" + ip."billedGst" - pp."paidTransfers" - ip."paidTds" AS closing
-  FROM before b, inv_period ip, pay_period pp, adv
+    pp."paidTransfers", ip."paidTds", rp.recovered,
+    pp."paidTransfers" + ip."paidTds" - rp.recovered AS paid,
+    b.opening + ip."billedBasic" + ip."billedGst" - pp."paidTransfers" - ip."paidTds" + rp.recovered AS closing
+  FROM before b, inv_period ip, pay_period pp, recv_period rp, adv
 `;
 
 /**
@@ -454,7 +480,7 @@ export const invoiceLedgerStatementQuery = `
       LEFT JOIN purchase_orders tpo         ON tpo."id" = bt."poId"
       LEFT JOIN contractors ct              ON ct."id" = bt."contractorId"
       LEFT JOIN vendors v                   ON v."id" = bt."vendorId"
-     WHERE {transferWhere}
+     WHERE {transferWhere} AND ${transferSettlesSql('bt')}
   ),
   payments AS (
     SELECT d, 2 AS ord, MIN(ts) AS ts, MIN(uid) AS uid, kind, utr AS ref, party,
@@ -471,10 +497,53 @@ export const invoiceLedgerStatementQuery = `
       FROM transfers
      GROUP BY d, kind, utr, "vendorId", "contractorId", party
   ),
+  -- Vendor advance money closed without an invoice, one line each: refunds (bank transfers
+  -- received from the vendor) and approved losses. They add back what the advance had taken off.
+  recoveries AS (
+    SELECT bt."transferDate"::date AS d, 3 AS ord, bt."createdAt" AS ts, bt."id"::text AS uid,
+           'REFUND' AS kind, bt."utrNumber" AS ref, v."name" AS party,
+           bt."transferAmount"::numeric AS "amountIn", 0::numeric AS "amountOut",
+           json_build_object(
+             'bank', cba."bankName", 'account', cba."accountNumber",
+             'against', json_build_array(json_build_object(
+               'ref', 'Advance ' || a."advanceNumber", 'amount', bt."transferAmount", 'po', po."poNumber"
+             )),
+             'poNumber', po."poNumber",
+             'siteName', s."name", 'siteCity', s."city", 'siteState', s."state", 'companyName', c."name"
+           ) AS info
+      FROM bank_transfers bt
+      INNER JOIN sites s                   ON s."id" = bt."siteId"
+      LEFT JOIN advance_payments a         ON a."id" = bt."advancePaymentId"
+      LEFT JOIN companies c                ON c."id" = s."companyId"
+      LEFT JOIN purchase_orders po         ON po."id" = bt."poId"
+      LEFT JOIN vendors v                  ON v."id" = bt."vendorId"
+      LEFT JOIN company_bank_accounts cba  ON cba."id" = bt."paidFromAccountId"
+     WHERE {transferWhere} AND ${transferIsRefundSql('bt')}
+    UNION ALL
+    SELECT l."lossDate"::date AS d, 3 AS ord, l."createdAt" AS ts, l."id"::text AS uid,
+           'LOSS' AS kind, a."advanceNumber" AS ref, v."name" AS party,
+           l."amount"::numeric AS "amountIn", 0::numeric AS "amountOut",
+           json_build_object(
+             'bank', NULL, 'account', NULL,
+             'against', json_build_array(json_build_object(
+               'ref', 'Advance ' || a."advanceNumber", 'amount', l."amount", 'po', po."poNumber"
+             )),
+             'poNumber', po."poNumber",
+             'siteName', s."name", 'siteCity', s."city", 'siteState', s."state", 'companyName', c."name"
+           ) AS info
+      FROM advance_losses l
+      INNER JOIN advance_payments a        ON a."id" = l."advancePaymentId"
+      INNER JOIN sites s                   ON s."id" = l."siteId"
+      LEFT JOIN companies c                ON c."id" = s."companyId"
+      LEFT JOIN purchase_orders po         ON po."id" = l."poId"
+      LEFT JOIN vendors v                  ON v."id" = l."vendorId"
+     WHERE l."deletedAt" IS NULL AND l."approvalStatus" = 'APPROVED' AND {advanceWhere}
+  ),
   entries AS (
     SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM bills
     UNION ALL SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM tds
     UNION ALL SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM payments
+    UNION ALL SELECT d, ord, ts, uid, kind, ref, party, "amountIn", "amountOut", info FROM recoveries
   ),
   opening AS (
     SELECT COALESCE(SUM("amountIn" - "amountOut"), 0) AS opening

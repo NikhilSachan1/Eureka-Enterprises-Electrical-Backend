@@ -19,7 +19,12 @@ import {
 } from 'typeorm';
 import { BankTransferRepository } from './bank-transfer.repository';
 import { BankTransferEntity } from './entities/bank-transfer.entity';
-import { CreateBankTransferDto, UpdateBankTransferDto, GetBankTransferDto } from './dto';
+import {
+  CreateAdvanceRefundDto,
+  CreateBankTransferDto,
+  UpdateBankTransferDto,
+  GetBankTransferDto,
+} from './dto';
 import {
   BANK_TRANSFER_ERRORS,
   BANK_TRANSFER_RESPONSES,
@@ -49,6 +54,14 @@ import { PaymentAdviceService } from 'src/modules/payment-advices/payment-advice
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
 import { CompanyBankAccountService } from 'src/modules/company-bank-accounts/company-bank-account.service';
+import {
+  BankTransferDirection,
+  advanceClosableBreakdown,
+  applyAdvanceClosure,
+  assertAdvanceApproved,
+  assertAdvanceClosable,
+  lockAdvanceForClosure,
+} from 'src/modules/common/financials/advance-closure.helper';
 
 type WhereObject = Record<string, any>;
 
@@ -180,6 +193,7 @@ export class BankTransferService {
       const created = await this.bankTransferRepository.create(
         {
           partyType: PartyType.SALE,
+          direction: BankTransferDirection.RECEIVED,
           invoiceId: dto.invoiceId,
           bookPaymentId: null,
           siteId: invoice.siteId,
@@ -255,6 +269,7 @@ export class BankTransferService {
     return await this.bankTransferRepository.create(
       {
         partyType: PartyType.SALE,
+        direction: BankTransferDirection.RECEIVED,
         paymentType: BankTransferPaymentType.GST,
         invoiceId: invoice.id,
         bookPaymentId: null,
@@ -319,6 +334,7 @@ export class BankTransferService {
       const created = await this.bankTransferRepository.create(
         {
           partyType: PartyType.PURCHASE,
+          direction: BankTransferDirection.PAID,
           paymentType: isGstRelease ? BankTransferPaymentType.GST : BankTransferPaymentType.REGULAR,
           invoiceId: null,
           bookPaymentId: dto.bookPaymentId,
@@ -471,6 +487,60 @@ export class BankTransferService {
     });
   }
 
+  /**
+   * PURCHASE, received: the vendor sent part of an advance back. Final once saved, like every
+   * transfer (locked; an admin unlocks it to edit or delete). It closes that much of the advance's
+   * balance — never more than was paid and not yet adjusted, refunded or booked as loss. No payment
+   * advice (that is for money we pay), and the invoice / PO paid totals are not touched.
+   */
+  async createAdvanceRefund(dto: CreateAdvanceRefundDto, createdBy: string) {
+    return await this.dataSource.transaction(async (em) => {
+      const advance = await lockAdvanceForClosure(em, dto.advancePaymentId);
+      assertAdvanceApproved(advance);
+      const amount = roundInr(Number(dto.transferAmount));
+      const breakdown = await advanceClosableBreakdown(em, advance, { countPendingLoss: true });
+      assertAdvanceClosable(advance, breakdown, amount);
+
+      const paidFromAccountId = await this.validatePaidFromAccount(dto.paidFromAccountId);
+      const created = await this.bankTransferRepository.create(
+        {
+          partyType: PartyType.PURCHASE,
+          direction: BankTransferDirection.RECEIVED,
+          paymentType: BankTransferPaymentType.REGULAR,
+          advancePaymentId: advance.id,
+          invoiceId: null,
+          bookPaymentId: null,
+          siteId: advance.siteId,
+          contractorId: null,
+          vendorId: advance.vendorId,
+          poId: advance.poId,
+          utrNumber: dto.utrNumber,
+          transferDate: new Date(dto.transferDate),
+          transferAmount: amount,
+          financialYear: getFinancialYear(dto.transferDate),
+          proofFileKey: dto.proofFileKey ?? null,
+          proofFileName: dto.proofFileName ?? null,
+          remarks: dto.remarks ?? null,
+          approvalStatus: FinancialApprovalStatus.APPROVED,
+          approvalBy: createdBy,
+          approvalAt: new Date(),
+          isLocked: true,
+          createdBy,
+          paidFromAccountId,
+        },
+        em,
+      );
+      await applyAdvanceClosure(em, advance, amount);
+
+      return { message: BANK_TRANSFER_RESPONSES.REFUND_CREATED, id: created.id };
+    });
+  }
+
+  /** A vendor-side transfer whose money came back to us (an advance refund). */
+  private isAdvanceRefund(bt: BankTransferEntity): boolean {
+    return bt.partyType === PartyType.PURCHASE && bt.direction === BankTransferDirection.RECEIVED;
+  }
+
   async findAll(query: GetBankTransferDto, userId: string, activeRole?: string) {
     const {
       companyId,
@@ -490,6 +560,7 @@ export class BankTransferService {
       paidFromAccountName,
       hasPaidFromAccount,
       paymentType,
+      direction,
       sortField = DefaultPaginationValues.SORT_FIELD,
       sortOrder = DefaultPaginationValues.SORT_ORDER,
       page = DefaultPaginationValues.PAGE,
@@ -502,6 +573,7 @@ export class BankTransferService {
     if (siteIds?.length === 0) return { records: [], totalRecords: 0 };
     if (siteIds) where.siteId = In(siteIds);
     if (partyType) where.partyType = partyType;
+    if (direction) where.direction = direction;
     if (invoiceId) where.invoiceId = invoiceId;
     if (bookPaymentId) where.bookPaymentId = bookPaymentId;
     if (contractorId?.length) where.contractorId = In(contractorId);
@@ -540,6 +612,8 @@ export class BankTransferService {
         { paymentAdvice: { referenceNumber: term } },
         ...onInvoice({ invoiceNumber: term }),
         { bookPayment: { advancePayment: { advanceNumber: term } } },
+        // An advance refund names its advance directly.
+        { advancePayment: { advanceNumber: term } },
       ]);
     }
 
@@ -550,10 +624,13 @@ export class BankTransferService {
     } else if (paymentType === PaymentTypeFilter.ADVANCE) {
       branches = this.expand(branches, [
         { paymentType: 'REGULAR', bookPayment: { sourceType: BookPaymentSourceType.ADVANCE } },
+        // Advance money the vendor sent back.
+        { paymentType: 'REGULAR', advancePaymentId: Not(IsNull()) },
       ]);
     } else if (paymentType === PaymentTypeFilter.INVOICE) {
       branches = this.expand(branches, [
-        { paymentType: 'REGULAR', bookPaymentId: IsNull() },
+        // A SALE receipt (no booking) — not an advance refund, which has no booking either.
+        { paymentType: 'REGULAR', bookPaymentId: IsNull(), advancePaymentId: IsNull() },
         { paymentType: 'REGULAR', bookPayment: { sourceType: BookPaymentSourceType.INVOICE } },
       ]);
     }
@@ -576,6 +653,8 @@ export class BankTransferService {
           'bookPayment.invoice.jmc.po',
           'bookPayment.advancePayment',
           'bookPayment.advancePayment.po',
+          'advancePayment',
+          'advancePayment.po',
           'site',
           'site.company',
           'contractor',
@@ -642,6 +721,8 @@ export class BankTransferService {
         'bookPayment.invoice.jmc.po',
         'bookPayment.advancePayment',
         'bookPayment.advancePayment.po',
+        'advancePayment',
+        'advancePayment.po',
         'site',
         'site.company',
         'contractor',
@@ -674,6 +755,9 @@ export class BankTransferService {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.LOCKED);
       }
 
+      if (this.isAdvanceRefund(bt) && dto.transferAmount !== undefined) {
+        throw new BadRequestException(BANK_TRANSFER_ERRORS.REFUND_CANNOT_CHANGE_AMOUNT);
+      }
       // PURCHASE side: amount is fixed (1:1 with book payment — must equal paymentTotalAmount)
       if (bt.partyType === PartyType.PURCHASE && dto.transferAmount !== undefined) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.CANNOT_CHANGE_AMOUNT_PURCHASE);
@@ -796,7 +880,7 @@ export class BankTransferService {
     values: { utrNumber?: string; transferDate?: string; transferAmount?: number },
     em: EntityManager,
   ) {
-    if (bt.partyType !== PartyType.PURCHASE) return;
+    if (bt.partyType !== PartyType.PURCHASE || this.isAdvanceRefund(bt)) return;
     const pdfData = await this.buildAdvicePdfData(bt, values, em);
     this.paymentAdviceService.regeneratePdfAsync(id, pdfData);
   }
@@ -808,7 +892,7 @@ export class BankTransferService {
   async regenerateAdviceNow(id: string) {
     const bt = await this.bankTransferRepository.findOne({ where: { id, deletedAt: IsNull() } });
     if (!bt) throw new NotFoundException(BANK_TRANSFER_ERRORS.NOT_FOUND);
-    if (bt.partyType !== PartyType.PURCHASE) {
+    if (bt.partyType !== PartyType.PURCHASE || this.isAdvanceRefund(bt)) {
       throw new BadRequestException(BANK_TRANSFER_ERRORS.ADVICE_ONLY_PURCHASE);
     }
 
@@ -922,6 +1006,17 @@ export class BankTransferService {
 
       if (bt.isLocked) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.LOCKED);
+      }
+
+      // An advance refund: the amount opens on its advance again. Nothing else was rolled up.
+      if (this.isAdvanceRefund(bt)) {
+        if (bt.advancePaymentId) {
+          const advance = await lockAdvanceForClosure(em, bt.advancePaymentId);
+          await applyAdvanceClosure(em, advance, -Number(bt.transferAmount));
+        }
+        await this.bankTransferRepository.update({ id }, { deletedBy }, em);
+        await this.bankTransferRepository.softDelete({ id }, em);
+        return { message: BANK_TRANSFER_RESPONSES.DELETED };
       }
 
       // An advance can only be settled up to what was transferred for it. Removing this transfer

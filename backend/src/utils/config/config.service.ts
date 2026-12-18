@@ -75,6 +75,7 @@ import { SiteInvoiceEntity } from 'src/modules/site-invoices/entities/site-invoi
 import { BookPaymentEntity } from 'src/modules/book-payments/entities/book-payment.entity';
 import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/advance-payment.entity';
 import { AdvanceSettlementEntity } from 'src/modules/advance-payments/entities/advance-settlement.entity';
+import { AdvanceLossEntity } from 'src/modules/advance-payments/entities/advance-loss.entity';
 import { BankTransferEntity } from 'src/modules/bank-transfers/entities/bank-transfer.entity';
 import { PaymentSheetEntity } from 'src/modules/payment-sheets/entities/payment-sheet.entity';
 import { PaymentSheetItemEntity } from 'src/modules/payment-sheets/entities/payment-sheet-item.entity';
@@ -248,6 +249,7 @@ export class ConfigService {
         BookPaymentEntity,
         AdvancePaymentEntity,
         AdvanceSettlementEntity,
+        AdvanceLossEntity,
         BankTransferEntity,
         PaymentSheetEntity,
         PaymentSheetItemEntity,
