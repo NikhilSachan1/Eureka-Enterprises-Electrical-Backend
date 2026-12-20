@@ -359,8 +359,8 @@ export class InvoiceLedgerService {
 
     const sql = invoiceLedgerBalanceQuery
       .replace('{invoiceWhere}', () => invoice.join(' AND '))
-      .replace('{transferWhere}', () => transfer.join(' AND '))
-      .replace('{advanceWhere}', () => advance.join(' AND '))
+      .replace(/{transferWhere}/g, () => transfer.join(' AND '))
+      .replace(/{advanceWhere}/g, () => advance.join(' AND '))
       .replace(/{start}/g, () => start)
       .replace(/{end}/g, () => end);
     const [row] = await this.dataSource.query(sql, params);
@@ -374,6 +374,7 @@ export class InvoiceLedgerService {
       paidTransfers: toAmount(row?.paidTransfers),
       paidTds: toAmount(row?.paidTds),
       closing: toAmount(row?.closing),
+      recovered: toAmount(row?.recovered),
       advanceUnadjusted: toAmount(row?.advanceUnadjusted),
     };
   }
@@ -416,7 +417,12 @@ export class InvoiceLedgerService {
       params.push(value);
       return `$${params.length}`;
     };
-    const { invoice, transfer } = this.buildAccountFilters(query, partyType, siteIds, bind);
+    const { invoice, transfer, advance } = this.buildAccountFilters(
+      query,
+      partyType,
+      siteIds,
+      bind,
+    );
     const start = `${bind(period.from)}::date`;
     const end = `${bind(period.to)}::date`;
     const limit = bind(pageSize);
@@ -424,7 +430,8 @@ export class InvoiceLedgerService {
 
     const sql = invoiceLedgerStatementQuery
       .replace('{invoiceWhere}', () => invoice.join(' AND '))
-      .replace('{transferWhere}', () => transfer.join(' AND '))
+      .replace(/{transferWhere}/g, () => transfer.join(' AND '))
+      .replace(/{advanceWhere}/g, () => advance.join(' AND '))
       .replace(/{start}/g, () => start)
       .replace(/{end}/g, () => end)
       .replace('{limit}', () => limit)
@@ -553,6 +560,7 @@ export class InvoiceLedgerService {
       paidTransfers: 0,
       paidTds: 0,
       closing: 0,
+      recovered: 0,
       advanceUnadjusted: 0,
     };
   }

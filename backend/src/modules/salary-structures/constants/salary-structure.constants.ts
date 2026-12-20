@@ -25,9 +25,9 @@ export const SALARY_STRUCTURE_ERRORS = {
   OVERLAPPING_STRUCTURE: 'Overlapping salary structure exists for the given date range',
   CANNOT_EDIT_PAST_STRUCTURE: 'Cannot edit salary structure that has already been used in payroll',
   NO_ACTIVE_STRUCTURE: 'No active salary structure found for this user',
-  ESIC_CONFIG_NOT_FOUND: 'ESIC gross limit configuration not found',
-  ESIC_CONFIG_SETTING_NOT_FOUND: 'ESIC gross limit config setting not found',
-  ESIC_NOT_APPLICABLE: 'ESIC is only applicable when gross salary is ≤ ₹{limit}',
+  ESIC_CONFIG_NOT_FOUND: 'ESIC salary limit configuration not found',
+  ESIC_CONFIG_SETTING_NOT_FOUND: 'ESIC salary limit config setting not found',
+  ESIC_NOT_APPLICABLE: 'ESIC is only applicable when basic salary is ≤ ₹{limit}',
   FOOD_ALLOWANCE_EFFECTIVE_FROM_PAST: 'Food allowance effective date cannot be in the past',
   SALARY_EDIT_PAYROLL_EXISTS:
     'Payroll for {month}/{year} is already generated with this salary. Use Salary Increment to change the salary from a date.',

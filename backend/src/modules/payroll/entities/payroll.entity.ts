@@ -103,6 +103,7 @@ export class PayrollEntity extends BaseEntity {
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   employerPf: number;
 
+  /** Earned basic ESIC was worked out on (0 when not covered). Before 1870000000027 it was gross. */
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   esicWage: number;
 

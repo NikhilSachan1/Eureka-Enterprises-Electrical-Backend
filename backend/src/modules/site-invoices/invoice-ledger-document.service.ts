@@ -473,7 +473,8 @@ export class InvoiceLedgerDocumentService {
         '−',
         `${paidLabel} + TDS`,
         b.paid,
-        `Transfers ${this.money(b.paidTransfers)} + TDS ${this.money(b.paidTds)}`,
+        `Transfers ${this.money(b.paidTransfers)} + TDS ${this.money(b.paidTds)}` +
+          (b.recovered ? ` − Advance refund / loss ${this.money(b.recovered)}` : ''),
         'paid',
       )}
       ${box('=', 'Closing balance', b.closing, `as on ${to}`, 'close')}

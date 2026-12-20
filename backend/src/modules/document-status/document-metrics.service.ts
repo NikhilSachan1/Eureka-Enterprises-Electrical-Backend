@@ -65,7 +65,7 @@ export class DocumentMetricsService {
       return row ?? null;
     };
 
-    const [po, jmc, report, invoice, bookPayment, advance, gst, tds] = await Promise.all([
+    const [po, jmc, report, invoice, bookPayment, advance, loss, gst, tds] = await Promise.all([
       run(
         DocumentMetricsDoc.PO,
         { alias: 'po', dateExpr: `po."poDate"`, hasContractor: true, hasPartyType: true },
@@ -159,6 +159,17 @@ export class DocumentMetricsService {
         'advance_payments a',
       ),
       run(
+        DocumentMetricsDoc.LOSS,
+        { alias: 'l', dateExpr: `l."lossDate"`, hasContractor: false, hasPartyType: false },
+        // Advance balance booked as loss (approved), and what still waits for approval.
+        `${APPROVAL_COUNTS('l')},
+         COALESCE(SUM(l.amount) FILTER (WHERE l."approvalStatus" = 'APPROVED'), 0)::numeric
+           AS "lossAmount",
+         COALESCE(SUM(l.amount) FILTER (WHERE l."approvalStatus" = 'PENDING'), 0)::numeric
+           AS "pendingAmount"`,
+        'advance_losses l',
+      ),
+      run(
         DocumentMetricsDoc.GST,
         // GST register entries carry no date of their own: filter on their invoice date.
         {
@@ -239,6 +250,11 @@ export class DocumentMetricsService {
         ...counts(advance),
         unadjustedCount: this.int(advance?.unadjustedCount),
         unadjustedAmount: this.num(advance?.unadjustedAmount),
+      },
+      loss: {
+        ...counts(loss),
+        lossAmount: this.num(loss?.lossAmount),
+        pendingAmount: this.num(loss?.pendingAmount),
       },
       gst: {
         total: this.int(gst?.total),
@@ -330,6 +346,7 @@ export class DocumentMetricsService {
       },
       bookPayment: { total: 0, unlockRequests: 0, transferPendingCount: 0 },
       advance: { ...ZERO_APPROVALS, unadjustedCount: 0, unadjustedAmount: 0 },
+      loss: { ...ZERO_APPROVALS, lossAmount: 0, pendingAmount: 0 },
       gst: {
         total: 0,
         verified: 0,

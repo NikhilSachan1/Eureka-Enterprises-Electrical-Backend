@@ -175,11 +175,13 @@ export const PAYMENT_SHEET_ERRORS = {
   EMPTY_SHEET: 'Cannot submit a payment sheet with no items',
   NOT_DRAFT: 'Only a DRAFT or RETURNED sheet can be edited or submitted',
   NOT_EDITABLE_STAGE: 'You are not authorized to act on this sheet at its current stage',
-  AMOUNT_EXCEEDS_PENDING: 'Amount cannot exceed the beneficiary current pending amount',
+  AMOUNT_EXCEEDS_PENDING:
+    'Only {pending} is pending for this beneficiary, so the amount can be at most {pending}. You entered {requested}.',
   AMOUNT_MUST_BE_POSITIVE: 'Amount must be greater than zero',
   ADVANCE_AMOUNT_REQUIRED: 'Enter an amount for every advance beneficiary before forwarding',
   WALLET_SOURCE_MISMATCH: 'Wallet items must use sourceType PETRO_CARD_WALLET',
-  AMOUNT_INCREASE_NOT_ALLOWED: 'Amount can only be decreased at this stage',
+  AMOUNT_INCREASE_NOT_ALLOWED:
+    'Amount can only be decreased at this stage — it is {current} now, so enter {current} or less. You entered {requested}.',
   AMOUNT_EDIT_NOT_ALLOWED: 'Amount editing is not allowed at this stage',
   ADD_REMOVE_NOT_ALLOWED: 'Adding or removing beneficiaries is not allowed at this stage',
   REASON_REQUIRED: 'A reason is required for this action',
@@ -199,7 +201,8 @@ export const PAYMENT_SHEET_ERRORS = {
   VENDOR_ALLOCATION_MISMATCH: 'Provided transfers do not match the vendor book-payment allocations',
   PAYMENT_DETAILS_REQUIRED: 'paymentMode and paidDate are required to pay this item',
   CATEGORY_REQUIRED: 'category is required to pay an expense item',
-  PENDING_CONFLICT: 'Live pending is now lower than the amount to pay; reconcile the sheet first',
+  PENDING_CONFLICT:
+    'Live pending is now {pending}, lower than the {amount} to pay on this line; reconcile the sheet first',
   ALREADY_TERMINAL: 'This sheet is already in a terminal state',
   NOT_A_VERIFY_STAGE: 'Verification is not applicable at the current stage',
   ITEMS_NOT_ALL_VERIFIED: 'All items must be verified before forwarding',

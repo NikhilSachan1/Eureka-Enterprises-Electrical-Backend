@@ -22,7 +22,9 @@ import { CreateAdvancePaymentDto, UpdateAdvancePaymentDto, GetAdvancePaymentDto 
 import {
   ADVANCE_PAYMENT_ERRORS,
   ADVANCE_PAYMENT_RESPONSES,
+  AdvanceClosureType,
 } from './constants/advance-payment.constants';
+import { AdvanceClosureInfo, AdvanceClosureInfoRow } from './types/advance-closure-info.types';
 import { PurchaseOrderEntity } from 'src/modules/purchase-orders/entities/purchase-order.entity';
 import {
   PartyType,
@@ -151,7 +153,8 @@ export class AdvancePaymentService {
           .replace('{invoiced}', formatInr(invoiced))
           .replace('{openDue}', formatInr(openInvoiceDue))
           .replace('{advanced}', formatInr(otherUnsettled))
-          .replace('{available}', formatInr(Math.max(0, available))),
+          // {available} appears twice in the message (the limit, then the working), so replace all.
+          .replace(/\{available\}/g, formatInr(Math.max(0, available))),
       );
     }
   }
@@ -490,7 +493,7 @@ export class AdvancePaymentService {
         a."vendorAdvanceNumber",
         to_char(a."advanceDate", 'YYYY-MM-DD') AS "advanceDate",
         a.amount,
-        a."settledAmount",
+        a."settledAmount" - a."recoveredAmount" AS "settledAmount",
         a.amount - a."settledAmount" AS balance,
         paid.total AS "paidAmount",
         LEAST(a.amount, paid.total) - a."settledAmount" AS settleable,
@@ -625,9 +628,13 @@ export class AdvancePaymentService {
     ]);
 
     // One query for the whole page rather than one per row.
-    const settlementsByAdvance = await this.loadSettlementsByAdvance(records.map((r) => r.id));
+    const ids = records.map((r) => r.id);
+    const [settlementsByAdvance, closureInfo] = await Promise.all([
+      this.loadSettlementsByAdvance(ids),
+      this.loadClosureInfo(ids),
+    ]);
     const mapped = records.map((advance) =>
-      this.mapRecord(advance, settlementsByAdvance.get(advance.id) ?? []),
+      this.mapRecord(advance, settlementsByAdvance.get(advance.id) ?? [], closureInfo),
     );
     // Applied after the query rather than in SQL: `unsettledOnly` is a derived comparison between
     // two columns, and expressing it in the where-object union above would double the clauses.
@@ -642,8 +649,38 @@ export class AdvancePaymentService {
       relations: ['po', 'site', 'site.company', 'vendor', 'createdByUser', 'approvalByUser'],
     });
     if (!advance) throw new NotFoundException(ADVANCE_PAYMENT_ERRORS.NOT_FOUND);
-    const settlements = await this.loadSettlementsByAdvance([advance.id]);
-    return this.mapRecord(advance, settlements.get(advance.id) ?? []);
+    const [settlements, closureInfo] = await Promise.all([
+      this.loadSettlementsByAdvance([advance.id]),
+      this.loadClosureInfo([advance.id]),
+    ]);
+    return this.mapRecord(advance, settlements.get(advance.id) ?? [], closureInfo);
+  }
+
+  /**
+   * Money paid to the vendor, and the refunds / losses of a set of advances — what the list needs
+   * to say how much of each advance can still be closed.
+   */
+  private async loadClosureInfo(advanceIds: string[]): Promise<AdvanceClosureInfo> {
+    const [paidByAdvance, rows] = await Promise.all([
+      this.advanceRepository.sumPaidByAdvanceIds(advanceIds),
+      this.advanceRepository.findClosuresByAdvanceIds(advanceIds),
+    ]);
+    const closuresByAdvance = new Map<string, AdvanceClosureInfoRow[]>();
+    for (const row of rows) {
+      const list = closuresByAdvance.get(row.advancePaymentId) ?? [];
+      list.push({
+        id: row.id,
+        type: row.type,
+        date: row.date,
+        amount: Number(row.amount),
+        utrNumber: row.utrNumber,
+        approvalStatus: row.approvalStatus,
+        rejectionReason: row.rejectionReason,
+        remarks: row.remarks,
+      });
+      closuresByAdvance.set(row.advancePaymentId, list);
+    }
+    return { paidByAdvance, closuresByAdvance };
   }
 
   /**
@@ -684,9 +721,25 @@ export class AdvancePaymentService {
   private mapRecord(
     advance: AdvancePaymentEntity,
     settlements: ReturnType<AdvancePaymentService['mapSettlement']>[] = [],
+    closureInfo?: AdvanceClosureInfo,
   ) {
     const amount = Number(advance.amount);
-    const settled = Number(advance.settledAmount);
+    // settledAmount holds invoice settlements and refunds / approved losses together; split them back.
+    const closed = Number(advance.settledAmount);
+    const recovered = Number(advance.recoveredAmount ?? 0);
+    const paid = closureInfo?.paidByAdvance.get(advance.id) ?? 0;
+    const closures = closureInfo?.closuresByAdvance.get(advance.id) ?? [];
+    const pendingLoss = closures
+      .filter(
+        (c) =>
+          c.type === AdvanceClosureType.LOSS &&
+          c.approvalStatus === FinancialApprovalStatus.PENDING,
+      )
+      .reduce((sum, c) => sum + c.amount, 0);
+    const sumApproved = (type: AdvanceClosureType) =>
+      closures
+        .filter((c) => c.type === type && c.approvalStatus === FinancialApprovalStatus.APPROVED)
+        .reduce((sum, c) => sum + c.amount, 0);
     return {
       id: advance.id,
       // Which invoices consumed this advance and how much each took. `settledAmount` is their sum.
@@ -699,9 +752,20 @@ export class AdvancePaymentService {
       vendorId: advance.vendorId,
       advanceDate: advance.advanceDate,
       amount,
-      settledAmount: settled,
-      balanceAmount: amount - settled,
-      isFullySettled: settled >= amount,
+      // Adjusted against invoices only.
+      settledAmount: roundInr(closed - recovered),
+      // Closed by refunds (bank transfers received) and approved losses, and the split between them.
+      recoveredAmount: recovered,
+      refundedAmount: roundInr(sumApproved(AdvanceClosureType.REFUND)),
+      lossAmount: roundInr(sumApproved(AdvanceClosureType.LOSS)),
+      pendingLossAmount: roundInr(pendingLoss),
+      // Bank-transferred to the vendor so far.
+      paidAmount: roundInr(paid),
+      // What a new refund / loss may still take: paid, less adjusted, refunded / lost and pending loss.
+      closableAmount: Math.max(0, roundInr(Math.min(amount, paid) - closed - pendingLoss)),
+      closures,
+      balanceAmount: roundInr(amount - closed),
+      isFullySettled: closed >= amount,
       fileKey: advance.fileKey,
       fileName: advance.fileName,
       remarks: advance.remarks,

@@ -9,6 +9,7 @@ import { UserEntity } from 'src/modules/users/entities/user.entity';
 import { FinancialApprovalStatus } from 'src/modules/common/financials/financial.constants';
 import { PaymentAdviceEntity } from 'src/modules/payment-advices/entities/payment-advice.entity';
 import { CompanyBankAccountEntity } from 'src/modules/company-bank-accounts/entities/company-bank-account.entity';
+import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/advance-payment.entity';
 
 /**
  * Bank Transfer — both SALE and PURCHASE sides (§5.1.8)
@@ -19,6 +20,12 @@ import { CompanyBankAccountEntity } from 'src/modules/company-bank-accounts/enti
  * PURCHASE: links to book payment (bookPaymentId set, invoiceId null)
  *           1:1 with book payment, transferAmount = bookPayment.paymentTotalAmount
  *           Auto-generates a payment advice on creation
+ *
+ * PURCHASE, direction RECEIVED: a refund — the vendor sent advance money back. Links to the advance
+ * (advancePaymentId set, bookPaymentId / invoiceId null); no payment advice. Closes that much of
+ * the advance's balance.
+ *
+ * `direction` is the money's way relative to us: PAID (out) or RECEIVED (in).
  */
 @Entity('bank_transfers')
 @Index('IDX_BANK_TRANSFER_PARTY_TYPE', ['partyType'])
@@ -37,6 +44,18 @@ export class BankTransferEntity extends BaseEntity {
    */
   @Column({ type: 'varchar', length: 20, default: 'REGULAR' })
   paymentType: string;
+
+  /** BankTransferDirection: PAID (money out) | RECEIVED (money in). */
+  @Column({ type: 'varchar', length: 10, default: 'PAID' })
+  direction: string;
+
+  /** Refund only: the advance whose money the vendor sent back. */
+  @Column({ type: 'uuid', nullable: true })
+  advancePaymentId: string | null;
+
+  @ManyToOne(() => AdvancePaymentEntity, { nullable: true })
+  @JoinColumn({ name: 'advancePaymentId' })
+  advancePayment: AdvancePaymentEntity | null;
 
   // For SALE side: direct link to invoice (nullable)
   @Column({ type: 'uuid', nullable: true })

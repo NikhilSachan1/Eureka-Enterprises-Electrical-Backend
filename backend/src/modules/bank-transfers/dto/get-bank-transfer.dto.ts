@@ -13,6 +13,7 @@ import {
 } from 'class-validator';
 import { PartyType } from 'src/modules/common/financials/financial.constants';
 import { PaymentTypeFilter } from 'src/modules/book-payments/constants/book-payment.constants';
+import { BankTransferDirection } from 'src/modules/common/financials/advance-closure.helper';
 
 function toArray(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
@@ -134,6 +135,14 @@ export class GetBankTransferDto {
   @IsEnum(PaymentTypeFilter)
   @IsOptional()
   paymentType?: PaymentTypeFilter;
+
+  @ApiPropertyOptional({
+    enum: BankTransferDirection,
+    description: 'PAID (debit, money out) or RECEIVED (credit, money in)',
+  })
+  @IsEnum(BankTransferDirection)
+  @IsOptional()
+  direction?: BankTransferDirection;
 
   @ApiPropertyOptional({ description: 'Filter by the paying company bank account id' })
   @IsUUID()

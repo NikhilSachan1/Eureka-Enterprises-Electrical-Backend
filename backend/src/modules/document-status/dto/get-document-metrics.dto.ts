@@ -10,6 +10,8 @@ export enum DocumentMetricsDoc {
   INVOICE = 'invoice',
   BOOK_PAYMENT = 'bookPayment',
   ADVANCE = 'advance',
+  /** Advance balances booked as loss (advance_losses). */
+  LOSS = 'loss',
   GST = 'gst',
   TDS = 'tds',
 }

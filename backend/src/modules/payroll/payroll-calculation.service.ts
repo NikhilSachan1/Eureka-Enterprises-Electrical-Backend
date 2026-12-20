@@ -243,7 +243,7 @@ export class PayrollCalculationService {
   }
 
   /**
-   * ESIC coverage is fixed for a contribution period (Apr–Sep, Oct–Mar): covered when the gross
+   * ESIC coverage is fixed for a contribution period (Apr–Sep, Oct–Mar): covered when the basic
    * salary at the start of the period (or at joining, if later) is within the threshold, and it
    * stays so for the whole period even after an increment.
    */
@@ -260,8 +260,8 @@ export class PayrollCalculationService {
       buildSalaryStructuresInPeriodQuery(userId, periodStart, to),
     );
     const first = structures.find((s) => (dateKeyOf(s.effectiveTo) ?? to) >= periodStart);
-    const wage = Number(first?.grossSalary ?? 0);
-    return wage > 0 && wage <= rules.esic.grossThreshold;
+    const wage = Number(first?.basic ?? 0);
+    return wage > 0 && wage <= rules.esic.basicThreshold;
   }
 
   private async getHolidayDates(month: number, year: number): Promise<string[]> {

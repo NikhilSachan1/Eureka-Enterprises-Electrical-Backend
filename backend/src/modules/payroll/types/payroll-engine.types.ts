@@ -29,8 +29,8 @@ export interface PayrollRules {
     enabled: boolean;
     employeeRate: number;
     employerRate: number;
-    /** Covered when the monthly gross salary is at most this (₹21,000) */
-    grossThreshold: number;
+    /** Covered when the monthly basic is at most this (₹21,000); ESIC is taken on basic, like PF */
+    basicThreshold: number;
   };
   /** Gross → Basic / HRA / Special split used to fill the salary form; slabs ascending by upTo. */
   salarySplit: {
@@ -108,7 +108,9 @@ export interface PayrollCalculation {
   monthlyGross: number;
   /** What the LOP days cost (monthly gross share not earned) — for the payslip only */
   lopAmount: number;
+  /** Earned basic PF is worked out on, up to the wage ceiling */
   pfWage: number;
+  /** Earned basic ESIC is worked out on (0 when not covered) */
   esicWage: number;
   earnings: PayrollEarnings;
   deductions: PayrollDeductions;

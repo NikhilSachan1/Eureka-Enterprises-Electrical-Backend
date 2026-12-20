@@ -45,7 +45,8 @@ const ZERO_COUNTS: AttendanceCounts = {
  * is only reported. Statutory contributions follow the rules version in force:
  *   PF   = employee % × min(earned basic, wage ceiling), when the structure has PF
  *   EPS  = EPS % × min(PF wage, EPS ceiling); EPF = employer total − EPS
- *   ESIC = rate × earned gross (rounded up), when covered for the contribution period
+ *   ESIC = rate × earned basic (rounded up), when covered (basic within threshold) for the
+ *          contribution period
  */
 export function calculatePayroll(input: PayrollCalculationInput): PayrollCalculation {
   const { daysInMonth, segments, rules } = input;
@@ -93,8 +94,8 @@ export function calculatePayroll(input: PayrollCalculationInput): PayrollCalcula
   );
   const pfEpf = employerPfTotal - pfEps;
 
-  // ESIC
-  const esicWage = rules.esic.enabled && input.esicApplicable ? gross : 0;
+  // ESIC — taken on earned basic; coverage (basic within threshold) is decided by the caller.
+  const esicWage = rules.esic.enabled && input.esicApplicable ? earned.basic : 0;
   const esic = esicWage > 0 ? Math.ceil((esicWage * rules.esic.employeeRate) / 100) : 0;
   const employerEsic = esicWage > 0 ? Math.ceil((esicWage * rules.esic.employerRate) / 100) : 0;
 

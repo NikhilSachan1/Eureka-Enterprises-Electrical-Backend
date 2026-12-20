@@ -12,10 +12,8 @@ export const BOOK_PAYMENT_ERRORS = {
     'Advance {advanceNumber} is {amount}. {booked} is already booked, so you can book at most {remaining}. You entered {requested}.',
   INVOICE_NOT_APPROVED: 'Invoice must be approved before booking payment.',
   INVOICE_NOT_PURCHASE: 'Book payments can only be created for PURCHASE side invoices.',
-  INVOICE_CEILING_EXCEEDED:
-    'Invoice ceiling exceeded — sum of booked payments cannot exceed invoice net payable amount.',
-  // Same rule as INVOICE_CEILING_EXCEEDED, but stating the figures so the user knows what
-  // to enter instead of having to work the remainder out themselves.
+  // States the figures so the user knows what to enter instead of having to work the remainder
+  // out themselves. Used on create and on edit.
   INVOICE_CEILING_EXCEEDED_DETAIL:
     'Invoice net payable is {netPayable}. {advance} was already paid as an advance and {booked} is already booked, so you can book at most {remaining}. You entered {requested}.',
   // An approved advance on the PO with any balance left must be settled against the invoice

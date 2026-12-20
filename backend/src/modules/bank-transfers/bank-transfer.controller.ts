@@ -11,7 +11,12 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { BankTransferService } from './bank-transfer.service';
-import { CreateBankTransferDto, UpdateBankTransferDto, GetBankTransferDto } from './dto';
+import {
+  CreateAdvanceRefundDto,
+  CreateBankTransferDto,
+  UpdateBankTransferDto,
+  GetBankTransferDto,
+} from './dto';
 import { GetUser } from 'src/modules/auth/decorators/get-user.decorator';
 import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
 
@@ -29,6 +34,16 @@ export class BankTransferController {
   })
   create(@Body() dto: CreateBankTransferDto, @GetUser('id') userId: string) {
     return this.bankTransferService.create(dto, userId);
+  }
+
+  @Post('advance-refund')
+  @RequiredPermission('financials.advance-payments.refund')
+  @ApiOperation({
+    summary:
+      'Record a vendor advance refund: a bank transfer received on the vendor side, linked to the advance. Final on save; closes that much of the advance balance.',
+  })
+  createAdvanceRefund(@Body() dto: CreateAdvanceRefundDto, @GetUser('id') userId: string) {
+    return this.bankTransferService.createAdvanceRefund(dto, userId);
   }
 
   @Get()

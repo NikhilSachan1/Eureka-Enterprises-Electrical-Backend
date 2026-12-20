@@ -16,7 +16,8 @@ export const PAYMENT_REQUEST_ERRORS = {
   NOTHING_TO_UPDATE: 'Provide at least one field to update.',
   INVOICE_FULLY_COVERED:
     'This invoice is already fully covered by advances and bookings — nothing is left to request.',
-  EXCEEDS_UNBOOKED: 'Requested amount is more than the invoice still has to book (₹{amount}).',
+  EXCEEDS_UNBOOKED:
+    'This invoice has only {amount} left to book, so you can request at most {amount}. You entered {requested}.',
 };
 
 export const PAYMENT_REQUEST_RESPONSES = {

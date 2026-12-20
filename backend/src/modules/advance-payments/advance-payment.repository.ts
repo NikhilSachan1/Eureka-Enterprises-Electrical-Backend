@@ -1,3 +1,4 @@
+import { transferIsRefundSql } from 'src/modules/common/financials/advance-closure.helper';
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -113,6 +114,75 @@ export class AdvancePaymentRepository {
       [advancePaymentId],
     );
     return Number(rows[0]?.total ?? 0);
+  }
+
+  /** `sumPaidByAdvance` for many advances in one query; advances with nothing paid are absent. */
+  async sumPaidByAdvanceIds(
+    advanceIds: string[],
+    em?: EntityManager,
+  ): Promise<Map<string, number>> {
+    if (advanceIds.length === 0) return new Map();
+    const rows: { advancePaymentId: string; total: string }[] = await (
+      em ?? this.repo().manager
+    ).query(
+      `SELECT bp."advancePaymentId", COALESCE(SUM(bt."transferAmount"), 0) AS total
+         FROM bank_transfers bt
+         JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+        WHERE bp."advancePaymentId" = ANY($1::uuid[])
+          AND bp."deletedAt" IS NULL
+          AND bp."approvalStatus" <> 'REJECTED'
+          AND bt."deletedAt" IS NULL
+          AND bt."approvalStatus" <> 'REJECTED'
+        GROUP BY bp."advancePaymentId"`,
+      [advanceIds],
+    );
+    return new Map(rows.map((r) => [r.advancePaymentId, Number(r.total)]));
+  }
+
+  /**
+   * How each advance's balance was closed besides invoices, oldest first: refunds (bank transfers
+   * received from the vendor, final once saved) and losses (any status, so the advance shows its
+   * whole history).
+   */
+  async findClosuresByAdvanceIds(
+    advanceIds: string[],
+    em?: EntityManager,
+  ): Promise<
+    Array<{
+      id: string;
+      advancePaymentId: string;
+      type: string;
+      date: string;
+      amount: string;
+      utrNumber: string | null;
+      approvalStatus: string;
+      rejectionReason: string | null;
+      remarks: string | null;
+    }>
+  > {
+    if (advanceIds.length === 0) return [];
+    return await (em ?? this.repo().manager).query(
+      `SELECT * FROM (
+          SELECT bt.id, bt."advancePaymentId", 'REFUND' AS type,
+                 to_char(bt."transferDate", 'YYYY-MM-DD') AS date, bt."transferAmount" AS amount,
+                 bt."utrNumber", bt."approvalStatus", NULL::text AS "rejectionReason", bt.remarks,
+                 bt."createdAt"
+            FROM bank_transfers bt
+           WHERE bt."advancePaymentId" = ANY($1::uuid[])
+             AND bt."deletedAt" IS NULL
+             AND ${transferIsRefundSql('bt')}
+          UNION ALL
+          SELECT l.id, l."advancePaymentId", 'LOSS' AS type,
+                 to_char(l."lossDate", 'YYYY-MM-DD') AS date, l.amount,
+                 NULL::varchar AS "utrNumber", l."approvalStatus", l."rejectionReason", l.remarks,
+                 l."createdAt"
+            FROM advance_losses l
+           WHERE l."advancePaymentId" = ANY($1::uuid[])
+             AND l."deletedAt" IS NULL
+        ) c
+        ORDER BY c.date ASC, c."createdAt" ASC`,
+      [advanceIds],
+    );
   }
 
   /**

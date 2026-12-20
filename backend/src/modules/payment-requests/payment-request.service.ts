@@ -4,6 +4,7 @@ import { PaymentRequestEntity } from './entities/payment-request.entity';
 import { SiteInvoiceEntity } from 'src/modules/site-invoices/entities/site-invoice.entity';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
+import { formatInr } from 'src/modules/common/financials/amount-format.helper';
 import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
 import {
   CreatePaymentRequestDto,
@@ -114,9 +115,9 @@ export class PaymentRequestService {
     }
     if (requested > unbooked + 0.01) {
       throw new BadRequestException(
-        PAYMENT_REQUEST_ERRORS.EXCEEDS_UNBOOKED.replace(
-          '{amount}',
-          unbooked.toLocaleString('en-IN'),
+        PAYMENT_REQUEST_ERRORS.EXCEEDS_UNBOOKED.replace(/\{amount\}/g, formatInr(unbooked)).replace(
+          '{requested}',
+          formatInr(requested),
         ),
       );
     }

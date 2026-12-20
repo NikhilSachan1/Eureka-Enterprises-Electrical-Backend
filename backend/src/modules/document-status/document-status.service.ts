@@ -691,6 +691,7 @@ export class DocumentStatusService {
     // Booked / paid come off the advance's own book payments (created on approval).
     const advanceRows: any[] = await this.dataSource.query(
       `SELECT a.id, a."poId", a."advanceNumber", a."advanceDate", a.amount, a."settledAmount",
+              a."recoveredAmount",
               a."approvalStatus" AS status,
               (a."fileKey" IS NOT NULL AND a."fileKey" <> '') AS "hasUpload",
               COALESCE(SUM(b."paymentTotalAmount"), 0) AS "bookedAmount",
@@ -929,7 +930,9 @@ export class DocumentStatusService {
         advanceNumber: a.advanceNumber,
         advanceDate: a.advanceDate,
         amount: num(a.amount),
-        settledAmount: num(a.settledAmount),
+        // Invoice-adjusted part; approved refunds / write-offs are in recoveredAmount.
+        settledAmount: num(a.settledAmount) - num(a.recoveredAmount),
+        recoveredAmount: num(a.recoveredAmount),
         unsettled: num(a.amount) - num(a.settledAmount),
         status: a.status,
         hasUpload: !!a.hasUpload,

@@ -66,12 +66,21 @@ export class AdvancePaymentEntity extends BaseEntity {
   amount: number;
 
   /**
-   * How much of this advance invoices have consumed so far. A cached sum of advance_settlements —
-   * those rows stay the source of truth, mirroring how purchase_orders caches its own totals.
-   * `amount - settledAmount` is the balance still available to future invoices.
+   * How much of this advance is closed: consumed by invoices (advance_settlements) plus closed
+   * without an invoice (refund bank transfers received + approved advance_losses). Cached sums; those rows
+   * stay the source of truth, mirroring how purchase_orders caches its own totals.
+   * `amount - settledAmount` is the balance still open. The invoice part alone is
+   * `settledAmount - recoveredAmount`.
    */
   @Column({ type: 'numeric', precision: 15, scale: 2, default: 0 })
   settledAmount: number;
+
+  /**
+   * The part of `settledAmount` closed by a refund or an approved loss rather than by
+   * invoices. Cached sum of refund transfers and approved advance_losses.
+   */
+  @Column({ type: 'numeric', precision: 15, scale: 2, default: 0 })
+  recoveredAmount: number;
 
   /** The vendor's temporary / "kind of" invoice that justified paying in advance. */
   @Column({ type: 'varchar', length: 500, nullable: true })

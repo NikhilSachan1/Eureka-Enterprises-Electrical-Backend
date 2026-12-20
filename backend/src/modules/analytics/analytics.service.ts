@@ -1184,7 +1184,7 @@ export class AnalyticsService {
         opExpByCategoryResult,
         fuelTotalResult,
         fuelByEmployeeResult,
-        bankTransferTotalsResult,
+        transferredAdvanceResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
@@ -1198,7 +1198,7 @@ export class AnalyticsService {
         this.executeQuery(queries.getOpExpenseByCategoryQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseTotalQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseByEmployeeQuery(siteId, startDate, endDate)),
-        this.executeQuery(queries.getBankTransferTotalsBySideQuery(siteId)),
+        this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId)),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1318,25 +1318,37 @@ export class AnalyticsService {
       const totalOperationalExpense = round2(totalRegularExpense + totalFuelExpense);
 
       // ── Payments: what moves through the bank ────────────────────────────────────────────────
-      const bt = bankTransferTotalsResult[0] || {};
       const salesNetReceivable = sum(saleInvoices, 'netAmount');
       const salesReceived = sum(saleInvoices, 'paidAmount');
       const salesAdvanceAdjusted = sum(saleInvoices, 'advanceAdjustedAmount');
       const purchaseNetPayable = sum(purchaseInvoices, 'netAmount');
       const purchasePaid = sum(purchaseInvoices, 'paidAmount');
       const purchaseAdvanceAdjusted = sum(purchaseInvoices, 'advanceAdjustedAmount');
-      // Advance money already sent to vendors but not yet adjusted against any invoice.
-      const purchaseAdvanceUnadjusted = Math.max(
-        0,
-        round2(num(bt.purchaseTransferred) - purchasePaid - purchaseAdvanceAdjusted),
-      );
+      // Advance money already bank-transferred to vendors but not yet adjusted against any invoice.
+      const transferredAdvance = transferredAdvanceResult[0] || {};
+      const purchaseAdvanceUnadjusted = round2(num(transferredAdvance.unadjustedAmount));
+      const purchaseAdvanceUnadjustedCount =
+        parseInt(transferredAdvance.unadjustedCount ?? '0') || 0;
+      // Advance balances closed: a refund came back (no cost), an approved loss is money gone
+      // (vendor cost).
+      const purchaseAdvanceLoss = round2(num(transferredAdvance.lossAmount));
+      const purchaseAdvanceRefunded = round2(num(transferredAdvance.refundedAmount));
 
       // ── Profitability (taxable basis) ────────────────────────────────────────────────────────
       const revenue = totalSalesTaxableAmount;
-      const vendorCost = round2(totalVendorTaxableAmount + nonCreditableGstAmount);
+      const vendorCost = round2(
+        totalVendorTaxableAmount + nonCreditableGstAmount + purchaseAdvanceLoss,
+      );
       const totalProjectCost = round2(vendorCost + totalEmployeeCost + totalOperationalExpense);
       const grossProfit = round2(revenue - vendorCost);
       const netProfit = round2(revenue - totalProjectCost);
+
+      // Same P&L with the unadjusted vendor advance counted as cost now. An advance has no tax
+      // split, so its whole amount is taken as cost.
+      const vendorCostWithAdvance = round2(vendorCost + purchaseAdvanceUnadjusted);
+      const totalProjectCostWithAdvance = round2(totalProjectCost + purchaseAdvanceUnadjusted);
+      const grossProfitWithAdvance = round2(revenue - vendorCostWithAdvance);
+      const netProfitWithAdvance = round2(revenue - totalProjectCostWithAdvance);
 
       return {
         metaSummary: {
@@ -1418,6 +1430,8 @@ export class AnalyticsService {
             totalPaymentPaid: purchasePaid,
             advanceAdjustedAmount: purchaseAdvanceAdjusted,
             advanceUnadjustedAmount: purchaseAdvanceUnadjusted,
+            advanceRefundedAmount: purchaseAdvanceRefunded,
+            advanceLossAmount: purchaseAdvanceLoss,
             outstandingPayableAmount: sum(purchaseInvoices, 'outstandingAmount'),
           },
         },
@@ -1427,7 +1441,9 @@ export class AnalyticsService {
           basis: 'EXCLUDING_GST' as const,
           revenue,
           projectCost: {
+            /** Includes approved advance losses (advanceLoss). */
             vendorCost,
+            advanceLoss: purchaseAdvanceLoss,
             employeeCost: totalEmployeeCost,
             operationalExpense: totalOperationalExpense,
             totalProjectCost,
@@ -1443,6 +1459,27 @@ export class AnalyticsService {
           netProfit,
           profitMarginPercentage: pct(netProfit, revenue),
           expenseRatioPercentage: pct(totalProjectCost, revenue),
+          /** Same P&L with vendor advance paid by bank, not yet adjusted, counted as cost. */
+          withAdvance: {
+            /**
+             * Where the advance paid by bank stands now:
+             * paidAmount − adjustedAmount − refundedAmount − lossAmount = advanceAmount.
+             */
+            paidAmount: round2(num(transferredAdvance.paidAmount)),
+            adjustedAmount: round2(num(transferredAdvance.adjustedAmount)),
+            refundedAmount: purchaseAdvanceRefunded,
+            lossAmount: purchaseAdvanceLoss,
+            /** Still lying with vendors: paid, not adjusted, refunded or booked as loss. */
+            advanceAmount: purchaseAdvanceUnadjusted,
+            advanceCount: purchaseAdvanceUnadjustedCount,
+            vendorCost: vendorCostWithAdvance,
+            totalProjectCost: totalProjectCostWithAdvance,
+            grossProfit: grossProfitWithAdvance,
+            grossMarginPercentage: pct(grossProfitWithAdvance, revenue),
+            netProfit: netProfitWithAdvance,
+            profitMarginPercentage: pct(netProfitWithAdvance, revenue),
+            expenseRatioPercentage: pct(totalProjectCostWithAdvance, revenue),
+          },
         },
       };
     } catch (error) {
@@ -1458,11 +1495,12 @@ export class AnalyticsService {
    */
   async getSitesProfitabilitySummary(siteIds: string[]) {
     const ids = [...new Set(siteIds)];
-    const [invoiceRows, payrollRows, expenseRows, fuelRows] = await Promise.all([
+    const [invoiceRows, payrollRows, expenseRows, fuelRows, lossRows] = await Promise.all([
       this.executeQuery(queries.getSitesInvoiceSummaryQuery(ids)),
       this.executeQuery(queries.getSitesPayrollSummaryQuery(ids)),
       this.executeQuery(queries.getSitesExpenseSummaryQuery(ids)),
       this.executeQuery(queries.getSitesFuelSummaryQuery(ids)),
+      this.executeQuery(queries.getSitesAdvanceLossQuery(ids)),
     ]);
 
     const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1473,12 +1511,16 @@ export class AnalyticsService {
     const payroll = bySite(payrollRows);
     const expenses = bySite(expenseRows);
     const fuel = bySite(fuelRows);
+    const losses = bySite(lossRows);
 
     return {
       items: ids.map((siteId) => {
         const inv = invoices.get(siteId);
         const revenue = round2(num(inv?.revenue));
-        const vendorCost = round2(num(inv?.vendorTaxable) + num(inv?.nonCreditableGst));
+        // A vendor advance booked as loss is money gone to the vendor, so it is vendor cost.
+        const vendorCost = round2(
+          num(inv?.vendorTaxable) + num(inv?.nonCreditableGst) + num(losses.get(siteId)?.total),
+        );
         const employeeCost = round2(num(payroll.get(siteId)?.total));
         const operationalExpense = round2(
           num(expenses.get(siteId)?.total) + num(fuel.get(siteId)?.total),

@@ -1,3 +1,5 @@
+import { transferIsRefundSql } from '../../common/financials/advance-closure.helper';
+
 /**
  * Analytics SQL Queries
  * Optimized raw SQL queries for analytics calculations
@@ -2280,6 +2282,19 @@ export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
   params: [siteIds],
 });
 
+/** Approved advance losses per site — vendor money that will not come back, so vendor cost. */
+export const getSitesAdvanceLossQuery = (siteIds: string[]) => ({
+  query: `
+    SELECT l."siteId", COALESCE(SUM(l.amount), 0)::numeric AS total
+      FROM advance_losses l
+     WHERE l."siteId" = ANY($1::uuid[])
+       AND l."approvalStatus" = 'APPROVED'
+       AND l."deletedAt" IS NULL
+     GROUP BY l."siteId"
+  `,
+  params: [siteIds],
+});
+
 /** Payroll at company cost (gross − LOP + employer PF), pro-rated to allocation and site dates. */
 export const getSitesPayrollSummaryQuery = (siteIds: string[]) => ({
   query: `
@@ -2371,15 +2386,72 @@ export const getSitesFuelSummaryQuery = (siteIds: string[]) => ({
 
 // ── Payment (bank_transfers) ──────────────────────────────────────────────────
 
-/** Bank transfer totals for SALE and PURCHASE sides. */
-export const getBankTransferTotalsBySideQuery = (siteId: string) => ({
+/**
+ * Vendor advances on a site that have reached the vendor's bank but are not yet adjusted against
+ * any invoice. Only bank-transferred money counts (a booked advance still waiting for its transfer
+ * is not paid), capped at the advance amount, less what approved invoices have already consumed —
+ * that part is already in vendor cost through the invoice.
+ */
+export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
   query: `
+    WITH advance_paid AS (
+      SELECT
+        ap.id,
+        ap.amount,
+        ap."settledAmount",
+        ap."recoveredAmount",
+        COALESCE((
+          SELECT SUM(bt."transferAmount")
+            FROM bank_transfers bt
+            JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+           WHERE bp."advancePaymentId" = ap.id
+             AND bp."deletedAt" IS NULL
+             AND bp."approvalStatus" <> 'REJECTED'
+             AND bt."deletedAt" IS NULL
+             AND bt."approvalStatus" <> 'REJECTED'
+        ), 0) as transferred
+      FROM advance_payments ap
+      WHERE ap."siteId" = $1
+        AND ap."deletedAt" IS NULL
+        AND ap."approvalStatus" = 'APPROVED'
+    ), advance_open AS (
+      SELECT
+        LEAST(amount, transferred) as paid,
+        -- Invoice-adjusted part of what was paid (settled minus refunds / losses).
+        GREATEST(0, LEAST(amount, transferred, COALESCE("settledAmount", 0))
+                    - COALESCE("recoveredAmount", 0)) as adjusted,
+        GREATEST(0, LEAST(amount, transferred) - COALESCE("settledAmount", 0)) as unadjusted
+      FROM advance_paid
+    )
+    -- Refunds and approved losses are already inside "settledAmount", so they are not unadjusted.
+    -- A refund (bank transfer received) came back to us and costs nothing; a loss is money gone,
+    -- so the caller adds it to cost.
+    , closed AS (
+      SELECT
+        COALESCE((
+          SELECT SUM(l.amount)
+            FROM advance_losses l
+           WHERE l."siteId" = $1
+             AND l."deletedAt" IS NULL
+             AND l."approvalStatus" = 'APPROVED'
+        ), 0) AS loss,
+        COALESCE((
+          SELECT SUM(bt."transferAmount")
+            FROM bank_transfers bt
+            JOIN advance_payments rap ON rap.id = bt."advancePaymentId"
+           WHERE rap."siteId" = $1
+             AND bt."deletedAt" IS NULL
+             AND ${transferIsRefundSql('bt')}
+        ), 0) AS refunded
+    )
     SELECT
-      COALESCE(SUM(CASE WHEN bt."partyType" = 'SALE'     THEN bt."transferAmount" ELSE 0 END), 0)::numeric as "saleTransferred",
-      COALESCE(SUM(CASE WHEN bt."partyType" = 'PURCHASE' THEN bt."transferAmount" ELSE 0 END), 0)::numeric as "purchaseTransferred"
-    FROM bank_transfers bt
-    WHERE bt."siteId" = $1
-      AND bt."deletedAt" IS NULL
+      COALESCE(SUM(unadjusted), 0)::numeric        as "unadjustedAmount",
+      COUNT(*) FILTER (WHERE unadjusted > 0)::int  as "unadjustedCount",
+      COALESCE(SUM(paid), 0)::numeric              as "paidAmount",
+      COALESCE(SUM(adjusted), 0)::numeric          as "adjustedAmount",
+      MAX(c.loss)::numeric                         as "lossAmount",
+      MAX(c.refunded)::numeric                     as "refundedAmount"
+    FROM advance_open CROSS JOIN closed c
   `,
   params: [siteId],
 });

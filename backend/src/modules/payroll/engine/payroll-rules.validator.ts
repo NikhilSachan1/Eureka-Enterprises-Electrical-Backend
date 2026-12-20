@@ -26,7 +26,7 @@ export function validatePayrollRules(value: unknown): string[] {
   else {
     if (!isNum(esic.employeeRate, 0, 100)) errors.push('esic.employeeRate must be 0–100');
     if (!isNum(esic.employerRate, 0, 100)) errors.push('esic.employerRate must be 0–100');
-    if (!isNum(esic.grossThreshold)) errors.push('esic.grossThreshold must be 0 or more');
+    if (!isNum(esic.basicThreshold)) errors.push('esic.basicThreshold must be 0 or more');
   }
 
   const slabs = salarySplit?.slabs;

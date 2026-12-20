@@ -67,6 +67,7 @@ import { EmailService } from 'src/modules/common/email/email.service';
 import { PaymentSheetPdfService } from './payment-sheet-pdf.service';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
 import { PartyType, getFinancialYear } from 'src/modules/common/financials/financial.constants';
+import { formatInr } from 'src/modules/common/financials/amount-format.helper';
 import { EntrySourceType } from 'src/utils/master-constants/master-constants';
 import { SortOrder } from 'src/utils/utility/constants/utility.constants';
 import { NotificationService } from 'src/modules/notifications/notification.service';
@@ -259,6 +260,14 @@ export class PaymentSheetService {
    * The part of the line that must still be backed by live pending. On an employee line only the
    * share up to pendingSnapshot settles dues; anything above it is advance and needs no backing.
    */
+  /** States the pending amount, so the user can see the most a line may carry. */
+  private exceedsPendingMessage(pending: number, requested: number): string {
+    return PAYMENT_SHEET_ERRORS.AMOUNT_EXCEEDS_PENDING.replace(
+      /\{pending\}/g,
+      formatInr(Math.max(0, pending)),
+    ).replace('{requested}', formatInr(requested));
+  }
+
   private pendingBackedAmount(item: PaymentSheetItemEntity, amount: number): number {
     if (this.isAdvanceLine(item)) return 0;
     if (this.allowsExcessOverPending(item)) {
@@ -481,7 +490,7 @@ export class PaymentSheetService {
         throw new BadRequestException(PAYMENT_SHEET_ERRORS.AMOUNT_MUST_BE_POSITIVE);
       }
       if (requested > pending + 0.01) {
-        throw new BadRequestException(PAYMENT_SHEET_ERRORS.AMOUNT_EXCEEDS_PENDING);
+        throw new BadRequestException(this.exceedsPendingMessage(pending, requested));
       }
     }
     const bank = await this.repo.raw(
@@ -1301,7 +1310,12 @@ export class PaymentSheetService {
       const isFirstAdvanceAmount = this.isAdvanceLine(item) && prev <= 0;
       if (cfg.amountEdit === 'decrease-only' && !isFirstAdvanceAmount) {
         if (newAmount > prev + 0.01) {
-          throw new BadRequestException(PAYMENT_SHEET_ERRORS.AMOUNT_INCREASE_NOT_ALLOWED);
+          throw new BadRequestException(
+            PAYMENT_SHEET_ERRORS.AMOUNT_INCREASE_NOT_ALLOWED.replace(
+              /\{current\}/g,
+              formatInr(prev),
+            ).replace('{requested}', formatInr(newAmount)),
+          );
         }
         if (!dto.reason || !dto.reason.trim()) {
           throw new BadRequestException(PAYMENT_SHEET_ERRORS.REASON_REQUIRED);
@@ -1314,7 +1328,7 @@ export class PaymentSheetService {
       if (backed > 0) {
         const livePending = await this.computeLivePending(item, em);
         if (backed > livePending + 0.01) {
-          throw new BadRequestException(PAYMENT_SHEET_ERRORS.AMOUNT_EXCEEDS_PENDING);
+          throw new BadRequestException(this.exceedsPendingMessage(livePending, newAmount));
         }
       }
 
@@ -1702,7 +1716,12 @@ export class PaymentSheetService {
     if (backed > 0) {
       const livePending = await this.computeLivePending(item);
       if (backed > livePending + 0.01) {
-        throw new BadRequestException(PAYMENT_SHEET_ERRORS.PENDING_CONFLICT);
+        throw new BadRequestException(
+          PAYMENT_SHEET_ERRORS.PENDING_CONFLICT.replace(
+            '{pending}',
+            formatInr(livePending),
+          ).replace('{amount}', formatInr(backed)),
+        );
       }
     }
     const excess = this.excessOverPending(item, amount);
