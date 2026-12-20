@@ -19,3 +19,25 @@ export interface CreateEmployeeOptions {
   /** Run inside this transaction instead of a new one. */
   entityManager?: EntityManager;
 }
+
+/** What the public ID card page shows. Details are null once the employee has left. */
+export interface EmployeeIdCard {
+  id: string;
+  name: string;
+  employeeCode: string | null;
+  isActive: boolean;
+  designation: string | null;
+  dateOfJoining: string | null;
+  hasPhoto: boolean;
+}
+
+/** The card itself, for a signed-in viewer. These extra fields must never reach the public page. */
+export interface EmployeeIdCardDetails extends EmployeeIdCard {
+  dateOfBirth: string | null;
+  bloodGroup: string | null;
+}
+
+export interface EmployeeIdCardPhoto {
+  content: Buffer;
+  contentType: string;
+}
