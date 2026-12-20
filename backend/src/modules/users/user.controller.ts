@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserService } from './user.service';
+import { EmployeeIdCardService } from './employee-id-card.service';
 import {
   BulkDeleteUserDto,
   CreateEmployeeWithSalaryDto,
@@ -30,7 +32,10 @@ import {
 @ApiBearerAuth('JWT-auth')
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly employeeIdCardService: EmployeeIdCardService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -68,6 +73,27 @@ export class UserController {
   })
   async getMe(@Request() { user: { id: userId } }: { user: { id: string } }) {
     return await this.userService.findOneOrFail({ where: { id: userId } }, true);
+  }
+
+  // Before ':id/id-card', which would otherwise take "me" as an id.
+  @Get('me/id-card')
+  @ApiOperation({
+    summary: 'Get own digital ID card',
+    description: 'Every employee can open their own card; no permission needed.',
+  })
+  async getMyIdCard(@Request() { user: { id: userId } }: { user: { id: string } }) {
+    return await this.employeeIdCardService.getIdCard(userId);
+  }
+
+  @Get(':id/id-card')
+  @RequiredPermission('employee.id-card')
+  @ApiOperation({
+    summary: "Get an employee's digital ID card",
+    description:
+      'Includes date of birth and blood group, which the public page does not show. Needs employee.id-card.',
+  })
+  async getIdCard(@Param('id', ParseUUIDPipe) id: string) {
+    return await this.employeeIdCardService.getIdCard(id);
   }
 
   @Get(':id')
