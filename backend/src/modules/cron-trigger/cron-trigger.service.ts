@@ -627,7 +627,7 @@ export class CronTriggerService {
           description:
             'Credits leave earned from attendance (quota / 12 × paid days / working days); April also gets an advance',
           potentialActions: [
-            'Count paid days per month (present, half day, paid leave)',
+            'Count paid days per month (present, paid leave)',
             'Post the difference between earned and credited to the leave ledger',
             'Turn paid leave into LWP only when the balance would go below 0',
           ],

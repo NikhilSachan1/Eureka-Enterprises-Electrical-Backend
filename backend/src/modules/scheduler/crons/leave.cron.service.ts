@@ -819,7 +819,7 @@ export class LeaveCronService {
       const emailItem: LeaveApprovalEmailItem = {
         employeeName: leave.employeeName,
         leaveCategory: this.formatCategoryName(leave.leaveCategory),
-        leaveType: leave.leaveType === 'HALF_DAY' ? 'Half Day' : 'Full Day',
+        leaveType: 'Full Day',
         fromDate: this.formatDate(new Date(leave.fromDate)),
         toDate: this.formatDate(new Date(leave.toDate)),
         totalDays: leave.totalDays,

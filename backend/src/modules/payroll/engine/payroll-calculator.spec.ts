@@ -9,7 +9,6 @@ import {
 
 const counts = (c: Partial<AttendanceCounts>): AttendanceCounts => ({
   present: 0,
-  halfDay: 0,
   paidLeave: 0,
   holiday: 0,
   absent: 0,
@@ -71,13 +70,6 @@ describe('calculatePayroll', () => {
     expect(result.deductions.employeePf).toBe(1471); // 12% × 12258 earned basic
     expect(result.netPayable).toBe(24516 - 1471);
     expect(result.lopAmount).toBe(38000 - 24516);
-  });
-
-  it('counts a half day as half paid and half LOP', () => {
-    const result = run([segment({ basic: 31000 }, { present: 30, halfDay: 1 })]);
-    expect(result.payDays).toBe(30.5);
-    expect(result.lopDays).toBe(0.5);
-    expect(result.earnings.basic).toBe(30500);
   });
 
   it('pays holidays as paid days', () => {

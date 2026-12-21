@@ -57,7 +57,6 @@ import { ContractorEntity } from 'src/modules/contractors/entities/contractor.en
 import { DailyStatusReportEntity } from 'src/modules/daily-status-reports/entities/daily-status-report.entity';
 import { DsrEditHistoryEntity } from 'src/modules/daily-status-reports/entities/dsr-edit-history.entity';
 import { DsrFileEntity } from 'src/modules/daily-status-reports/entities/dsr-file.entity';
-import { FnfEntity } from 'src/modules/fnf/entities/fnf.entity';
 import { OrgFileNodeEntity } from 'src/modules/org-files/entities/org-file-node.entity';
 // Financial module entities (Phase 2-4)
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
@@ -231,7 +230,6 @@ export class ConfigService {
         DailyStatusReportEntity,
         DsrEditHistoryEntity,
         DsrFileEntity,
-        FnfEntity,
         OrgFileNodeEntity,
         // Financial module entities (Phase 2-4)
         VendorEntity,

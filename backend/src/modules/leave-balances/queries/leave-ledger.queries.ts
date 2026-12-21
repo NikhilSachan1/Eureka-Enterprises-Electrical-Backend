@@ -167,7 +167,6 @@ export const monthlyAttendanceCountsQuery = (
     SELECT a."userId",
            to_char(a."attendanceDate", 'YYYY-MM') AS month,
            COUNT(*) FILTER (WHERE a.status IN ('${AttendanceStatus.PRESENT}', '${AttendanceStatus.APPROVAL_PENDING}'))::int AS "presentDays",
-           COUNT(*) FILTER (WHERE a.status = '${AttendanceStatus.HALF_DAY}')::int AS "halfDays",
            COUNT(*) FILTER (WHERE a.status = '${AttendanceStatus.LEAVE}')::int AS "paidLeaveDays"
       FROM attendances a
      WHERE a."userId" = ANY($1)

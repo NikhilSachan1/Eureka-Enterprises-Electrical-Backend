@@ -2957,7 +2957,7 @@ export class AttendanceService {
    * is only what someone asserted, not what the office recorded.
    *
    * Deliberately keyed on the non-working statuses rather than "anything except present": rows
-   * sitting at CHECKED_OUT, HALF_DAY or APPROVAL_PENDING are still working days, and the
+   * sitting at CHECKED_OUT or APPROVAL_PENDING are still working days, and the
    * month-end auto-approve cron reads their snapshot to route the driver's food allowance to the
    * assigned engineer. Nulling those would silently pay the driver instead.
    */
@@ -3744,7 +3744,6 @@ export class AttendanceService {
   ): Promise<void> {
     const workingStatuses = [
       AttendanceStatus.CHECKED_OUT,
-      AttendanceStatus.HALF_DAY,
       AttendanceStatus.PRESENT,
       AttendanceStatus.APPROVAL_PENDING,
     ];

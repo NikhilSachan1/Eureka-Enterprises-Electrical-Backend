@@ -23,7 +23,6 @@ import {
   LEAVE_APPLICATION_ERRORS,
   LEAVE_APPLICATION_FIELD_NAMES,
   ApprovalStatus,
-  LeaveType,
   LeaveApplicationType,
   LEAVE_APPLICATION_SUCCESS_MESSAGES,
   LEAVE_EMAIL_CONSTANTS,
@@ -398,7 +397,6 @@ export class LeaveApplicationsService {
   private async validateLeaveApplication(
     leaveCategory: string,
     financialYear: string,
-    leaveType: string,
     fromDate: string,
     numberOfDays: number,
     timezone?: string,
@@ -433,15 +431,6 @@ export class LeaveApplicationsService {
     if (!config) {
       throw new BadRequestException(
         LEAVE_APPLICATION_ERRORS.CONFIGURATION_NOT_FOUND.replace('{leaveCategory}', leaveCategory),
-      );
-    }
-
-    if (leaveType === LeaveType.HALF_DAY && !config.allowHalfDay) {
-      throw new BadRequestException(
-        LEAVE_APPLICATION_ERRORS.HALF_DAY_LEAVE_NOT_ALLOWED.replace(
-          '{leaveCategory}',
-          config.label,
-        ),
       );
     }
 
@@ -525,7 +514,6 @@ export class LeaveApplicationsService {
       await this.validateLeaveApplication(
         leaveCategory,
         financialYear,
-        leaveType,
         fromDate,
         numberOfDays,
         timezone,
@@ -653,7 +641,6 @@ export class LeaveApplicationsService {
       await this.validateLeaveApplication(
         leaveCategory,
         financialYear,
-        leaveType,
         fromDate,
         numberOfDays,
         timezone,
@@ -1743,10 +1730,7 @@ export class LeaveApplicationsService {
       const fromDate = new Date(leaveApplication.fromDate);
       const toDate = new Date(leaveApplication.toDate);
       const diffTime = Math.abs(toDate.getTime() - fromDate.getTime());
-      let totalDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-      if (leaveApplication.leaveType === LeaveType.HALF_DAY) {
-        totalDays = 0.5;
-      }
+      const totalDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
 
       const approverName = approver
         ? `${approver.firstName} ${approver.lastName}`
@@ -1784,10 +1768,7 @@ export class LeaveApplicationsService {
             applicationId: leaveApplication.id.substring(0, 8).toUpperCase(),
             leaveType: leaveApplication.leaveCategory,
             leaveTypeClass,
-            leaveCategory:
-              leaveApplication.leaveType === LeaveType.HALF_DAY
-                ? LEAVE_EMAIL_CONSTANTS.HALF_DAY
-                : LEAVE_EMAIL_CONSTANTS.FULL_DAY,
+            leaveCategory: LEAVE_EMAIL_CONSTANTS.FULL_DAY,
             fromDate: formattedFromDate,
             toDate: formattedToDate,
             totalDays,

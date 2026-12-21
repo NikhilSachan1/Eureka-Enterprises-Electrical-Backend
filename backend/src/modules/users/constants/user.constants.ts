@@ -53,8 +53,6 @@ export const USERS_ERRORS = {
     'User has pending expense claims. Approve or reject them before deleting.',
   USER_HAS_PENDING_FUEL_EXPENSES:
     'User has pending fuel expense claims. Approve or reject them before deleting.',
-  USER_HAS_OPEN_FNF:
-    'User has an in-progress Full & Final settlement. Complete or cancel it before deleting.',
   USER_HAS_PENDING_ATTENDANCE:
     'User has pending attendance records awaiting approval. Clear them before deleting.',
   USER_HAS_ACTIVE_ASSOCIATIONS:

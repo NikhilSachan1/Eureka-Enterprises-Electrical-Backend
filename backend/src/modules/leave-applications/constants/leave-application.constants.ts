@@ -18,7 +18,6 @@ export const LEAVE_APPLICATION_ERRORS = {
   INVALID_CYCLE_TYPE: 'Invalid cycle type',
   LEAVE_BALANCE_EXHAUSTED:
     'Leave balance for {leaveCategory} is exhausted. You can apply for only {balance} days',
-  HALF_DAY_LEAVE_NOT_ALLOWED: 'Half-day leave is not allowed for {leaveCategory}',
   BACKWARD_LEAVE_NOT_ALLOWED: 'Backward leave application is not allowed for {leaveCategory}',
   MINIMUM_DAYS_BEFORE_APPLYING:
     'Leave application for {leaveCategory} must be submitted at least {applyBeforeDays} days before the leave date',
@@ -58,9 +57,7 @@ export const LEAVE_APPLICATION_SUCCESS_MESSAGES = {
 export const LEAVE_EMAIL_CONSTANTS = {
   SYSTEM_USER: 'System',
   NOT_APPLICABLE: 'N/A',
-  HALF_DAY: 'Half Day',
   FULL_DAY: 'Full Day',
-  HALF_DAY_VALUE: 0.5,
   LEAVE_TYPE_DEFAULT: 'default',
   LEAVE_TYPE_CASUAL: 'casual',
   LEAVE_TYPE_EARNED: 'earned',
@@ -68,7 +65,6 @@ export const LEAVE_EMAIL_CONSTANTS = {
 
 export enum LeaveType {
   FULL_DAY = 'FULL_DAY',
-  HALF_DAY = 'HALF_DAY',
 }
 
 export enum ApprovalStatus {

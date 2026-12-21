@@ -47,7 +47,6 @@ export interface EndOfDayAttendanceResult {
  * Statuses eligible for auto-approval (when approvalStatus = PENDING):
  * - ABSENT: Employee was marked absent
  * - CHECKED_OUT: Normal attendance with check-in/out
- * - HALF_DAY: Half day attendance
  * - LEAVE: Leave attendance (approval mirrors leave approval)
  * - LEAVE_WITHOUT_PAY: LWP attendance
  */
@@ -56,7 +55,6 @@ export interface AutoApproveAttendanceResult {
   byStatus: {
     absent: number;
     checkedOut: number;
-    halfDay: number;
     leave: number;
     leaveWithoutPay: number;
     approvalPending: number;

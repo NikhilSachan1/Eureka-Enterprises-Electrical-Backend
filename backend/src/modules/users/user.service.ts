@@ -823,10 +823,6 @@ export class UserService {
         message: USERS_ERRORS.USER_HAS_PENDING_FUEL_EXPENSES,
       },
       {
-        query: `SELECT 1 FROM fnf_settlements WHERE "userId" = $1 AND "status" NOT IN ('COMPLETED', 'CANCELLED') AND "deletedAt" IS NULL LIMIT 1`,
-        message: USERS_ERRORS.USER_HAS_OPEN_FNF,
-      },
-      {
         query: `SELECT 1 FROM attendances WHERE "userId" = $1 AND "approvalStatus" = 'PENDING' AND "isActive" = true AND "deletedAt" IS NULL LIMIT 1`,
         message: USERS_ERRORS.USER_HAS_PENDING_ATTENDANCE,
       },

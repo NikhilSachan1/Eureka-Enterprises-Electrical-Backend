@@ -47,8 +47,6 @@ export const PAYROLL_ERRORS = {
   MONTH_NOT_OVER: 'Payroll can be generated only after the month is over',
   MUST_BE_APPROVED_BEFORE_PAID: 'Payroll must be approved before marking as paid',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
-  USER_EXITING_USE_FNF:
-    'Employee is exiting this month (last working date: {lastWorkingDate}). Please use FNF settlement instead of regular payroll.',
   NO_PAYROLL_IDS_PROVIDED: 'No payroll IDs provided',
   CANNOT_UPDATE_TO_CANCELLED: 'Cannot update to CANCELLED status. Use the cancel endpoint instead.',
   USER_NOT_ELIGIBLE_FOR_PAYROLL:

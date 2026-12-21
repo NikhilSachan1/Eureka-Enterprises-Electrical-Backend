@@ -33,8 +33,6 @@ import { PayrollWorkResult } from './types/payroll-snapshot.types';
 import { PayrollRulesVersion } from './types/payroll-engine.types';
 import {
   BulkPayrollResult,
-  FnfSalaryBreakdown,
-  FnfSalaryCalculationInput,
   PAYROLL_STATUS_TRANSITIONS,
   PayrollMonthSummary,
 } from './payroll.types';
@@ -559,50 +557,6 @@ export class PayrollService {
     return `${String(d).padStart(2, '0')} ${this.utilityService.getMonthName(m, true)} ${y}`;
   }
 
-  // ==================== Full & final ====================
-
-  /**
-   * Salary of the exit month up to the last working date, worked out by the same engine. Days
-   * not yet final are counted as worked and listed (it is an estimate until the exit is closed).
-   */
-  async calculateFnfSalary(input: FnfSalaryCalculationInput): Promise<FnfSalaryBreakdown> {
-    const until = this.dateTimeService.toDateString(input.lastWorkingDate);
-    const [year, month] = until.split('-').map(Number);
-    const work = await this.payrollCalculationService.calculate(input.userId, month, year, {
-      until,
-      strict: false,
-    });
-    const { result } = work.snapshot;
-    const days = daysInMonth(month, year);
-
-    return {
-      totalDaysInMonth: days,
-      daysWorked: result.payDays,
-      payDays: result.payDays,
-      lopDays: result.lopDays,
-      lopAmount: result.lopAmount,
-      basicProrated: result.earnings.basic,
-      hraProrated: result.earnings.hra,
-      conveyanceAllowanceProrated: result.earnings.conveyanceAllowance,
-      medicalAllowanceProrated: result.earnings.medicalAllowance,
-      specialAllowanceProrated: result.earnings.specialAllowance,
-      grossEarnings: result.earnings.gross,
-      holidaysWorked: work.holidaysWorked,
-      employeePf: result.deductions.employeePf,
-      esic: result.deductions.esic,
-      totalDeductions: result.deductions.total,
-      presentDays: result.counts.present,
-      absentDays: result.counts.absent,
-      halfDays: result.counts.halfDay,
-      paidLeaveDays: result.counts.paidLeave,
-      unpaidLeaveDays: result.counts.unpaidLeave,
-      holidays: result.counts.holiday,
-      netSalary: result.netPayable,
-      dailySalary: Math.round((result.monthlyGross / days) * 100) / 100,
-      unsettledDates: work.unsettledDates,
-    };
-  }
-
   // ==================== Helpers ====================
 
   private toEntity(
@@ -618,7 +572,6 @@ export class PayrollService {
       year: work.year,
       totalDays: daysInMonth(work.month, work.year),
       presentDays: result.counts.present,
-      halfDays: result.counts.halfDay,
       paidLeaveDays: result.counts.paidLeave,
       holidays: result.counts.holiday,
       absentDays: result.counts.absent,

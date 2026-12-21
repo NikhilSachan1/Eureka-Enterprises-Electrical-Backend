@@ -113,7 +113,7 @@ export const employeeAllocationSummaryQuery = `
     SELECT
       GREATEST(base.start_day, COALESCE($2::date, base.start_day)) AS from_day,
       LEAST(
-        COALESCE(u."exitDate"::date, CURRENT_DATE),
+        COALESCE(u."lastWorkingDate"::date, CURRENT_DATE),
         CURRENT_DATE,
         COALESCE($3::date, DATE '9999-12-31')
       ) AS to_day

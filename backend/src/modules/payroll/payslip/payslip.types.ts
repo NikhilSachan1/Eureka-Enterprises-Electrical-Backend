@@ -34,11 +34,11 @@ export interface PayslipAttendance {
   totalDays: number;
   presentDays: number;
   paidLeaves: number;
-  /** absent + unpaid leave + half of half days */
+  /** absent + unpaid leave */
   lopDays: number;
   holidays: number;
   holidaysWorked?: number;
-  /** present + half day × 0.5 + paid leave + holidays */
+  /** present + paid leave + holidays */
   paidDays: number;
 }
 

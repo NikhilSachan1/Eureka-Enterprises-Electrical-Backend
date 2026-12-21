@@ -567,7 +567,6 @@ export class DashboardService {
         absent: att.absent || 0,
         onLeave: att.onLeave || 0,
         holiday: att.holiday || 0,
-        halfDay: att.halfDay || 0,
         notCheckedInYet: att.notCheckedInYet || 0,
         approvalPending: att.approvalPending || 0,
         checkedIn: att.checkedIn || 0,

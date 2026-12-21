@@ -36,13 +36,12 @@ export const getTodayAttendanceSummaryQuery = (today: string, userId: string | n
       COUNT(CASE WHEN status = $6 THEN 1 END)::int as "notCheckedInYet",
       COUNT(CASE WHEN status = $7 THEN 1 END)::int as "approvalPending",
       COUNT(CASE WHEN status = $8 THEN 1 END)::int as "checkedIn",
-      COUNT(CASE WHEN status = $9 THEN 1 END)::int as "checkedOut",
-      COUNT(CASE WHEN status = $10 THEN 1 END)::int as "halfDay"
+      COUNT(CASE WHEN status = $9 THEN 1 END)::int as "checkedOut"
     FROM attendances
-    WHERE "attendanceDate" = $11::date
+    WHERE "attendanceDate" = $10::date
       AND "isActive" = true
       AND "deletedAt" IS NULL
-      AND ($12::uuid IS NULL OR "userId" = $12::uuid)
+      AND ($11::uuid IS NULL OR "userId" = $11::uuid)
   `,
   params: [
     AttendanceStatus.PRESENT,
@@ -54,7 +53,6 @@ export const getTodayAttendanceSummaryQuery = (today: string, userId: string | n
     AttendanceStatus.APPROVAL_PENDING,
     AttendanceStatus.CHECKED_IN,
     AttendanceStatus.CHECKED_OUT,
-    AttendanceStatus.HALF_DAY,
     today,
     userId,
   ],

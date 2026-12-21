@@ -677,9 +677,8 @@ export class AttendanceCronService {
    * Scenarios Handled:
    * 1. ABSENT with PENDING approval - Auto-approved
    * 2. CHECKED_OUT with PENDING approval - Auto-approved
-   * 3. HALF_DAY with PENDING approval - Auto-approved
-   * 4. LEAVE/LEAVE_WITHOUT_PAY with PENDING approval - Auto-approved
-   * 5. Already APPROVED/REJECTED records - Skipped
+   * 3. LEAVE/LEAVE_WITHOUT_PAY with PENDING approval - Auto-approved
+   * 4. Already APPROVED/REJECTED records - Skipped
    */
   // @Cron decorator removed - now controlled by MonthlyAutoApproveOrchestrator
   async handleAutoApproveAttendance(): Promise<AutoApproveAttendanceResult | null> {
@@ -702,7 +701,6 @@ export class AttendanceCronService {
       byStatus: {
         absent: 0,
         checkedOut: 0,
-        halfDay: 0,
         leave: 0,
         leaveWithoutPay: 0,
         approvalPending: 0,
@@ -746,11 +744,10 @@ export class AttendanceCronService {
 
           const statusChanged =
             attendance.status === AttendanceStatus.CHECKED_OUT ||
-            attendance.status === AttendanceStatus.HALF_DAY ||
             attendance.status === AttendanceStatus.APPROVAL_PENDING;
           const newStatus = statusChanged ? AttendanceStatus.PRESENT : attendance.status;
 
-          // Credit food expense for working statuses (CHECKED_OUT, HALF_DAY)
+          // Credit food expense for working statuses (CHECKED_OUT)
           if (statusChanged) {
             try {
               await this.attendanceService.creditFoodExpenseForAutoApproval(
@@ -780,7 +777,7 @@ export class AttendanceCronService {
     this.logger.log(
       `[${cronName}] Summary: ${result.attendanceApproved} approved ` +
         `(Absent: ${result.byStatus.absent}, CheckedOut: ${result.byStatus.checkedOut}, ` +
-        `HalfDay: ${result.byStatus.halfDay}, ApprovalPending: ${result.byStatus.approvalPending}, ` +
+        `ApprovalPending: ${result.byStatus.approvalPending}, ` +
         `Leave: ${result.byStatus.leave}, LWP: ${result.byStatus.leaveWithoutPay}, ` +
         `Other: ${result.byStatus.other})`,
     );
@@ -835,9 +832,6 @@ export class AttendanceCronService {
       case AttendanceStatus.CHECKED_OUT:
         byStatus.checkedOut++;
         break;
-      case AttendanceStatus.HALF_DAY:
-        byStatus.halfDay++;
-        break;
       case AttendanceStatus.LEAVE:
         byStatus.leave++;
         break;
@@ -862,7 +856,7 @@ export class AttendanceCronService {
    *
    * Scenarios Handled:
    * 1. Only runs from 25th to last day of month (reminder window)
-   * 2. Groups attendance by status (ABSENT, CHECKED_OUT, HALF_DAY, LEAVE)
+   * 2. Groups attendance by status (ABSENT, CHECKED_OUT, LEAVE)
    * 3. Shows countdown to auto-approval date
    * 4. Different urgency levels: critical (1 day), urgent (2-3 days), normal (4+ days)
    * 5. Highlights ABSENT records as they need special review
@@ -1037,7 +1031,6 @@ export class AttendanceCronService {
     const statusMap: Record<string, string> = {
       [AttendanceStatus.ABSENT]: 'Absent',
       [AttendanceStatus.CHECKED_OUT]: 'Checked Out',
-      [AttendanceStatus.HALF_DAY]: 'Half Day',
       [AttendanceStatus.LEAVE]: 'Leave',
       [AttendanceStatus.LEAVE_WITHOUT_PAY]: 'LWP',
       [AttendanceStatus.CHECKED_IN]: 'Checked In',

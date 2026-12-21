@@ -51,7 +51,9 @@ async function main(): Promise<void> {
 
   const db = String((options as { database?: string }).database ?? '');
   console.log(`database : ${db}`);
-  console.log(`mode     : ${APPLY ? 'APPLY — rows will be written' : 'DRY RUN — nothing written'}\n`);
+  console.log(
+    `mode     : ${APPLY ? 'APPLY — rows will be written' : 'DRY RUN — nothing written'}\n`,
+  );
 
   // Every driver/engineer/day the old snapshots recorded. Restricted to days the driver actually
   // worked: a pairing on an absent or leave day would be meaningless.
@@ -69,7 +71,7 @@ async function main(): Promise<void> {
            AND eu."deletedAt" IS NULL
     WHERE a."deletedAt" IS NULL
       AND a."isActive" = true
-      AND a."status" IN ('present', 'checkedIn', 'checkedOut', 'halfDay', 'approvalPending')
+      AND a."status" IN ('present', 'checkedIn', 'checkedOut', 'approvalPending')
       AND a."assignmentSnapshot"->'assignedEngineer'->>'id' IS NOT NULL
       AND a."assignmentSnapshot"->'assignedEngineer'->>'id' <> ''
       AND EXISTS (

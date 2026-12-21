@@ -15,7 +15,7 @@ const SETTLED_APPROVAL = new Set(['approved', 'not_applicable']);
 
 /**
  * One status per calendar day. A day can have several active rows (more than one check-in
- * session); the best one counts (present over half day over leave …). A day is unsettled while
+ * session); the best one counts (present over leave …). A day is unsettled while
  * any of its rows is still open (checked in, waiting for approval, …) — payroll waits for it.
  */
 export function resolveAttendanceDays(
@@ -65,7 +65,6 @@ export function countDays(
 ): AttendanceCounts {
   const counts: AttendanceCounts = {
     present: 0,
-    halfDay: 0,
     paidLeave: 0,
     holiday: 0,
     absent: 0,
@@ -75,9 +74,6 @@ export function countDays(
     switch (days.get(date)) {
       case PAYROLL_FINAL_ATTENDANCE.PRESENT:
         counts.present++;
-        break;
-      case PAYROLL_FINAL_ATTENDANCE.HALF_DAY:
-        counts.halfDay++;
         break;
       case PAYROLL_FINAL_ATTENDANCE.LEAVE:
         counts.paidLeave++;
@@ -96,15 +92,10 @@ export function countDays(
   return counts;
 }
 
-/** Holidays on which the employee worked (present or half day). */
+/** Holidays on which the employee worked. */
 export function holidaysWorkedOn(
   days: Map<string, PayrollDayStatus>,
   holidayDates: string[],
 ): number {
-  return holidayDates.filter((date) => {
-    const status = days.get(date);
-    return (
-      status === PAYROLL_FINAL_ATTENDANCE.PRESENT || status === PAYROLL_FINAL_ATTENDANCE.HALF_DAY
-    );
-  }).length;
+  return holidayDates.filter((date) => days.get(date) === PAYROLL_FINAL_ATTENDANCE.PRESENT).length;
 }

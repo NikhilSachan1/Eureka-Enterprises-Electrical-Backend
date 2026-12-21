@@ -50,7 +50,6 @@ import { CronLogModule } from 'src/modules/cron-logs/cron-log.module';
 import { CronTriggerModule } from 'src/modules/cron-trigger/cron-trigger.module';
 import { AuditLogModule } from 'src/modules/audit-logs/audit-log.module';
 import { RequestAuditInterceptor } from 'src/modules/audit-logs/interceptors/request-audit.interceptor';
-import { FnfModule } from 'src/modules/fnf/fnf.module';
 import { CommunicationLogModule } from 'src/modules/common/communication-logs/communication-log.module';
 import { WhatsAppModule } from 'src/modules/common/whatsapp/whatsapp.module';
 import { DashboardModule } from 'src/modules/dashboard/dashboard.module';
@@ -144,7 +143,6 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     CronLogModule,
     CronTriggerModule,
     AuditLogModule,
-    FnfModule,
     CommunicationLogModule,
     WhatsAppModule,
     DashboardModule,

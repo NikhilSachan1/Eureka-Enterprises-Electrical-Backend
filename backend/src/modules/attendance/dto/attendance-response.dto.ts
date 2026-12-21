@@ -7,7 +7,7 @@ import {
 import { AssignmentSnapshotDto } from './attendance-action.dto';
 
 export class AttendanceStatsDto {
-  @ApiProperty({ example: { present: 5, absent: 2, leave: 1, halfDay: 0, total: 8 } })
+  @ApiProperty({ example: { present: 5, absent: 2, leave: 1, total: 8 } })
   attendance: Record<string, number>;
 
   @ApiProperty({ example: { pending: 3, approved: 4, rejected: 1, total: 8 } })
