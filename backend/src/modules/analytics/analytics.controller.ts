@@ -76,7 +76,7 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'P&L summary for several projects',
     description:
-      'Returns revenue (taxable), project cost, net profit and margin for each requested siteId — same basis as profitability/detail with no date filter. Accepts ?siteId[]=uuid1&siteId[]=uuid2 (max 100).',
+      'Returns revenue (money received in bank, GST taken out), project cost (vendor money paid by bank, GST taken out, plus payroll and expenses), net profit and margin for each requested siteId — same basis as profitability/detail with no date filter. Accepts ?siteId[]=uuid1&siteId[]=uuid2 (max 100).',
   })
   async getSitesProfitabilitySummary(@Query() dto: GetSitesProfitabilitySummaryDto) {
     return await this.analyticsService.getSitesProfitabilitySummary(dto.siteId);
@@ -87,7 +87,7 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'Get detailed site financial summary (new format)',
     description:
-      'Returns operational expense breakdown (employee-wise, category-wise), vendor and contractor invoice summaries (PO-wise), payment summary (sales vs vendor/contractor), and profitability metrics (revenue, direct cost, profit margin, expense ratio). Requires siteId.',
+      'Returns operational expense breakdown (employee-wise, category-wise), vendor and contractor invoice summaries (PO-wise), payment summary (sales vs vendor/contractor), and profitability metrics (revenue, direct cost, profit margin, expense ratio). Revenue and vendor cost count only money received / paid through the bank, GST taken out. Requires siteId.',
   })
   async getSiteFinancialDetail(
     @Query('siteId', ParseUUIDPipe) siteId: string,
