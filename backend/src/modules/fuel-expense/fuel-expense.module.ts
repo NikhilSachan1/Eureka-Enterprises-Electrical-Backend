@@ -17,6 +17,7 @@ import { EmailModule } from '../common/email/email.module';
 import { CompanyBankAccountModule } from '../company-bank-accounts/company-bank-account.module';
 import { PetroCardWalletModule } from '../petro-card-wallet/petro-card-wallet.module';
 
+import { SettlementEntryModule } from '../final-settlements/settlement-entry.module';
 import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 
 @Module({
@@ -34,6 +35,7 @@ import { UserDelegationModule } from '../user-delegations/user-delegation.module
     DateTimeModule,
     EmailModule,
     CompanyBankAccountModule,
+    SettlementEntryModule,
     PetroCardWalletModule,
   ],
   controllers: [FuelExpenseController],

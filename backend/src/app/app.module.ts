@@ -50,7 +50,6 @@ import { CronLogModule } from 'src/modules/cron-logs/cron-log.module';
 import { CronTriggerModule } from 'src/modules/cron-trigger/cron-trigger.module';
 import { AuditLogModule } from 'src/modules/audit-logs/audit-log.module';
 import { RequestAuditInterceptor } from 'src/modules/audit-logs/interceptors/request-audit.interceptor';
-import { FnfModule } from 'src/modules/fnf/fnf.module';
 import { CommunicationLogModule } from 'src/modules/common/communication-logs/communication-log.module';
 import { WhatsAppModule } from 'src/modules/common/whatsapp/whatsapp.module';
 import { DashboardModule } from 'src/modules/dashboard/dashboard.module';
@@ -92,6 +91,8 @@ import { McqModule } from 'src/modules/mcq/mcq.module';
 import { InterviewModule } from 'src/modules/interviews/interview.module';
 import { OfferModule } from 'src/modules/offers/offer.module';
 import { JoiningModule } from 'src/modules/joinings/joining.module';
+import { ResignationModule } from 'src/modules/resignations/resignation.module';
+import { FinalSettlementModule } from 'src/modules/final-settlements/final-settlement.module';
 import { CompanyPolicyModule } from 'src/modules/company-policies/company-policy.module';
 import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
 
@@ -144,7 +145,6 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     CronLogModule,
     CronTriggerModule,
     AuditLogModule,
-    FnfModule,
     CommunicationLogModule,
     WhatsAppModule,
     DashboardModule,
@@ -186,6 +186,8 @@ import { DataSyncModule } from 'src/modules/data-sync/data-sync.module';
     InterviewModule,
     OfferModule,
     JoiningModule,
+    ResignationModule,
+    FinalSettlementModule,
     CompanyPolicyModule,
     DataSyncModule,
   ],

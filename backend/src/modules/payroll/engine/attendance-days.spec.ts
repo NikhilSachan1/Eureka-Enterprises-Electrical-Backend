@@ -43,7 +43,7 @@ describe('resolveAttendanceDays', () => {
     const { days } = resolveAttendanceDays(
       [
         row('2026-10-01', 'present'),
-        row('2026-10-02', 'halfDay'),
+        row('2026-10-02', 'present'),
         row('2026-10-03', 'leave'),
         row('2026-10-04', 'holiday'),
         row('2026-10-05', 'leaveWithoutPay'),
@@ -54,8 +54,7 @@ describe('resolveAttendanceDays', () => {
       '2026-10-07',
     );
     expect(countDays(days, '2026-10-01', '2026-10-07')).toEqual({
-      present: 2,
-      halfDay: 1,
+      present: 3,
       paidLeave: 1,
       holiday: 1,
       absent: 1,

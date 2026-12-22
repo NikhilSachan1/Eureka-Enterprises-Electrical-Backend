@@ -35,6 +35,6 @@ import { EmailModule } from '../common/email/email.module';
     PayslipService,
     SalaryBankReportService,
   ],
-  exports: [PayrollService, PayrollRepository, PayslipService],
+  exports: [PayrollService, PayrollRepository, PayslipService, PayrollCalculationService],
 })
 export class PayrollModule {}

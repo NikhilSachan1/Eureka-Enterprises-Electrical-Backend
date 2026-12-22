@@ -589,7 +589,6 @@ const attendanceApprovalReminderData = {
   statusSummaries: [
     { displayName: 'Checked Out', count: 4 },
     { displayName: 'Absent', count: 3 },
-    { displayName: 'Half Day', count: 1 },
   ],
   urgentAttendance: [
     {
@@ -618,8 +617,8 @@ const attendanceApprovalReminderData = {
     },
     {
       employeeName: 'Vikram Singh',
-      statusDisplayName: 'Half Day',
-      status: 'halfDay',
+      statusDisplayName: 'Checked Out',
+      status: 'checkedOut',
       attendanceDate: 'January 9, 2026',
       checkInTime: '02:00 PM',
       checkOutTime: '06:30 PM',

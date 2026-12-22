@@ -40,9 +40,6 @@ export class PayrollEntity extends BaseEntity {
   @Column({ type: 'int', default: 0 })
   presentDays: number;
 
-  @Column({ type: 'decimal', precision: 4, scale: 1, default: 0 })
-  halfDays: number;
-
   @Column({ type: 'int', default: 0 })
   paidLeaveDays: number;
 
@@ -58,11 +55,11 @@ export class PayrollEntity extends BaseEntity {
   @Column({ type: 'int', default: 0 })
   holidaysWorked: number;
 
-  /** present + half day × 0.5 + paid leave + holidays */
+  /** present + paid leave + holidays */
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 0 })
   payDays: number;
 
-  /** absent + unpaid leave + half day × 0.5 */
+  /** absent + unpaid leave */
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 0 })
   lopDays: number;
 

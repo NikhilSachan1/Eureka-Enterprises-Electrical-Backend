@@ -7,9 +7,8 @@ export interface MonthAttendance {
   month: string;
   workingDays: number;
   presentDays: number;
-  halfDays: number;
   paidLeaveDays: number;
-  /** present + half × 0.5 + paid leave, capped at working days */
+  /** present + paid leave, capped at working days */
   paidDays: number;
   /** annualQuota / 12 × paidDays / workingDays, unrounded */
   earned: number;
@@ -96,8 +95,6 @@ export interface AccrualSettings {
   financialYear: string;
   leaveConfigId: string;
   categories: AccrualCategory[];
-  /** 1 when fractional leave is off, else 0.5 */
-  step: number;
 }
 
 export interface WorkingDaysSettings {
@@ -113,7 +110,6 @@ export interface LeaveLedgerRequest {
 
 export interface MonthCounts {
   presentDays: number;
-  halfDays: number;
   paidLeaveDays: number;
 }
 
@@ -229,4 +225,16 @@ export interface LeaveLedgerView {
   summary: { earned: number; used: number; available: number };
   records: LedgerRecordView[];
   totalRecords: number;
+}
+
+/** Leave an exiting employee has left in one category, as the month-end run would leave it. */
+export interface ExitLeaveBalance {
+  leaveCategory: string;
+  financialYear: string;
+  /** In the balance now. */
+  available: number;
+  /** Still to be posted for the months through the exit month (negative: taken back). */
+  pending: number;
+  /** available + pending, never below 0: what is paid out. */
+  days: number;
 }

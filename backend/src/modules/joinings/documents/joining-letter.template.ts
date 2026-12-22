@@ -139,7 +139,7 @@ const policyAnnexure = (data: JoiningLetterData): string =>
 
 /**
  * The offer letter or the appointment letter: page one, the salary annexure, then the company
- * policies. The same look as the FnF letters.
+ * policies.
  */
 export const getJoiningLetterTemplate = (data: JoiningLetterData): string => {
   const name = escapeHtml(data.candidateName);

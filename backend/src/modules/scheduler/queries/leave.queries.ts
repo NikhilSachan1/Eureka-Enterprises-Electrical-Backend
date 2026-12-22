@@ -58,10 +58,7 @@ export const getPendingLeavesForCurrentMonthQuery = (startDate: string, endDate:
         la."reason",
         la."createdAt" as "appliedOn",
         EXTRACT(DAY FROM NOW() - la."createdAt")::integer as "daysPending",
-        CASE 
-          WHEN la."leaveType" = 'HALF_DAY' THEN 0.5
-          ELSE (la."toDate"::date - la."fromDate"::date + 1)
-        END as "totalDays"
+        (la."toDate"::date - la."fromDate"::date + 1) as "totalDays"
       FROM leave_applications la
       INNER JOIN users u ON u.id = la."userId" AND u."deletedAt" IS NULL
       WHERE la."approvalStatus" = $1

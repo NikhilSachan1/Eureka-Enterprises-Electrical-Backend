@@ -87,21 +87,9 @@ export class UserEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   designation: string;
 
-  // ==================== Exit Details ====================
-  @Column({ type: 'date', nullable: true })
-  exitDate: Date;
-
-  @Column({ type: 'varchar', length: 50, nullable: true })
-  exitReason: string;
-
+  /** Last working day of an employee who is leaving; payroll and the dashboard read it. */
   @Column({ type: 'date', nullable: true })
   lastWorkingDate: Date;
-
-  @Column({ type: 'text', nullable: true })
-  exitRemarks: string;
-
-  @Column({ type: 'boolean', default: false })
-  noticePeriodWaived: boolean;
 
   /** Own monthly food allowance; null = the `food_allowance` configuration amount. */
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })

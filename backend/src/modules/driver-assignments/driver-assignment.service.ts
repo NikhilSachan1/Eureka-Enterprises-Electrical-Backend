@@ -9,10 +9,10 @@ const UNIQUE_VIOLATION = '23505';
 
 /**
  * Attendance statuses that mean the person actually worked. Deliberately not "anything except
- * absent": a day still sitting at checkedIn, checkedOut, halfDay or approvalPending is a worked
+ * absent": a day still sitting at checkedIn, checkedOut or approvalPending is a worked
  * day that simply has not been finalised yet.
  */
-const WORKED_STATUSES = ['present', 'checkedIn', 'checkedOut', 'halfDay', 'approvalPending'];
+const WORKED_STATUSES = ['present', 'checkedIn', 'checkedOut', 'approvalPending'];
 
 /** The snapshot shape attendance stores — kept identical so nothing downstream changes. */
 export interface AssignedEngineerSnapshot {

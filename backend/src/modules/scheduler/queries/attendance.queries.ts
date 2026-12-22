@@ -210,7 +210,7 @@ export const ATTENDANCE_URGENT_THRESHOLD_DAYS = 20;
 /**
  * CRON 21
  * Auto-approve attendance with conditional status change:
- * - CHECKED_OUT, HALF_DAY, APPROVAL_PENDING → PRESENT (work done, approval confirms it)
+ * - CHECKED_OUT, APPROVAL_PENDING → PRESENT (work done, approval confirms it)
  * - ABSENT, LEAVE, LEAVE_WITHOUT_PAY → Keep original status (just approve)
  */
 export const autoApproveAttendanceQuery = (
@@ -222,7 +222,6 @@ export const autoApproveAttendanceQuery = (
   // Only change to PRESENT if it was a working day attendance
   const shouldChangeToPRESENT =
     currentStatus === AttendanceStatus.CHECKED_OUT ||
-    currentStatus === AttendanceStatus.HALF_DAY ||
     currentStatus === AttendanceStatus.APPROVAL_PENDING;
 
   if (shouldChangeToPRESENT) {

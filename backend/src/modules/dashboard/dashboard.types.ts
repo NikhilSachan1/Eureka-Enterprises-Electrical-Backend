@@ -127,7 +127,6 @@ export interface AttendanceData {
     absent: number;
     onLeave: number;
     holiday: number;
-    halfDay: number;
     notCheckedInYet: number;
     approvalPending: number;
     checkedIn: number;

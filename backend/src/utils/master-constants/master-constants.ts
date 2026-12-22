@@ -28,6 +28,8 @@ export const CONFIGURATION_KEYS = {
   /** Geography: { state: [cities] }. */
   LOCATION: 'location',
   EMPLOYEE_TYPES: 'employee_types',
+  /** { noticeDays, probationMonths, probationNoticeDays }: the company's notice and probation. */
+  NOTICE_AND_PROBATION: 'notice_and_probation',
   DESIGNATIONS: 'designations',
   DEGREES: 'degrees',
   BRANCHES: 'branches',
@@ -79,11 +81,6 @@ export const CONFIGURATION_KEYS = {
   CARD_STATUSES: 'card_statuses',
   CARD_EXPIRY_WARNING_DAYS: 'card_expiry_warning_days',
   CARD_ACTION_TYPES: 'card_action_types',
-  // FNF (Full & Final Settlement)
-  FNF_SETTINGS: 'fnf_settings',
-  FNF_EXIT_REASONS: 'fnf_exit_reasons',
-  FNF_STATUSES: 'fnf_statuses',
-  FNF_CLEARANCE_STATUSES: 'fnf_clearance_statuses',
   // SITE
   SITE_WORK_TYPES: 'site_work_types',
   SITE_STATUSES: 'site_statuses',
@@ -123,7 +120,6 @@ export const CONFIGURATION_MODULES = {
   SALARY: 'salary',
   PAYROLL: 'payroll',
   CARD: 'card',
-  FNF: 'fnf',
   SITE: 'site',
   HELPDESK: 'helpdesk',
   DASHBOARD: 'dashboard',

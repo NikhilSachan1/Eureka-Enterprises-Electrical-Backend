@@ -57,7 +57,6 @@ export interface SalaryComponents {
 /** Attendance of a stretch of days, counted the way payroll pays it. */
 export interface AttendanceCounts {
   present: number;
-  halfDay: number;
   paidLeave: number;
   holiday: number;
   absent: number;
@@ -99,9 +98,9 @@ export interface PayrollEmployerContribution {
 }
 
 export interface PayrollCalculation {
-  /** present + half day × 0.5 + paid leave + holidays */
+  /** present + paid leave + holidays */
   payDays: number;
-  /** absent + unpaid leave + half day × 0.5 */
+  /** absent + unpaid leave */
   lopDays: number;
   counts: AttendanceCounts;
   /** Full-month gross of the structure(s), for reference */
@@ -119,13 +118,7 @@ export interface PayrollCalculation {
 }
 
 /** Final day statuses payroll pays on. */
-export type PayrollDayStatus =
-  | 'present'
-  | 'halfDay'
-  | 'leave'
-  | 'leaveWithoutPay'
-  | 'holiday'
-  | 'absent';
+export type PayrollDayStatus = 'present' | 'leave' | 'leaveWithoutPay' | 'holiday' | 'absent';
 
 /** One active attendance row (a day may have several). */
 export interface AttendanceDayRow {

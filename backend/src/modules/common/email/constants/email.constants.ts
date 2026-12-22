@@ -32,8 +32,6 @@ export const EMAIL_SUBJECT = {
   ATTENDANCE_APPROVAL_REMINDER_CRITICAL: '⚠️ FINAL REMINDER: Attendance Auto-Approval Tomorrow!',
   // Payslip
   PAYSLIP: 'Eureka HRMS - Salary Slip for {monthYear}',
-  // FNF Documents
-  FNF_DOCUMENTS: 'Exit Documents - {employeeName}',
   // Approval Notifications
   ATTENDANCE_APPROVED: 'Attendance Approved - {date}',
   ATTENDANCE_REJECTED: 'Attendance Rejected - {date}',
@@ -65,7 +63,6 @@ export const EMAIL_TEMPLATE = {
   LEAVE_APPROVAL_REMINDER: 'leaveApprovalReminder',
   ATTENDANCE_APPROVAL_REMINDER: 'attendanceApprovalReminder',
   PAYSLIP: 'payslip',
-  FNF_DOCUMENTS: 'fnfDocuments',
   // Approval Notifications
   ATTENDANCE_APPROVAL: 'attendanceApproval',
   ATTENDANCE_REGULARIZATION: 'attendanceRegularization',
@@ -105,7 +102,6 @@ export const TEMPLATE_CATEGORY_MAP: Record<string, CommunicationCategory> = {
   birthdayWish: CommunicationCategory.BIRTHDAY_WISH,
   workAnniversary: CommunicationCategory.WORK_ANNIVERSARY,
   payslip: CommunicationCategory.PAYSLIP,
-  fnfDocuments: CommunicationCategory.FNF_DOCUMENTS,
   forgetPassword: CommunicationCategory.FORGET_PASSWORD,
   fyLeaveConfigReminder: CommunicationCategory.FY_LEAVE_CONFIG_REMINDER,
   welcomeEmployee: CommunicationCategory.WELCOME_EMPLOYEE,

@@ -48,13 +48,13 @@
       .type-badge { display: inline-block; padding: 3px 10px; border-radius: 10px; font-size: 10px;
       font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; } .type-badge.absent {
       background-color: #fed7d7; color: #c53030; } .type-badge.checkedOut { background-color: #d1fae5;
-      color: #047857; } .type-badge.halfDay { background-color: #fef3c7; color: #92400e; }
+      color: #047857; }
       .type-badge.leave { background-color: #e9d8fd; color: #553c9a; } /* Legend */ .legend { display: flex;
       gap: 24px; margin: 24px 0; padding: 16px 20px; background-color: #f7fafc; border-radius: 6px;
       flex-wrap: wrap; } .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px;
       color: #4a5568; } .legend-dot { width: 12px; height: 12px; border-radius: 50%; }
       .legend-dot.absent { background-color: #c53030; } .legend-dot.checkedOut { background-color:
-      #10b981; } .legend-dot.halfDay { background-color: #f59e0b; } .legend-dot.leave {
+      #10b981; } .legend-dot.leave {
       background-color: #8b5cf6; } /* Button */ .button-container { text-align: center; margin: 32px 0; }
       .button { display: inline-block; padding: 14px 32px; background: linear-gradient(135deg, #047857 0%,
       #065f46 100%); color: #ffffff !important; text-decoration: none; border-radius: 6px; font-weight:
@@ -220,16 +220,6 @@
                       <table cellpadding='0' cellspacing='0' border='0'>
                         <tr>
                           <td style='width: 20px; vertical-align: middle;'>
-                            <div style='width: 12px; height: 12px; min-width: 12px; min-height: 12px; max-width: 12px; max-height: 12px; background-color: #f59e0b; border-radius: 50%;'></div>
-                          </td>
-                          <td style='padding-left: 12px; vertical-align: middle; font-size: 13px; color: #4a5568;'>Half Day</td>
-                        </tr>
-                      </table>
-                    </td>
-                    <td>
-                      <table cellpadding='0' cellspacing='0' border='0'>
-                        <tr>
-                          <td style='width: 20px; vertical-align: middle;'>
                             <div style='width: 12px; height: 12px; min-width: 12px; min-height: 12px; max-width: 12px; max-height: 12px; background-color: #8b5cf6; border-radius: 50%;'></div>
                           </td>
                           <td style='padding-left: 12px; vertical-align: middle; font-size: 13px; color: #4a5568;'>Leave</td>
@@ -325,7 +315,7 @@
                         <p class='attendance-employee'>{{employeeName}}</p>
                       </td>
                       <td style='text-align: right;'>
-                        <span class='type-badge {{#if (eq status "absent")}}absent{{else if (eq status "checkedOut")}}checkedOut{{else if (eq status "halfDay")}}halfDay{{else}}leave{{/if}}'>{{statusDisplayName}}</span>
+                        <span class='type-badge {{#if (eq status "absent")}}absent{{else if (eq status "checkedOut")}}checkedOut{{else}}leave{{/if}}'>{{statusDisplayName}}</span>
                       </td>
                     </tr>
                   </table>

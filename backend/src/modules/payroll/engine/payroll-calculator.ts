@@ -12,15 +12,12 @@ const paise = (value: number): number => Math.round(value * 100) / 100;
 const sumComponents = (components: SalaryComponents): number =>
   SALARY_COMPONENT_KEYS.reduce((sum, key) => sum + Number(components[key] || 0), 0);
 
-export const payDaysOf = (c: AttendanceCounts): number =>
-  c.present + c.halfDay * 0.5 + c.paidLeave + c.holiday;
+export const payDaysOf = (c: AttendanceCounts): number => c.present + c.paidLeave + c.holiday;
 
-export const lopDaysOf = (c: AttendanceCounts): number =>
-  c.absent + c.unpaidLeave + c.halfDay * 0.5;
+export const lopDaysOf = (c: AttendanceCounts): number => c.absent + c.unpaidLeave;
 
 const addCounts = (a: AttendanceCounts, b: AttendanceCounts): AttendanceCounts => ({
   present: a.present + b.present,
-  halfDay: a.halfDay + b.halfDay,
   paidLeave: a.paidLeave + b.paidLeave,
   holiday: a.holiday + b.holiday,
   absent: a.absent + b.absent,
@@ -29,7 +26,6 @@ const addCounts = (a: AttendanceCounts, b: AttendanceCounts): AttendanceCounts =
 
 const ZERO_COUNTS: AttendanceCounts = {
   present: 0,
-  halfDay: 0,
   paidLeave: 0,
   holiday: 0,
   absent: 0,
@@ -40,7 +36,7 @@ const ZERO_COUNTS: AttendanceCounts = {
  * One month's salary. Pure: everything it needs comes in, so it is unit-tested on its own.
  *
  *   earned component = monthly component × pay days ÷ days in month   (per salary segment)
- *   pay days         = present + half day × 0.5 + paid leave + holiday
+ *   pay days         = present + paid leave + holiday
  * Absent / unpaid days are simply not paid — there is no second "LOP deduction"; the LOP amount
  * is only reported. Statutory contributions follow the rules version in force:
  *   PF   = employee % × min(earned basic, wage ceiling), when the structure has PF

@@ -24,17 +24,16 @@ import {
 import { PayrollLogChanges } from './entities/payroll-status-log.entity';
 import {
   buildPayrollEligibleUsersQuery,
+  buildPayrollEmployeeQuery,
   buildPayrollMonthActiveUsersQuery,
   buildPayrollMonthStatusQuery,
   buildSalaryDebitAccountQuery,
 } from './queries/payroll.queries';
 import { daysInMonth, monthEnd, monthStart } from './engine/payroll-dates';
-import { PayrollWorkResult } from './types/payroll-snapshot.types';
+import { PayrollEmployeeRow, PayrollWorkResult } from './types/payroll-snapshot.types';
 import { PayrollRulesVersion } from './types/payroll-engine.types';
 import {
   BulkPayrollResult,
-  FnfSalaryBreakdown,
-  FnfSalaryCalculationInput,
   PAYROLL_STATUS_TRANSITIONS,
   PayrollMonthSummary,
 } from './payroll.types';
@@ -55,7 +54,8 @@ export class PayrollService {
   // ==================== Generation ====================
 
   /**
-   * Payroll of one employee for a month that is over. Everything it was worked out from (rules
+   * Payroll of one employee for a month that is over, or that ended for them with their exit.
+   * Everything it was worked out from (rules
    * version, structures, attendance counts) is stored with it; it is never recalculated in place.
    * A cancelled payroll of the same month is generated over (same row, new figures, approval /
    * payment / cancellation cleared) so a month never shows two payslips; the log keeps history.
@@ -67,7 +67,7 @@ export class PayrollService {
     generatedBy: string,
     initialStatus: PayrollStatus = PayrollStatus.DRAFT,
   ): Promise<PayrollEntity> {
-    this.assertMonthOver(month, year);
+    await this.assertCanBePaid(userId, month, year);
 
     const existing = await this.findActive(userId, month, year);
     if (existing) throw new BadRequestException(PAYROLL_ERRORS.ALREADY_EXISTS);
@@ -559,50 +559,6 @@ export class PayrollService {
     return `${String(d).padStart(2, '0')} ${this.utilityService.getMonthName(m, true)} ${y}`;
   }
 
-  // ==================== Full & final ====================
-
-  /**
-   * Salary of the exit month up to the last working date, worked out by the same engine. Days
-   * not yet final are counted as worked and listed (it is an estimate until the exit is closed).
-   */
-  async calculateFnfSalary(input: FnfSalaryCalculationInput): Promise<FnfSalaryBreakdown> {
-    const until = this.dateTimeService.toDateString(input.lastWorkingDate);
-    const [year, month] = until.split('-').map(Number);
-    const work = await this.payrollCalculationService.calculate(input.userId, month, year, {
-      until,
-      strict: false,
-    });
-    const { result } = work.snapshot;
-    const days = daysInMonth(month, year);
-
-    return {
-      totalDaysInMonth: days,
-      daysWorked: result.payDays,
-      payDays: result.payDays,
-      lopDays: result.lopDays,
-      lopAmount: result.lopAmount,
-      basicProrated: result.earnings.basic,
-      hraProrated: result.earnings.hra,
-      conveyanceAllowanceProrated: result.earnings.conveyanceAllowance,
-      medicalAllowanceProrated: result.earnings.medicalAllowance,
-      specialAllowanceProrated: result.earnings.specialAllowance,
-      grossEarnings: result.earnings.gross,
-      holidaysWorked: work.holidaysWorked,
-      employeePf: result.deductions.employeePf,
-      esic: result.deductions.esic,
-      totalDeductions: result.deductions.total,
-      presentDays: result.counts.present,
-      absentDays: result.counts.absent,
-      halfDays: result.counts.halfDay,
-      paidLeaveDays: result.counts.paidLeave,
-      unpaidLeaveDays: result.counts.unpaidLeave,
-      holidays: result.counts.holiday,
-      netSalary: result.netPayable,
-      dailySalary: Math.round((result.monthlyGross / days) * 100) / 100,
-      unsettledDates: work.unsettledDates,
-    };
-  }
-
   // ==================== Helpers ====================
 
   private toEntity(
@@ -618,7 +574,6 @@ export class PayrollService {
       year: work.year,
       totalDays: daysInMonth(work.month, work.year),
       presentDays: result.counts.present,
-      halfDays: result.counts.halfDay,
       paidLeaveDays: result.counts.paidLeave,
       holidays: result.counts.holiday,
       absentDays: result.counts.absent,
@@ -697,6 +652,17 @@ export class PayrollService {
     if (monthEnd(month, year) >= this.dateTimeService.getTodayString()) {
       throw new BadRequestException(PAYROLL_ERRORS.MONTH_NOT_OVER);
     }
+  }
+
+  /** The month is over, or the employee's last working day in it has come. */
+  private async assertCanBePaid(userId: string, month: number, year: number): Promise<void> {
+    const { query, params } = buildPayrollEmployeeQuery(userId);
+    const [employee] = (await this.dataSource.query(query, params)) as PayrollEmployeeRow[];
+    const lastDay = employee?.lastWorkingDate;
+    const isLastMonth =
+      !!lastDay && lastDay >= monthStart(month, year) && lastDay <= monthEnd(month, year);
+    if (isLastMonth && lastDay <= this.dateTimeService.getTodayString()) return;
+    this.assertMonthOver(month, year);
   }
 
   private validateStatusTransition(current: PayrollStatus, next: PayrollStatus): void {

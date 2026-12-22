@@ -49,12 +49,11 @@ export interface IEmailDataValues {
   loginUrl?: string;
   companyLogo?: string;
 
-  // Payslip / FNF
+  // Payslip
   employeeName?: string;
   monthYear?: string;
   netPayable?: string;
   companyName?: string;
-  lastWorkingDate?: string;
 
   // FY Leave Config Reminder
   daysRemaining?: number;

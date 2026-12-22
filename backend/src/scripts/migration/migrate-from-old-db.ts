@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- a command-line script: the console is its output */
 /**
  * Migration Script: Old Prod DB → New System
  *
@@ -241,16 +242,16 @@ async function migrateRolesAndPermissions(newDb: Client) {
     log(`  Prod roles: ${prodRoles.rows.map((r: any) => r.name).join(', ')}`);
 
     // 2. Get current test roles
-    const testRoles = await newDb.query(
-      `SELECT id, name FROM roles WHERE "deletedAt" IS NULL`,
-    );
+    const testRoles = await newDb.query(`SELECT id, name FROM roles WHERE "deletedAt" IS NULL`);
     const testRoleByName: Record<string, string> = {};
     for (const r of testRoles.rows) {
       testRoleByName[r.name] = r.id;
     }
 
     // Temporarily disable FK checks on user_roles → roles
-    await newDb.query(`ALTER TABLE user_roles DROP CONSTRAINT IF EXISTS "FK_86033897c009fcca8b6505d6be2"`);
+    await newDb.query(
+      `ALTER TABLE user_roles DROP CONSTRAINT IF EXISTS "FK_86033897c009fcca8b6505d6be2"`,
+    );
 
     // 3. For each prod role, update the existing test role (matched by name) to prod's ID and data
     //    This avoids unique constraint issues and FK violations
@@ -268,8 +269,14 @@ async function migrateRolesAndPermissions(newDb: Client) {
           `UPDATE roles SET id = $1, label = $2, description = $3,
            "isEditable" = $4, "isDeletable" = $5, "updatedAt" = NOW()
            WHERE name = $6`,
-          [prodRole.id, prodRole.label, prodRole.description,
-           prodRole.isEditable, prodRole.isDeletable, prodRole.name],
+          [
+            prodRole.id,
+            prodRole.label,
+            prodRole.description,
+            prodRole.isEditable,
+            prodRole.isDeletable,
+            prodRole.name,
+          ],
         );
         // Now remap user_roles from old ID to new ID
         const updated = await newDb.query(
@@ -277,7 +284,9 @@ async function migrateRolesAndPermissions(newDb: Client) {
           [prodRole.id, oldTestId],
         );
         if (updated.rowCount > 0) {
-          log(`  Remapped ${updated.rowCount} user_roles: ${prodRole.name} (${oldTestId} → ${prodRole.id})`);
+          log(
+            `  Remapped ${updated.rowCount} user_roles: ${prodRole.name} (${oldTestId} → ${prodRole.id})`,
+          );
         }
       } else if (oldTestId && oldTestId === prodRole.id) {
         // Same ID — just update fields
@@ -285,15 +294,29 @@ async function migrateRolesAndPermissions(newDb: Client) {
           `UPDATE roles SET label = $1, description = $2,
            "isEditable" = $3, "isDeletable" = $4, "updatedAt" = NOW()
            WHERE id = $5`,
-          [prodRole.label, prodRole.description, prodRole.isEditable, prodRole.isDeletable, prodRole.id],
+          [
+            prodRole.label,
+            prodRole.description,
+            prodRole.isEditable,
+            prodRole.isDeletable,
+            prodRole.id,
+          ],
         );
       } else {
         // Role doesn't exist in test — insert fresh
         await newDb.query(
           `INSERT INTO roles (id, name, description, label, "isEditable", "isDeletable", "createdAt", "updatedAt")
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [prodRole.id, prodRole.name, prodRole.description, prodRole.label,
-           prodRole.isEditable, prodRole.isDeletable, prodRole.createdAt, prodRole.updatedAt],
+          [
+            prodRole.id,
+            prodRole.name,
+            prodRole.description,
+            prodRole.label,
+            prodRole.isEditable,
+            prodRole.isDeletable,
+            prodRole.createdAt,
+            prodRole.updatedAt,
+          ],
         );
       }
     }
@@ -318,27 +341,30 @@ async function migrateRolesAndPermissions(newDb: Client) {
     await newDb.query(`DELETE FROM permissions`);
 
     // 6. Copy all permissions
-    const prodPerms = await prodDb.query(
-      `SELECT * FROM permissions WHERE "deletedAt" IS NULL`,
-    );
+    const prodPerms = await prodDb.query(`SELECT * FROM permissions WHERE "deletedAt" IS NULL`);
     for (const perm of prodPerms.rows) {
       await newDb.query(
         `INSERT INTO permissions (id, name, module, label, description, "isEditable", "isDeletable", platform, "createdAt", "updatedAt")
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          ON CONFLICT (id) DO NOTHING`,
         [
-          perm.id, perm.name, perm.module, perm.label, perm.description,
-          perm.isEditable, perm.isDeletable, perm.platform,
-          perm.createdAt, perm.updatedAt,
+          perm.id,
+          perm.name,
+          perm.module,
+          perm.label,
+          perm.description,
+          perm.isEditable,
+          perm.isDeletable,
+          perm.platform,
+          perm.createdAt,
+          perm.updatedAt,
         ],
       );
     }
     log(`  Permissions: ${prodPerms.rows.length} synced`);
 
     // 7. Copy all role_permissions
-    const prodRP = await prodDb.query(
-      `SELECT * FROM role_permissions WHERE "deletedAt" IS NULL`,
-    );
+    const prodRP = await prodDb.query(`SELECT * FROM role_permissions WHERE "deletedAt" IS NULL`);
     for (const rp of prodRP.rows) {
       await newDb.query(
         `INSERT INTO role_permissions (id, "roleId", "permissionId", "isActive", "createdAt", "updatedAt")
@@ -405,10 +431,10 @@ async function migrateUsers(oldDb: Client, newDb: Client): Promise<string[]> {
 
   for (const user of oldUsers.rows) {
     // Check if user already exists (by email or ID)
-    const existing = await newDb.query(
-      `SELECT id FROM users WHERE id = $1 OR email = $2 LIMIT 1`,
-      [user.id, user.email],
-    );
+    const existing = await newDb.query(`SELECT id FROM users WHERE id = $1 OR email = $2 LIMIT 1`, [
+      user.id,
+      user.email,
+    ]);
 
     if (existing.rows.length > 0) {
       warn(`User already exists: ${user.firstName} ${user.lastName} <${user.email}> — skipping`);
@@ -426,10 +452,9 @@ async function migrateUsers(oldDb: Client, newDb: Client): Promise<string[]> {
     usedEmployeeIds.add(employeeId);
 
     // Also check if employeeId already exists in new DB
-    const empIdExists = await newDb.query(
-      `SELECT id FROM users WHERE "employeeId" = $1 LIMIT 1`,
-      [employeeId],
-    );
+    const empIdExists = await newDb.query(`SELECT id FROM users WHERE "employeeId" = $1 LIMIT 1`, [
+      employeeId,
+    ]);
     if (empIdExists.rows.length > 0) {
       employeeId = `${employeeId}-MIG`;
       warn(`employeeId '${user.employeeId}' exists in new DB → renamed to '${employeeId}'`);
@@ -444,7 +469,7 @@ async function migrateUsers(oldDb: Client, newDb: Client): Promise<string[]> {
         "streetName", "dateOfJoining", "previousExperience", "employeeType",
         designation, "aadharNumber", "panNumber", "uanNumber", "esicNumber",
         "passportNumber", "dlNumber", "bankName", "ifscCode", "accountNumber",
-        "bankHolderName", timezone, "noticePeriodWaived", "whatsappOptIn",
+        "bankHolderName", timezone, "whatsappOptIn",
         "createdAt", "updatedAt", "createdBy"
       ) VALUES (
         $1, $2, $3, $4, $5, $6,
@@ -454,7 +479,7 @@ async function migrateUsers(oldDb: Client, newDb: Client): Promise<string[]> {
         $19, $20, $21, $22, $23,
         $24, $25, $26, $27, $28,
         $29, $30, $31, $32,
-        $33, $34, $35
+        $33, $34
       )
     `,
       [
@@ -488,7 +513,6 @@ async function migrateUsers(oldDb: Client, newDb: Client): Promise<string[]> {
         user.bankAccountNumber, // → accountNumber
         user.bankHoldersName, // → bankHolderName
         'Asia/Kolkata',
-        false, // noticePeriodWaived
         false, // whatsappOptIn
         user.createdAt,
         user.updatedAt,
@@ -497,7 +521,9 @@ async function migrateUsers(oldDb: Client, newDb: Client): Promise<string[]> {
     );
 
     migratedIds.push(user.id);
-    log(`  ✓ ${user.employeeId} ${user.firstName} ${user.lastName} <${user.email}> [${user.employeeStatus}]`);
+    log(
+      `  ✓ ${user.employeeId} ${user.firstName} ${user.lastName} <${user.email}> [${user.employeeStatus}]`,
+    );
   }
 
   log(`Users: ${migratedIds.length} processed (${oldUsers.rows.length} total in old DB)`);
@@ -515,7 +541,11 @@ const DOC_COLUMN_MAP: Record<string, string> = {
   educationDocument: 'EDUCATION_CERTIFICATE',
 };
 
-async function migrateUserDocuments(oldDb: Client, newDb: Client, userIds: string[]): Promise<string[]> {
+async function migrateUserDocuments(
+  oldDb: Client,
+  newDb: Client,
+  userIds: string[],
+): Promise<string[]> {
   log('Step 1b: Migrating user documents...');
 
   const oldUsers = await oldDb.query(`
@@ -559,17 +589,11 @@ async function migrateUserDocuments(oldDb: Client, newDb: Client, userIds: strin
 
 // ─── STEP 2: MIGRATE USER ROLES ─────────────────────────────────────────────
 
-async function migrateUserRoles(
-  oldDb: Client,
-  newDb: Client,
-  userIds: string[],
-): Promise<void> {
+async function migrateUserRoles(oldDb: Client, newDb: Client, userIds: string[]): Promise<void> {
   log('Step 2: Migrating user roles...');
 
   // Get role IDs from new DB
-  const rolesResult = await newDb.query(
-    `SELECT id, name FROM roles WHERE "deletedAt" IS NULL`,
-  );
+  const rolesResult = await newDb.query(`SELECT id, name FROM roles WHERE "deletedAt" IS NULL`);
   const roleIdMap: Record<string, string> = {};
   for (const role of rolesResult.rows) {
     roleIdMap[role.name] = role.id;
@@ -577,9 +601,7 @@ async function migrateUserRoles(
   log(`  Available roles: ${Object.keys(roleIdMap).join(', ')}`);
 
   // Get old users with roles
-  const oldUsers = await oldDb.query(
-    `SELECT id, "roleId" FROM users WHERE "deletedAt" IS NULL`,
-  );
+  const oldUsers = await oldDb.query(`SELECT id, "roleId" FROM users WHERE "deletedAt" IS NULL`);
 
   let count = 0;
   for (const user of oldUsers.rows) {
@@ -631,20 +653,22 @@ async function migrateAttendance(oldDb: Client, newDb: Client): Promise<string[]
   const shiftConfigId = shiftResult.rows[0]?.id || null;
   log(`  Shift config ID: ${shiftConfigId || 'NULL (not configured)'}`);
 
-  const oldAttendance = await oldDb.query(`
+  const oldAttendance = await oldDb.query(
+    `
     SELECT * FROM "attendanceLogs"
     WHERE "deletedAt" IS NULL AND "createdAt" >= $1
     ORDER BY "createdAt"
-  `, [MIGRATION_START_DATE]);
+  `,
+    [MIGRATION_START_DATE],
+  );
 
   const migratedIds: string[] = [];
 
   for (const att of oldAttendance.rows) {
     // Check if already migrated
-    const existing = await newDb.query(
-      `SELECT id FROM attendances WHERE id = $1 LIMIT 1`,
-      [att.id],
-    );
+    const existing = await newDb.query(`SELECT id FROM attendances WHERE id = $1 LIMIT 1`, [
+      att.id,
+    ]);
     if (existing.rows.length > 0) {
       migratedIds.push(att.id);
       continue;
@@ -701,23 +725,23 @@ async function migrateAttendance(oldDb: Client, newDb: Client): Promise<string[]
 async function migrateExpenses(oldDb: Client, newDb: Client): Promise<string[]> {
   log('Step 4: Migrating expenses...');
 
-  const oldExpenses = await oldDb.query(`
+  const oldExpenses = await oldDb.query(
+    `
     SELECT * FROM expenses
     WHERE "deletedAt" IS NULL
       AND "createdAt" >= $1
       AND "expenseType" != 'Month Start'
       AND "transactionType" != 'Month Start'
     ORDER BY "createdAt"
-  `, [MIGRATION_START_DATE]);
+  `,
+    [MIGRATION_START_DATE],
+  );
 
   const migratedIds: string[] = [];
 
   for (const exp of oldExpenses.rows) {
     // Check if already migrated
-    const existing = await newDb.query(
-      `SELECT id FROM expenses WHERE id = $1 LIMIT 1`,
-      [exp.id],
-    );
+    const existing = await newDb.query(`SELECT id FROM expenses WHERE id = $1 LIMIT 1`, [exp.id]);
     if (existing.rows.length > 0) {
       migratedIds.push(exp.id);
       continue;
@@ -731,7 +755,8 @@ async function migrateExpenses(oldDb: Client, newDb: Client): Promise<string[]> 
 
     const approvalStatus = EXPENSE_APPROVAL_MAP[exp.approvalStatus] || 'pending';
     const transactionType = exp.transactionType?.toLowerCase() || 'debit';
-    const paymentMode = PAYMENT_MODE_MAP[exp.paymentMode] || exp.paymentMode?.toLowerCase() || 'cash';
+    const paymentMode =
+      PAYMENT_MODE_MAP[exp.paymentMode] || exp.paymentMode?.toLowerCase() || 'cash';
 
     await newDb.query(
       `
@@ -776,7 +801,11 @@ async function migrateExpenses(oldDb: Client, newDb: Client): Promise<string[]> 
     migratedIds.push(exp.id);
   }
 
-  log(`Expenses: ${migratedIds.length} migrated (${oldExpenses.rows.length - migratedIds.length} skipped)`);
+  log(
+    `Expenses: ${migratedIds.length} migrated (${
+      oldExpenses.rows.length - migratedIds.length
+    } skipped)`,
+  );
   return migratedIds;
 }
 
@@ -785,7 +814,8 @@ async function migrateExpenses(oldDb: Client, newDb: Client): Promise<string[]> 
 async function migrateExpenseFiles(oldDb: Client, newDb: Client): Promise<string[]> {
   log('Step 4b: Migrating expense files (proofs)...');
 
-  const oldExpenses = await oldDb.query(`
+  const oldExpenses = await oldDb.query(
+    `
     SELECT id, "expenseProof", "userId", "createdAt"
     FROM expenses
     WHERE "deletedAt" IS NULL
@@ -795,16 +825,15 @@ async function migrateExpenseFiles(oldDb: Client, newDb: Client): Promise<string
       AND "expenseProof" IS NOT NULL
       AND "expenseProof" != ''
     ORDER BY "createdAt"
-  `, [MIGRATION_START_DATE]);
+  `,
+    [MIGRATION_START_DATE],
+  );
 
   const migratedIds: string[] = [];
 
   for (const exp of oldExpenses.rows) {
     // Check if expense exists in new DB (it should, from Step 4)
-    const expExists = await newDb.query(
-      `SELECT id FROM expenses WHERE id = $1 LIMIT 1`,
-      [exp.id],
-    );
+    const expExists = await newDb.query(`SELECT id FROM expenses WHERE id = $1 LIMIT 1`, [exp.id]);
     if (expExists.rows.length === 0) continue;
 
     // Check if file already migrated
@@ -836,7 +865,8 @@ async function createLeaveBalances(newDb: Client, userIds: string[]): Promise<st
   log('Step 5: Creating leave balances...');
 
   // Get leave config setting ID for FY 2026-2027
-  const leaveConfigResult = await newDb.query(`
+  const leaveConfigResult = await newDb.query(
+    `
     SELECT cs.id FROM configurations c
     JOIN config_settings cs ON cs."configId" = c.id
     WHERE c.key = 'leave_categories_config'
@@ -844,7 +874,9 @@ async function createLeaveBalances(newDb: Client, userIds: string[]): Promise<st
       AND cs."isActive" = true
       AND cs."deletedAt" IS NULL
     LIMIT 1
-  `, [FINANCIAL_YEAR]);
+  `,
+    [FINANCIAL_YEAR],
+  );
 
   const leaveConfigId = leaveConfigResult.rows[0]?.id || null;
   if (!leaveConfigId) {
@@ -855,7 +887,9 @@ async function createLeaveBalances(newDb: Client, userIds: string[]): Promise<st
 
   const currentFYMonth = getFYMonth();
   const totalAllocated = Math.floor((LEAVE_ANNUAL_QUOTA * currentFYMonth) / 12);
-  log(`  FY month: ${currentFYMonth}, totalAllocated: ${totalAllocated} (of ${LEAVE_ANNUAL_QUOTA} annual)`);
+  log(
+    `  FY month: ${currentFYMonth}, totalAllocated: ${totalAllocated} (of ${LEAVE_ANNUAL_QUOTA} annual)`,
+  );
 
   // Get only ACTIVE users
   const activeUsers = await newDb.query(
@@ -963,7 +997,8 @@ async function rollback(newDb: Client) {
   }
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-  const { userIds, userDocIds, attendanceIds, expenseIds, expenseFileIds, leaveBalanceIds } = manifest.ids;
+  const { userIds, userDocIds, attendanceIds, expenseIds, expenseFileIds, leaveBalanceIds } =
+    manifest.ids;
 
   await newDb.query('BEGIN');
 
@@ -999,16 +1034,18 @@ async function rollback(newDb: Client) {
       log(`  Deleted user roles`);
 
       // Only delete users that were actually created by migration (not pre-existing)
-      await newDb.query(
-        `DELETE FROM users WHERE id = ANY($1) AND "createdBy" = $2`,
-        [userIds, SYSTEM_USER_ID],
-      );
+      await newDb.query(`DELETE FROM users WHERE id = ANY($1) AND "createdBy" = $2`, [
+        userIds,
+        SYSTEM_USER_ID,
+      ]);
       log(`  Deleted migrated users`);
     }
 
     // Note: Roles, permissions, role_permissions are NOT rolled back.
     // They were synced from dev new DB and represent the correct state.
-    log(`  Roles/permissions/role_permissions: NOT rolled back (synced from dev DB — correct state)`);
+    log(
+      `  Roles/permissions/role_permissions: NOT rolled back (synced from dev DB — correct state)`,
+    );
 
     await newDb.query('COMMIT');
     log('ROLLBACK completed successfully');

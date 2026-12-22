@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { ConfigurationService } from '../configurations/configuration.service';
@@ -31,6 +31,7 @@ import {
   AttendanceCounts,
   CachedValue,
   ConvertibleLeaveDay,
+  ExitLeaveBalance,
   HolidayWorkedRow,
   HolidayWorkSettings,
   LedgerEntryQueryRow,
@@ -56,12 +57,12 @@ import {
  * Leave is earned from attendance, the way salary is paid:
  *
  *   earned(month) = annualQuota / 12 × paidDays / workingDays
- *   paidDays      = present + half day × 0.5 + paid leave   (absent and LWP earn nothing)
+ *   paidDays      = present + paid leave   (absent and LWP earn nothing)
  *
  * On 1 April (and in the joining month) the month's leave is credited in advance so it can be
  * used straight away. Every other month is credited after it ends. On the 1st of each month the
- * finished months are settled: the year's earned total (rounded down to whole days, or half days
- * when fractional leave is on) is compared with what was credited, and the difference posted.
+ * finished months are settled: the year's earned total (rounded down to whole days) is
+ * compared with what was credited, and the difference posted.
  * Re-running is harmless: a month already settled posts nothing, and a corrected attendance day
  * is picked up at the next run.
  *
@@ -85,7 +86,11 @@ export class LeaveAccrualService {
    * The 1st-of-month run: credits leave for holidays worked, settles every month up to the one
    * before `asOf`, then, on 1 April, credits the new year's April advance.
    */
-  async runMonthly(asOf: string, onlyUserIds?: string[]): Promise<MonthlySettlementResult> {
+  async runMonthly(
+    asOf: string,
+    onlyUserIds?: string[],
+    options: { grantAdvances?: boolean } = {},
+  ): Promise<MonthlySettlementResult> {
     const throughMonth = this.addMonths(this.monthOf(asOf), -1);
     const financialYear = this.financialYearOfMonth(throughMonth);
     const result: MonthlySettlementResult = {
@@ -155,7 +160,7 @@ export class LeaveAccrualService {
     }
 
     const currentMonth = this.monthOf(asOf);
-    if (Number(currentMonth.slice(5, 7)) === FY_START_MONTH) {
+    if (options.grantAdvances !== false && Number(currentMonth.slice(5, 7)) === FY_START_MONTH) {
       result.advancesGiven = await this.grantAprilAdvances(currentMonth, users, result.errors);
     }
 
@@ -250,8 +255,9 @@ export class LeaveAccrualService {
         financialYear,
         SETTLED_ENTRY_TYPES,
         throughMonth,
+        windowStart,
       );
-      let target = this.floorToStep(this.totalEarned(months), settings.step);
+      let target = this.wholeDays(this.totalEarned(months));
       let diff = this.ledger.round(target - credited);
       if (Math.abs(diff) < 1e-9) {
         return { posted: 0, converted: 0, unrecovered: 0, availableAfter: 0 };
@@ -281,7 +287,7 @@ export class LeaveAccrualService {
               month.paidLeaveDays -= 1;
               this.recomputeMonth(month, annualQuota);
             }
-            target = this.floorToStep(this.totalEarned(months), settings.step);
+            target = this.wholeDays(this.totalEarned(months));
             diff = this.ledger.round(target - credited);
           }
         }
@@ -323,6 +329,66 @@ export class LeaveAccrualService {
         availableAfter: this.ledger.round(after.available),
       };
     });
+  }
+
+  // ==================== Exit ====================
+
+  /**
+   * Leave an exiting employee has left in each category: the balance now, plus what the month-end
+   * run would still post for the months through the exit month. Posts nothing.
+   */
+  async exitLeavePreview(userId: string, lastWorkingDate: string): Promise<ExitLeaveBalance[]> {
+    const exitMonth = this.monthOf(lastWorkingDate);
+    const financialYear = this.financialYearOfMonth(exitMonth);
+    const settings = await this.getSettings(financialYear);
+    const [user] = await this.getAccrualUsers([userId]);
+    if (!settings || !user) return [];
+    const windowStart = this.settlementWindowStart(user, financialYear);
+    const counts = await this.loadAttendance([userId], windowStart, exitMonth);
+    const em = this.dataSource.manager;
+    const result: ExitLeaveBalance[] = [];
+    for (const { category, annualQuota } of settings.categories) {
+      const months =
+        windowStart > exitMonth
+          ? []
+          : await this.buildMonths(userId, windowStart, exitMonth, annualQuota, counts);
+      const credited = await this.sumEntries(
+        em,
+        userId,
+        category,
+        financialYear,
+        SETTLED_ENTRY_TYPES,
+        exitMonth,
+        windowStart,
+      );
+      const pending = this.ledger.round(this.wholeDays(this.totalEarned(months)) - credited);
+      // Every entry counts: credits are positive, leave taken is negative.
+      const available = await this.sumEntries(
+        em,
+        userId,
+        category,
+        financialYear,
+        Object.values(LeaveLedgerEntryType),
+      );
+      result.push({
+        leaveCategory: category,
+        financialYear,
+        available,
+        pending,
+        days: Math.max(0, this.ledger.round(available + pending)),
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Settles the exiting employee's leave through the exit month now, as the month-end run would
+   * (holiday work included), so the balance is final. No April advance is given.
+   */
+  async settleForExit(userId: string, lastWorkingDate: string): Promise<void> {
+    const asOf = `${this.addMonths(this.monthOf(lastWorkingDate), 1)}-01`;
+    const result = await this.runMonthly(asOf, [userId], { grantAdvances: false });
+    if (result.errors.length) throw new BadRequestException(result.errors.join(' '));
   }
 
   /** Turns one approved paid leave day into LWP: a new attendance row, the old one kept inactive. */
@@ -494,11 +560,18 @@ export class LeaveAccrualService {
     const fullMonth = this.workingDays(month, wd, holidays, 1);
     const fromDay = Number(fromDate.slice(8, 10)) || 1;
     const share = fullMonth > 0 ? this.workingDays(month, wd, holidays, fromDay) / fullMonth : 0;
-    const days = this.floorToStep((annualQuota / 12) * share, settings.step);
+    const days = this.wholeDays((annualQuota / 12) * share);
     if (days <= 0) return false;
 
     try {
-      await this.ledger.inTransaction(entityManager, (em) =>
+      // Inside the caller's transaction it runs under a savepoint: a duplicate advance then only
+      // undoes this insert. Without it Postgres aborts the whole transaction and its commit
+      // quietly rolls everything back (a rejoin in the same year looked saved but was not).
+      const run = (work: (em: EntityManager) => Promise<unknown>) =>
+        entityManager
+          ? entityManager.transaction(work)
+          : this.ledger.inTransaction(undefined, work);
+      await run((em) =>
         this.ledger.post(
           {
             userId,
@@ -708,14 +781,12 @@ export class LeaveAccrualService {
       const holidays = await this.getHolidays(this.financialYearOfMonth(month));
       const c: MonthCounts = counts.get(userId)?.get(month) ?? {
         presentDays: 0,
-        halfDays: 0,
         paidLeaveDays: 0,
       };
       const entry: MonthAttendance = {
         month,
         workingDays: this.workingDays(month, wd, holidays, 1),
         presentDays: c.presentDays,
-        halfDays: c.halfDays,
         paidLeaveDays: c.paidLeaveDays,
         paidDays: 0,
         earned: 0,
@@ -727,7 +798,7 @@ export class LeaveAccrualService {
   }
 
   private recomputeMonth(month: MonthAttendance, annualQuota: number): void {
-    const raw = month.presentDays + month.halfDays * 0.5 + month.paidLeaveDays;
+    const raw = month.presentDays + month.paidLeaveDays;
     month.paidDays = Math.min(raw, month.workingDays);
     month.earned =
       month.workingDays > 0
@@ -751,7 +822,6 @@ export class LeaveAccrualService {
       counts.set(row.userId, byMonth);
       byMonth.set(row.month, {
         presentDays: Number(row.presentDays) || 0,
-        halfDays: Number(row.halfDays) || 0,
         paidLeaveDays: Number(row.paidLeaveDays) || 0,
       });
     }
@@ -770,8 +840,9 @@ export class LeaveAccrualService {
     financialYear: string,
     types: readonly LeaveLedgerEntryType[],
     throughMonth?: string,
+    fromMonth?: string,
   ): Promise<number> {
-    const q = sumEntriesQuery(userId, category, financialYear, types, throughMonth);
+    const q = sumEntriesQuery(userId, category, financialYear, types, throughMonth, fromMonth);
     const [{ total }] = await em.query(q.query, q.params);
     return this.ledger.round(Number(total) || 0);
   }
@@ -786,12 +857,6 @@ export class LeaveAccrualService {
     const leaveConfigId = await this.ledger.getLeaveConfigSettingId(financialYear);
     if (!categoriesValue || !leaveConfigId) return null;
 
-    const calendar = await this.getConfigValue(
-      CONFIGURATION_MODULES.LEAVE,
-      CONFIGURATION_KEYS.CALENDAR_SETTINGS,
-      financialYear,
-    );
-
     const categories = Object.entries(categoriesValue as Record<string, any>)
       .map(([category, value]) => ({ category, config: value?.actual ?? value?.default }))
       .filter(({ config }) => config && (config.creditFrequency ?? 'monthly') === 'monthly')
@@ -802,7 +867,6 @@ export class LeaveAccrualService {
       financialYear,
       leaveConfigId,
       categories,
-      step: calendar?.allowFractional ? 0.5 : 1,
     };
   }
 
@@ -885,8 +949,8 @@ export class LeaveAccrualService {
     return months.reduce((sum, m) => sum + m.earned, 0);
   }
 
-  private floorToStep(value: number, step: number): number {
-    return Math.floor(value / step + 1e-9) * step;
+  private wholeDays(value: number): number {
+    return Math.floor(value + 1e-9);
   }
 
   monthOf(isoDate: string): string {

@@ -13,7 +13,6 @@ export enum AttendanceAction {
 export enum AttendanceStatus {
   PRESENT = 'present',
   ABSENT = 'absent',
-  HALF_DAY = 'halfDay',
   LEAVE = 'leave',
   LEAVE_WITHOUT_PAY = 'leaveWithoutPay',
   CHECKED_IN = 'checkedIn',

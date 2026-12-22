@@ -57,7 +57,6 @@ import { ContractorEntity } from 'src/modules/contractors/entities/contractor.en
 import { DailyStatusReportEntity } from 'src/modules/daily-status-reports/entities/daily-status-report.entity';
 import { DsrEditHistoryEntity } from 'src/modules/daily-status-reports/entities/dsr-edit-history.entity';
 import { DsrFileEntity } from 'src/modules/daily-status-reports/entities/dsr-file.entity';
-import { FnfEntity } from 'src/modules/fnf/entities/fnf.entity';
 import { OrgFileNodeEntity } from 'src/modules/org-files/entities/org-file-node.entity';
 // Financial module entities (Phase 2-4)
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
@@ -109,6 +108,8 @@ import { ApplicationTestEntity } from 'src/modules/mcq/entities/application-test
 import { ApplicationInterviewEntity } from 'src/modules/interviews/entities/application-interview.entity';
 import { ApplicationOfferEntity } from 'src/modules/offers/entities/application-offer.entity';
 import { ApplicationJoiningEntity } from 'src/modules/joinings/entities/application-joining.entity';
+import { ResignationEntity } from 'src/modules/resignations/entities/resignation.entity';
+import { FinalSettlementEntity } from 'src/modules/final-settlements/entities/final-settlement.entity';
 import { CompanyPolicyEntity } from 'src/modules/company-policies/entities/company-policy.entity';
 import { CompanyPolicyVersionEntity } from 'src/modules/company-policies/entities/company-policy-version.entity';
 
@@ -231,7 +232,6 @@ export class ConfigService {
         DailyStatusReportEntity,
         DsrEditHistoryEntity,
         DsrFileEntity,
-        FnfEntity,
         OrgFileNodeEntity,
         // Financial module entities (Phase 2-4)
         VendorEntity,
@@ -282,6 +282,8 @@ export class ConfigService {
         ApplicationInterviewEntity,
         ApplicationOfferEntity,
         ApplicationJoiningEntity,
+        ResignationEntity,
+        FinalSettlementEntity,
         CompanyPolicyEntity,
         CompanyPolicyVersionEntity,
         UserDeviceEntity,

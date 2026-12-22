@@ -78,6 +78,7 @@ import { ManagedUsersService } from 'src/modules/user-delegations/managed-users.
 import { NotificationService } from 'src/modules/notifications/notification.service';
 import { NotificationEvents } from 'src/modules/notifications/notification.events';
 import { DELEGATABLE_MODULES } from 'src/modules/user-delegations/constants/user-delegation.constants';
+import { SettlementEntryService } from 'src/modules/final-settlements/settlement-entry.service';
 
 @Injectable()
 export class FuelExpenseService {
@@ -100,6 +101,7 @@ export class FuelExpenseService {
     private readonly petroCardWalletService: PetroCardWalletService,
     private readonly managedUsers: ManagedUsersService,
     private readonly notificationService: NotificationService,
+    private readonly settlementEntryService: SettlementEntryService,
   ) {}
 
   /**
@@ -1433,6 +1435,16 @@ export class FuelExpenseService {
                 const originalFuelExpenseId = fuelExpense.originalFuelExpenseId || fuelExpenseId;
                 const parentFuelExpenseId = fuelExpenseId;
                 const versionNumber = fuelExpense.versionNumber + 1;
+                await this.settlementEntryService.onDecision(entityManager, {
+                  entryId: originalFuelExpenseId,
+                  transactionId: fuelExpense.transactionId,
+                  description: fuelExpense.description,
+                  amount: fuelExpense.fuelAmount,
+                  transactionType: fuelExpense.transactionType,
+                  approvalStatus,
+                  reason: approvalReason,
+                  actorId: approvalBy,
+                });
 
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars
                 const { id: __, ...fuelExpenseData } = fuelExpense;
@@ -1492,6 +1504,16 @@ export class FuelExpenseService {
                 const originalFuelExpenseId = fuelExpense.originalFuelExpenseId || fuelExpenseId;
                 const parentFuelExpenseId = fuelExpenseId;
                 const versionNumber = fuelExpense.versionNumber + 1;
+                await this.settlementEntryService.onDecision(entityManager, {
+                  entryId: originalFuelExpenseId,
+                  transactionId: fuelExpense.transactionId,
+                  description: fuelExpense.description,
+                  amount: fuelExpense.fuelAmount,
+                  transactionType: fuelExpense.transactionType,
+                  approvalStatus,
+                  reason: approvalReason,
+                  actorId: approvalBy,
+                });
 
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars
                 const { id: __, ...fuelExpenseData } = fuelExpense;

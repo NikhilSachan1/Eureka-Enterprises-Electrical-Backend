@@ -39,7 +39,6 @@ export function estimateMonthlySalary(
         pfApplicable,
         counts: {
           present: FULL_MONTH_DAYS,
-          halfDay: 0,
           paidLeave: 0,
           holiday: 0,
           absent: 0,

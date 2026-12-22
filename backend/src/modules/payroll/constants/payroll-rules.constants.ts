@@ -47,7 +47,6 @@ export const ESIC_PERIOD_START_MONTHS = [4, 10] as const;
 /** Attendance statuses that are final (anything else must be settled before payroll). */
 export const PAYROLL_FINAL_ATTENDANCE = {
   PRESENT: 'present',
-  HALF_DAY: 'halfDay',
   LEAVE: 'leave',
   LEAVE_WITHOUT_PAY: 'leaveWithoutPay',
   HOLIDAY: 'holiday',
@@ -57,7 +56,6 @@ export const PAYROLL_FINAL_ATTENDANCE = {
 /** When a day has more than one row, the first status in this list counts. */
 export const PAYROLL_DAY_PRIORITY = [
   'present',
-  'halfDay',
   'leave',
   'holiday',
   'leaveWithoutPay',

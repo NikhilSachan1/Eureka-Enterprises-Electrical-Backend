@@ -64,6 +64,7 @@ import {
   DELEGATABLE_MODULES,
   USER_DELEGATION_ERRORS,
 } from 'src/modules/user-delegations/constants/user-delegation.constants';
+import { SettlementEntryService } from 'src/modules/final-settlements/settlement-entry.service';
 
 @Injectable()
 export class ExpenseTrackerService {
@@ -81,6 +82,7 @@ export class ExpenseTrackerService {
     private readonly companyBankAccountService: CompanyBankAccountService,
     private readonly managedUsers: ManagedUsersService,
     private readonly notificationService: NotificationService,
+    private readonly settlementEntryService: SettlementEntryService,
   ) {}
 
   /** Validates the paying company bank account, if one was supplied (throws if invalid). */
@@ -1231,6 +1233,16 @@ export class ExpenseTrackerService {
                 const originalExpenseId = expense.originalExpenseId || expenseId;
                 const parentExpenseId = expenseId;
                 const versionNumber = expense.versionNumber + 1;
+                await this.settlementEntryService.onDecision(entityManager, {
+                  entryId: originalExpenseId,
+                  transactionId: expense.transactionId,
+                  description: expense.description,
+                  amount: expense.amount,
+                  transactionType: expense.transactionType,
+                  approvalStatus,
+                  reason: approvalReason,
+                  actorId: approvalBy,
+                });
 
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars
                 const { id: __, ...expenseData } = expense;
@@ -1290,6 +1302,16 @@ export class ExpenseTrackerService {
                 const originalExpenseId = expense.originalExpenseId || expenseId;
                 const parentExpenseId = expenseId;
                 const versionNumber = expense.versionNumber + 1;
+                await this.settlementEntryService.onDecision(entityManager, {
+                  entryId: originalExpenseId,
+                  transactionId: expense.transactionId,
+                  description: expense.description,
+                  amount: expense.amount,
+                  transactionType: expense.transactionType,
+                  approvalStatus,
+                  reason: approvalReason,
+                  actorId: approvalBy,
+                });
 
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars
                 const { id: __, ...expenseData } = expense;

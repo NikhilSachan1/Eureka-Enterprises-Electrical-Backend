@@ -561,7 +561,6 @@ const attendanceApprovalReminderData = {
   statusSummaries: [
     { displayName: 'Checked Out', count: 4 },
     { displayName: 'Absent', count: 3 },
-    { displayName: 'Half Day', count: 1 },
   ],
   urgentAttendance: [
     {

@@ -83,8 +83,8 @@ export const buildLeaveSummaryForPayrollQuery = (userId: string, from: string, t
 
 /**
  * Employees payroll runs for in a month: active (or archived with attendance in the month),
- * joined by the month end, with a salary structure covering the month, and not leaving in the
- * month (those are paid through full & final settlement).
+ * joined by the month end, with a salary structure covering the month. The month of the last
+ * working day is included: it is paid up to that day.
  */
 export const buildPayrollEligibleUsersQuery = (from: string, to: string) => ({
   query: `
@@ -92,7 +92,7 @@ export const buildPayrollEligibleUsersQuery = (from: string, to: string) => ({
       FROM users u
      WHERE u."deletedAt" IS NULL
        AND (u."dateOfJoining" IS NULL OR u."dateOfJoining" <= $2::date)
-       AND (u."lastWorkingDate" IS NULL OR u."lastWorkingDate" < $1::date OR u."lastWorkingDate" > $2::date)
+       AND (u."lastWorkingDate" IS NULL OR u."lastWorkingDate" >= $1::date)
        AND EXISTS (
          SELECT 1 FROM user_roles ur
            JOIN roles r ON r.id = ur."roleId" AND r."deletedAt" IS NULL
