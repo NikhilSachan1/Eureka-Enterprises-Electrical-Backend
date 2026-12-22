@@ -1,7 +1,7 @@
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
-import puppeteer from 'puppeteer';
 import { FilesService } from '../common/file-upload/files.service';
 import { UtilityService } from 'src/utils/utility/utility.service';
+import { renderHtmlPdf } from 'src/utils/pdf/render-html-pdf.util';
 import { COMPANY_DETAILS } from 'src/utils/master-constants/master-constants';
 import { CandidateProfileEntity } from '../candidates/entities/candidate-profile.entity';
 import {
@@ -153,37 +153,10 @@ export class JoiningLetterService {
   /** A Chrome that cannot start (e.g. a wrong PUPPETEER_CACHE_DIR) is logged, and HR gets a clear message. */
   private async render(html: string): Promise<Buffer> {
     try {
-      return await this.renderPdf(html);
+      return await renderHtmlPdf(html);
     } catch (error) {
       this.logger.error(`Letter PDF failed: ${(error as Error).message}`, (error as Error).stack);
       throw new InternalServerErrorException(JOINING_ERRORS.LETTER_RENDER);
-    }
-  }
-
-  private async renderPdf(html: string): Promise<Buffer> {
-    const browser = await puppeteer.launch({
-      headless: true,
-      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--no-zygote',
-        '--disable-features=VizDisplayCompositor',
-      ],
-    });
-    try {
-      const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: 'load' });
-      const pdf = await page.pdf({
-        format: 'A4',
-        printBackground: true,
-        margin: { top: '15mm', right: '12mm', bottom: '15mm', left: '12mm' },
-      });
-      return Buffer.from(pdf);
-    } finally {
-      await browser.close();
     }
   }
 }

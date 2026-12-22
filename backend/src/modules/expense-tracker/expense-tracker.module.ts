@@ -12,6 +12,7 @@ import { DateTimeModule } from 'src/utils/datetime';
 import { EmailModule } from '../common/email/email.module';
 import { UsersModule } from '../users/user.module';
 import { CompanyBankAccountModule } from '../company-bank-accounts/company-bank-account.module';
+import { SettlementEntryModule } from '../final-settlements/settlement-entry.module';
 import { UserDelegationModule } from '../user-delegations/user-delegation.module';
 
 @Module({
@@ -25,6 +26,7 @@ import { UserDelegationModule } from '../user-delegations/user-delegation.module
     EmailModule,
     UsersModule,
     CompanyBankAccountModule,
+    SettlementEntryModule,
     UserDelegationModule,
   ],
   controllers: [ExpenseTrackerController],

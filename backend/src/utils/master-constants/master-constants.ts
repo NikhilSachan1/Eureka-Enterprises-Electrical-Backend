@@ -28,6 +28,8 @@ export const CONFIGURATION_KEYS = {
   /** Geography: { state: [cities] }. */
   LOCATION: 'location',
   EMPLOYEE_TYPES: 'employee_types',
+  /** { noticeDays, probationMonths, probationNoticeDays }: the company's notice and probation. */
+  NOTICE_AND_PROBATION: 'notice_and_probation',
   DESIGNATIONS: 'designations',
   DEGREES: 'degrees',
   BRANCHES: 'branches',

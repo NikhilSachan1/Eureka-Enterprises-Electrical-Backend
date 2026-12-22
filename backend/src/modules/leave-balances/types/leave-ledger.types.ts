@@ -226,3 +226,15 @@ export interface LeaveLedgerView {
   records: LedgerRecordView[];
   totalRecords: number;
 }
+
+/** Leave an exiting employee has left in one category, as the month-end run would leave it. */
+export interface ExitLeaveBalance {
+  leaveCategory: string;
+  financialYear: string;
+  /** In the balance now. */
+  available: number;
+  /** Still to be posted for the months through the exit month (negative: taken back). */
+  pending: number;
+  /** available + pending, never below 0: what is paid out. */
+  days: number;
+}

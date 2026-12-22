@@ -108,6 +108,8 @@ import { ApplicationTestEntity } from 'src/modules/mcq/entities/application-test
 import { ApplicationInterviewEntity } from 'src/modules/interviews/entities/application-interview.entity';
 import { ApplicationOfferEntity } from 'src/modules/offers/entities/application-offer.entity';
 import { ApplicationJoiningEntity } from 'src/modules/joinings/entities/application-joining.entity';
+import { ResignationEntity } from 'src/modules/resignations/entities/resignation.entity';
+import { FinalSettlementEntity } from 'src/modules/final-settlements/entities/final-settlement.entity';
 import { CompanyPolicyEntity } from 'src/modules/company-policies/entities/company-policy.entity';
 import { CompanyPolicyVersionEntity } from 'src/modules/company-policies/entities/company-policy-version.entity';
 
@@ -280,6 +282,8 @@ export class ConfigService {
         ApplicationInterviewEntity,
         ApplicationOfferEntity,
         ApplicationJoiningEntity,
+        ResignationEntity,
+        FinalSettlementEntity,
         CompanyPolicyEntity,
         CompanyPolicyVersionEntity,
         UserDeviceEntity,

@@ -19,6 +19,7 @@ import {
 } from 'src/utils/master-constants/master-constants';
 import { validatePayrollRules } from '../payroll/engine/payroll-rules.validator';
 import { buildRulesVersionInUseQuery } from '../payroll/queries/payroll.queries';
+import { validateNoticePolicy } from '../resignations/notice-policy';
 import { PAYROLL_ERRORS } from '../payroll/constants/payroll.constants';
 import { UtilityService } from 'src/utils/utility/utility.service';
 
@@ -40,6 +41,7 @@ export class ConfigSettingService {
     this.assertConfigurationEditable(configuration, createDto.isSystemOperation);
     ValueTypeValidator.validate(createDto.value, configuration.valueType, configuration.key);
     this.validatePayrollRulesValue(configuration.key, createDto.value);
+    this.validateNoticePolicyValue(configuration.key, createDto.value);
     return await this.performUpsert(createDto, entityManager);
   }
 
@@ -59,6 +61,7 @@ export class ConfigSettingService {
     if (updateDto.value !== undefined) {
       ValueTypeValidator.validate(updateDto.value, configuration.valueType, configuration.key);
       this.validatePayrollRulesValue(configuration.key, updateDto.value);
+      this.validateNoticePolicyValue(configuration.key, updateDto.value);
     }
     await this.assertPayrollRulesVersionEditable(configuration.key, id, updateDto);
 
@@ -107,6 +110,17 @@ export class ConfigSettingService {
     if (problems.length) {
       throw new BadRequestException(
         PAYROLL_ERRORS.INVALID_PAYROLL_RULES.replace('{problems}', problems.join('; ')),
+      );
+    }
+  }
+
+  /** Offers and resignations read these numbers, so a typo must not be saved. */
+  private validateNoticePolicyValue(key: string, value: unknown): void {
+    if (key !== CONFIGURATION_KEYS.NOTICE_AND_PROBATION) return;
+    const problems = validateNoticePolicy(value);
+    if (problems.length) {
+      throw new BadRequestException(
+        CONFIG_SETTING_ERRORS.INVALID_NOTICE_POLICY.replace('{problems}', problems.join('; ')),
       );
     }
   }

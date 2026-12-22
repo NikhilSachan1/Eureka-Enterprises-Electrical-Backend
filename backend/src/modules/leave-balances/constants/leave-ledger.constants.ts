@@ -9,6 +9,8 @@ export enum LeaveLedgerEntryType {
   LEAVE_REVERSAL = 'leave_reversal',
   /** A paid leave day turned into LWP at settlement so the balance never goes below 0. */
   LWP_CONVERSION = 'lwp_conversion',
+  /** The leave left at exit, paid out in the full and final settlement. */
+  EXIT_ENCASHMENT = 'exit_encashment',
 }
 
 /** Entries that add to totalAllocated (credits, negative or positive). */
@@ -23,6 +25,7 @@ export const CONSUMPTION_ENTRY_TYPES: readonly LeaveLedgerEntryType[] = [
   LeaveLedgerEntryType.LEAVE_DEBIT,
   LeaveLedgerEntryType.LEAVE_REVERSAL,
   LeaveLedgerEntryType.LWP_CONVERSION,
+  LeaveLedgerEntryType.EXIT_ENCASHMENT,
 ];
 
 /** Rows about individual leave days, grouped per application in the statement. */
@@ -58,6 +61,8 @@ export const LEAVE_LEDGER_REASONS = {
   LEAVE_REVERSAL: 'Leave on {date} given back ({cause})',
   LWP_CONVERSION: 'Leave on {date} turned into LWP: not enough leave earned through {month}',
   HOLIDAY_WORK: 'Worked on holiday ({dates})',
+  EXIT_ENCASHMENT: 'Leave left at exit, paid through the expense ledger',
+  EXIT_ENCASHMENT_REJECTED: 'Leave given back: its payment was rejected in expenses',
 } as const;
 
 export const LEAVE_REVERSAL_CAUSES = {

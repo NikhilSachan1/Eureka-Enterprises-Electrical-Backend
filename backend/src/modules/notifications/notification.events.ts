@@ -192,6 +192,8 @@ const ROUTES = {
   PAYROLL: '/payroll',
   DASHBOARD: '/dashboard',
   PROFILE: '/profile',
+  RESIGNATIONS: '/resignations',
+  MY_RESIGNATION: '/my-resignation',
 };
 
 export const NotificationEvents = {
@@ -586,6 +588,93 @@ export const NotificationEvents = {
       data: { action: p.action, audience: p.audience },
     };
   },
+
+  // ─── resignation ───────────────────────────────────────────────────────
+  // The reason stays out: this sits on a lock screen.
+  resignationSubmitted: (p: { resignationId: string; employeeName: string; lastDay: string }) => ({
+    title: 'New resignation',
+    message: `${p.employeeName} has resigned and asks to leave on ${p.lastDay}`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.RESIGNATIONS,
+    email: true,
+  }),
+
+  resignationWithdrawn: (p: { resignationId: string; employeeName: string }) => ({
+    title: 'Resignation withdrawn',
+    message: `${p.employeeName} has withdrawn their resignation`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.RESIGNATIONS,
+    email: true,
+  }),
+
+  resignationRecorded: (p: { resignationId: string; byName: string }) => ({
+    title: 'Resignation recorded',
+    message: `${p.byName} recorded your resignation. Withdraw it if this is not right`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.MY_RESIGNATION,
+    email: true,
+  }),
+
+  resignationAccepted: (p: { resignationId: string; lastDay: string; byName: string }) => ({
+    title: 'Resignation accepted',
+    message: `${p.byName} accepted your resignation. Your last working day is ${p.lastDay}`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.MY_RESIGNATION,
+    email: true,
+  }),
+
+  resignationRejected: (p: { resignationId: string; byName: string }) => ({
+    title: 'Resignation not accepted',
+    message: `${p.byName} did not accept your resignation. Open it to see why`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.MY_RESIGNATION,
+    email: true,
+  }),
+
+  resignationChanged: (p: { resignationId: string; lastDay: string; byName: string }) => ({
+    title: 'Exit details changed',
+    message: `${p.byName} changed your exit details. Your last working day is ${p.lastDay}`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.MY_RESIGNATION,
+    email: true,
+  }),
+
+  settlementEntryAdded: (p: {
+    settlementId: string;
+    byName: string;
+    what: string;
+    effect: string;
+  }) => ({
+    title: 'Added to your full and final',
+    message: `${p.byName} added ${p.what} to your expenses. ${p.effect}`,
+    category: C.RESIGNATION,
+    referenceType: 'final_settlement',
+    referenceId: p.settlementId,
+    route: ROUTES.MY_RESIGNATION,
+    email: true,
+  }),
+
+  resignationCancelled: (p: { resignationId: string; byName: string }) => ({
+    title: 'Resignation cancelled',
+    message: `${p.byName} cancelled your resignation. You continue with us`,
+    category: C.RESIGNATION,
+    referenceType: 'resignation',
+    referenceId: p.resignationId,
+    route: ROUTES.MY_RESIGNATION,
+    email: true,
+  }),
 
   // ─── employee ──────────────────────────────────────────────────────────
 

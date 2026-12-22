@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { ConfigurationService } from '../configurations/configuration.service';
@@ -31,6 +31,7 @@ import {
   AttendanceCounts,
   CachedValue,
   ConvertibleLeaveDay,
+  ExitLeaveBalance,
   HolidayWorkedRow,
   HolidayWorkSettings,
   LedgerEntryQueryRow,
@@ -85,7 +86,11 @@ export class LeaveAccrualService {
    * The 1st-of-month run: credits leave for holidays worked, settles every month up to the one
    * before `asOf`, then, on 1 April, credits the new year's April advance.
    */
-  async runMonthly(asOf: string, onlyUserIds?: string[]): Promise<MonthlySettlementResult> {
+  async runMonthly(
+    asOf: string,
+    onlyUserIds?: string[],
+    options: { grantAdvances?: boolean } = {},
+  ): Promise<MonthlySettlementResult> {
     const throughMonth = this.addMonths(this.monthOf(asOf), -1);
     const financialYear = this.financialYearOfMonth(throughMonth);
     const result: MonthlySettlementResult = {
@@ -155,7 +160,7 @@ export class LeaveAccrualService {
     }
 
     const currentMonth = this.monthOf(asOf);
-    if (Number(currentMonth.slice(5, 7)) === FY_START_MONTH) {
+    if (options.grantAdvances !== false && Number(currentMonth.slice(5, 7)) === FY_START_MONTH) {
       result.advancesGiven = await this.grantAprilAdvances(currentMonth, users, result.errors);
     }
 
@@ -323,6 +328,65 @@ export class LeaveAccrualService {
         availableAfter: this.ledger.round(after.available),
       };
     });
+  }
+
+  // ==================== Exit ====================
+
+  /**
+   * Leave an exiting employee has left in each category: the balance now, plus what the month-end
+   * run would still post for the months through the exit month. Posts nothing.
+   */
+  async exitLeavePreview(userId: string, lastWorkingDate: string): Promise<ExitLeaveBalance[]> {
+    const exitMonth = this.monthOf(lastWorkingDate);
+    const financialYear = this.financialYearOfMonth(exitMonth);
+    const settings = await this.getSettings(financialYear);
+    const [user] = await this.getAccrualUsers([userId]);
+    if (!settings || !user) return [];
+    const windowStart = this.settlementWindowStart(user, financialYear);
+    const counts = await this.loadAttendance([userId], windowStart, exitMonth);
+    const em = this.dataSource.manager;
+    const result: ExitLeaveBalance[] = [];
+    for (const { category, annualQuota } of settings.categories) {
+      const months =
+        windowStart > exitMonth
+          ? []
+          : await this.buildMonths(userId, windowStart, exitMonth, annualQuota, counts);
+      const credited = await this.sumEntries(
+        em,
+        userId,
+        category,
+        financialYear,
+        SETTLED_ENTRY_TYPES,
+        exitMonth,
+      );
+      const pending = this.ledger.round(this.wholeDays(this.totalEarned(months)) - credited);
+      // Every entry counts: credits are positive, leave taken is negative.
+      const available = await this.sumEntries(
+        em,
+        userId,
+        category,
+        financialYear,
+        Object.values(LeaveLedgerEntryType),
+      );
+      result.push({
+        leaveCategory: category,
+        financialYear,
+        available,
+        pending,
+        days: Math.max(0, this.ledger.round(available + pending)),
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Settles the exiting employee's leave through the exit month now, as the month-end run would
+   * (holiday work included), so the balance is final. No April advance is given.
+   */
+  async settleForExit(userId: string, lastWorkingDate: string): Promise<void> {
+    const asOf = `${this.addMonths(this.monthOf(lastWorkingDate), 1)}-01`;
+    const result = await this.runMonthly(asOf, [userId], { grantAdvances: false });
+    if (result.errors.length) throw new BadRequestException(result.errors.join(' '));
   }
 
   /** Turns one approved paid leave day into LWP: a new attendance row, the old one kept inactive. */

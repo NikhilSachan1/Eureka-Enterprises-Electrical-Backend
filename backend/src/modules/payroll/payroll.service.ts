@@ -24,12 +24,13 @@ import {
 import { PayrollLogChanges } from './entities/payroll-status-log.entity';
 import {
   buildPayrollEligibleUsersQuery,
+  buildPayrollEmployeeQuery,
   buildPayrollMonthActiveUsersQuery,
   buildPayrollMonthStatusQuery,
   buildSalaryDebitAccountQuery,
 } from './queries/payroll.queries';
 import { daysInMonth, monthEnd, monthStart } from './engine/payroll-dates';
-import { PayrollWorkResult } from './types/payroll-snapshot.types';
+import { PayrollEmployeeRow, PayrollWorkResult } from './types/payroll-snapshot.types';
 import { PayrollRulesVersion } from './types/payroll-engine.types';
 import {
   BulkPayrollResult,
@@ -53,7 +54,8 @@ export class PayrollService {
   // ==================== Generation ====================
 
   /**
-   * Payroll of one employee for a month that is over. Everything it was worked out from (rules
+   * Payroll of one employee for a month that is over, or that ended for them with their exit.
+   * Everything it was worked out from (rules
    * version, structures, attendance counts) is stored with it; it is never recalculated in place.
    * A cancelled payroll of the same month is generated over (same row, new figures, approval /
    * payment / cancellation cleared) so a month never shows two payslips; the log keeps history.
@@ -65,7 +67,7 @@ export class PayrollService {
     generatedBy: string,
     initialStatus: PayrollStatus = PayrollStatus.DRAFT,
   ): Promise<PayrollEntity> {
-    this.assertMonthOver(month, year);
+    await this.assertCanBePaid(userId, month, year);
 
     const existing = await this.findActive(userId, month, year);
     if (existing) throw new BadRequestException(PAYROLL_ERRORS.ALREADY_EXISTS);
@@ -650,6 +652,17 @@ export class PayrollService {
     if (monthEnd(month, year) >= this.dateTimeService.getTodayString()) {
       throw new BadRequestException(PAYROLL_ERRORS.MONTH_NOT_OVER);
     }
+  }
+
+  /** The month is over, or the employee's last working day in it has come. */
+  private async assertCanBePaid(userId: string, month: number, year: number): Promise<void> {
+    const { query, params } = buildPayrollEmployeeQuery(userId);
+    const [employee] = (await this.dataSource.query(query, params)) as PayrollEmployeeRow[];
+    const lastDay = employee?.lastWorkingDate;
+    const isLastMonth =
+      !!lastDay && lastDay >= monthStart(month, year) && lastDay <= monthEnd(month, year);
+    if (isLastMonth && lastDay <= this.dateTimeService.getTodayString()) return;
+    this.assertMonthOver(month, year);
   }
 
   private validateStatusTransition(current: PayrollStatus, next: PayrollStatus): void {
