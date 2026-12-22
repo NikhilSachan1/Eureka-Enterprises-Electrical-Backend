@@ -1163,12 +1163,16 @@ export class AnalyticsService {
   /**
    * Site financial detail for the profitability page.
    *
-   * Basis (kept deliberately simple so every figure can be traced to invoices):
-   *  - Revenue and vendor cost are on TAXABLE value. GST is not income or cost: output GST on sales
-   *    goes to the government and input GST on purchases comes back as credit. A freelancer
-   *    (non-GST-registered) vendor's GST, if any, gives no credit, so it stays in vendor cost.
-   *  - Receivable / payable are what moves through the bank: invoice total less TDS (TDS goes to the
-   *    government, not to / from the party), less what has been settled against the invoice.
+   * Basis (every revenue / vendor cost figure can be traced to bank transfers):
+   *  - Revenue and vendor cost count only money that moved through the bank — received from the
+   *    contractor, paid to vendors (invoice payments and advances, less refunds received back).
+   *    An invoice with nothing received / paid against it adds nothing.
+   *  - GST is taken out, first and in full: money against an invoice counts only after the
+   *    invoice's whole GST is covered (output GST goes to the government, input GST comes back as
+   *    credit). A freelancer (non-GST-registered) vendor's GST gives no credit, so it stays in
+   *    vendor cost.
+   *    An advance has no GST split, so its whole amount is cost.
+   *  - Invoices, receivable / payable and the GST position are shown for information only.
    *  - Employee cost is payroll at company cost (gross − LOP + employer PF), pro-rated to the site.
    */
   async getSiteFinancialDetail(siteId: string, startDate?: string, endDate?: string) {
@@ -1185,6 +1189,7 @@ export class AnalyticsService {
         fuelTotalResult,
         fuelByEmployeeResult,
         transferredAdvanceResult,
+        bankFlowResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
@@ -1199,6 +1204,7 @@ export class AnalyticsService {
         this.executeQuery(queries.getFuelExpenseTotalQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseByEmployeeQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId)),
+        this.executeQuery(queries.getSitesBankFlowQuery([siteId])),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1240,6 +1246,8 @@ export class AnalyticsService {
           paidAmount,
           advanceAdjustedAmount,
           outstandingAmount: Math.max(0, round2(netAmount - paidAmount - advanceAdjustedAmount)),
+          /** Bank money against this invoice that counts in the P&L (invoice GST taken off first). */
+          countedAmount: round2(num(r.bankCountedAmount)),
           /** GST that comes back as input credit (none from a freelancer). */
           creditableGstAmount: r.partyType === 'PURCHASE' && isFreelancer ? 0 : gstAmount,
         };
@@ -1279,6 +1287,7 @@ export class AnalyticsService {
         netAmount: i.netAmount,
         settledAmount: round2(i.paidAmount + i.advanceAdjustedAmount),
         outstandingAmount: i.outstandingAmount,
+        countedAmount: i.countedAmount,
         isGstHold: i.isGstHold,
       });
 
@@ -1329,26 +1338,23 @@ export class AnalyticsService {
       const purchaseAdvanceUnadjusted = round2(num(transferredAdvance.unadjustedAmount));
       const purchaseAdvanceUnadjustedCount =
         parseInt(transferredAdvance.unadjustedCount ?? '0') || 0;
-      // Advance balances closed: a refund came back (no cost), an approved loss is money gone
-      // (vendor cost).
+      // Advance balances closed: a refund came back, an approved loss will not.
       const purchaseAdvanceLoss = round2(num(transferredAdvance.lossAmount));
       const purchaseAdvanceRefunded = round2(num(transferredAdvance.refundedAmount));
 
-      // ── Profitability (taxable basis) ────────────────────────────────────────────────────────
-      const revenue = totalSalesTaxableAmount;
-      const vendorCost = round2(
-        totalVendorTaxableAmount + nonCreditableGstAmount + purchaseAdvanceLoss,
-      );
+      // ── Profitability (bank basis, GST taken out) ───────────────────────────────────────────
+      const flow = bankFlowResult[0] || {};
+      const revenue = round2(num(flow.revenue));
+      const salesBankReceived = round2(num(flow.salesReceived));
+      const vendorInvoiceCost = round2(num(flow.vendorInvoiceCost));
+      // Advance is cost the day it leaves the bank; a refund received back takes it off again.
+      const vendorAdvanceCost = round2(num(flow.vendorAdvanceNet));
+      const vendorPaid = round2(num(flow.vendorPaid));
+      const vendorRefunded = round2(num(flow.vendorRefunded));
+      const vendorCost = round2(vendorInvoiceCost + vendorAdvanceCost);
       const totalProjectCost = round2(vendorCost + totalEmployeeCost + totalOperationalExpense);
       const grossProfit = round2(revenue - vendorCost);
       const netProfit = round2(revenue - totalProjectCost);
-
-      // Same P&L with the unadjusted vendor advance counted as cost now. An advance has no tax
-      // split, so its whole amount is taken as cost.
-      const vendorCostWithAdvance = round2(vendorCost + purchaseAdvanceUnadjusted);
-      const totalProjectCostWithAdvance = round2(totalProjectCost + purchaseAdvanceUnadjusted);
-      const grossProfitWithAdvance = round2(revenue - vendorCostWithAdvance);
-      const netProfitWithAdvance = round2(revenue - totalProjectCostWithAdvance);
 
       return {
         metaSummary: {
@@ -1437,13 +1443,16 @@ export class AnalyticsService {
         },
 
         profitabilitySummary: {
-          /** Revenue and costs exclude GST — see the method comment. */
-          basis: 'EXCLUDING_GST' as const,
+          /** Revenue and vendor cost from bank money, GST taken out — see the method comment. */
+          basis: 'BANK_EXCLUDING_GST' as const,
           revenue,
           projectCost: {
-            /** Includes approved advance losses (advanceLoss). */
+            /** vendorInvoiceCost + vendorAdvanceCost. */
             vendorCost,
-            advanceLoss: purchaseAdvanceLoss,
+            /** Paid to vendors against invoices, invoice GST taken off first. */
+            vendorInvoiceCost,
+            /** Advance paid to vendors less refunds received back (whole amounts). */
+            vendorAdvanceCost,
             employeeCost: totalEmployeeCost,
             operationalExpense: totalOperationalExpense,
             totalProjectCost,
@@ -1459,12 +1468,25 @@ export class AnalyticsService {
           netProfit,
           profitMarginPercentage: pct(netProfit, revenue),
           expenseRatioPercentage: pct(totalProjectCost, revenue),
-          /** Same P&L with vendor advance paid by bank, not yet adjusted, counted as cost. */
-          withAdvance: {
-            /**
-             * Where the advance paid by bank stands now:
-             * paidAmount − adjustedAmount − refundedAmount − lossAmount = advanceAmount.
-             */
+          /** Bank money behind revenue and vendor cost, as it is in the bank (GST included). */
+          bankSummary: {
+            receivedAmount: salesBankReceived,
+            receiptCount: parseInt(flow.receiptCount ?? '0') || 0,
+            /** GST part of the receipts, kept out of revenue. */
+            receivedGstAmount: round2(salesBankReceived - revenue),
+            paidAmount: vendorPaid,
+            advancePaidAmount: round2(num(flow.vendorAdvancePaid)),
+            refundReceivedAmount: vendorRefunded,
+            paymentCount: parseInt(flow.paymentCount ?? '0') || 0,
+            /** Creditable GST part of the payments, kept out of vendor cost. */
+            paidGstAmount: round2(vendorPaid - vendorRefunded - vendorCost),
+          },
+          /**
+           * Where the advance paid by bank stands now. Information only — every advance transfer
+           * is already in vendor cost:
+           * paidAmount − adjustedAmount − refundedAmount − lossAmount = advanceAmount.
+           */
+          vendorAdvance: {
             paidAmount: round2(num(transferredAdvance.paidAmount)),
             adjustedAmount: round2(num(transferredAdvance.adjustedAmount)),
             refundedAmount: purchaseAdvanceRefunded,
@@ -1472,13 +1494,6 @@ export class AnalyticsService {
             /** Still lying with vendors: paid, not adjusted, refunded or booked as loss. */
             advanceAmount: purchaseAdvanceUnadjusted,
             advanceCount: purchaseAdvanceUnadjustedCount,
-            vendorCost: vendorCostWithAdvance,
-            totalProjectCost: totalProjectCostWithAdvance,
-            grossProfit: grossProfitWithAdvance,
-            grossMarginPercentage: pct(grossProfitWithAdvance, revenue),
-            netProfit: netProfitWithAdvance,
-            profitMarginPercentage: pct(netProfitWithAdvance, revenue),
-            expenseRatioPercentage: pct(totalProjectCostWithAdvance, revenue),
           },
         },
       };
@@ -1489,38 +1504,37 @@ export class AnalyticsService {
   }
 
   /**
-   * P&L summary for many projects at once (project list). Four set-based queries for all sites,
-   * same basis as getSiteFinancialDetail with no date filter: revenue and vendor cost on taxable
-   * value (freelancer GST stays in cost), payroll at company cost, site expenses and fuel.
+   * P&L summary for many projects at once (project list). Set-based queries for all sites, same
+   * basis as getSiteFinancialDetail with no date filter: revenue and vendor cost from bank money
+   * with GST taken out (freelancer GST stays in cost), payroll at company cost, site expenses and
+   * fuel.
    */
   async getSitesProfitabilitySummary(siteIds: string[]) {
     const ids = [...new Set(siteIds)];
-    const [invoiceRows, payrollRows, expenseRows, fuelRows, lossRows] = await Promise.all([
+    const [bankRows, invoiceRows, payrollRows, expenseRows, fuelRows] = await Promise.all([
+      this.executeQuery(queries.getSitesBankFlowQuery(ids)),
       this.executeQuery(queries.getSitesInvoiceSummaryQuery(ids)),
       this.executeQuery(queries.getSitesPayrollSummaryQuery(ids)),
       this.executeQuery(queries.getSitesExpenseSummaryQuery(ids)),
       this.executeQuery(queries.getSitesFuelSummaryQuery(ids)),
-      this.executeQuery(queries.getSitesAdvanceLossQuery(ids)),
     ]);
 
     const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
     const round2 = (value: number): number => Math.round(value * 100) / 100;
     const bySite = <T extends { siteId: string }>(rows: T[]) =>
       new Map(rows.map((row) => [row.siteId, row]));
+    const bank = bySite(bankRows);
     const invoices = bySite(invoiceRows);
     const payroll = bySite(payrollRows);
     const expenses = bySite(expenseRows);
     const fuel = bySite(fuelRows);
-    const losses = bySite(lossRows);
 
     return {
       items: ids.map((siteId) => {
         const inv = invoices.get(siteId);
-        const revenue = round2(num(inv?.revenue));
-        // A vendor advance booked as loss is money gone to the vendor, so it is vendor cost.
-        const vendorCost = round2(
-          num(inv?.vendorTaxable) + num(inv?.nonCreditableGst) + num(losses.get(siteId)?.total),
-        );
+        const flow = bank.get(siteId);
+        const revenue = round2(num(flow?.revenue));
+        const vendorCost = round2(num(flow?.vendorInvoiceCost) + num(flow?.vendorAdvanceNet));
         const employeeCost = round2(num(payroll.get(siteId)?.total));
         const operationalExpense = round2(
           num(expenses.get(siteId)?.total) + num(fuel.get(siteId)?.total),
