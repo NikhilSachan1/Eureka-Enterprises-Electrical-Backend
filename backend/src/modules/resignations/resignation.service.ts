@@ -103,6 +103,8 @@ export class ResignationService {
     const names = await this.actorNames(resignations);
     const views = resignations.map((item) => this.toView(item, names));
     const current = views.find((item) => LIVE_RESIGNATION_STATUSES.includes(item.status)) ?? null;
+    // A closed settlement of an exit that ended (the employee rejoined) is not theirs to act on now.
+    const ownSettlement = current ? settlement : null;
     const today = this.today();
     return {
       current,
@@ -112,7 +114,7 @@ export class ResignationService {
       notice,
       today,
       noticeEndDate: addDays(today, notice.days),
-      settlement,
+      settlement: ownSettlement,
     };
   }
 
@@ -561,7 +563,7 @@ export class ResignationService {
     // A draft follows the change; a closed one is final. Locked: a closing at the same
     // moment either finishes first and is seen here, or waits and sees the new terms.
     const settlement = await em.getRepository(FinalSettlementEntity).findOne({
-      where: { userId: resignation.userId, status: Not(FinalSettlementStatus.CANCELLED) },
+      where: { resignationId: resignation.id, status: Not(FinalSettlementStatus.CANCELLED) },
       lock: { mode: 'pessimistic_write' },
     });
     if (settlement && settlement.status !== FinalSettlementStatus.DRAFT) {
@@ -660,13 +662,13 @@ export class ResignationService {
     const [names, labels, settled] = await Promise.all([
       this.actorNames(resignations),
       this.jobOpeningService.getDesignationLabels(),
-      this.settledUserIds(resignations),
+      this.settledResignationIds(resignations),
     ]);
     return resignations.map((item) => {
       const employee = this.toEmployee(item.user, labels);
       const isOpen = item.userId !== viewerId;
       const isAccepted = item.status === ResignationStatus.ACCEPTED;
-      const isSettled = isAccepted && settled.has(item.userId);
+      const isSettled = isAccepted && settled.has(item.id);
       return {
         ...this.toView(item, names),
         employee,
@@ -677,16 +679,16 @@ export class ResignationService {
     });
   }
 
-  /** Employees whose settlement is closed. */
-  private async settledUserIds(resignations: ResignationEntity[]): Promise<Set<string>> {
+  /** Exits whose settlement is closed. */
+  private async settledResignationIds(resignations: ResignationEntity[]): Promise<Set<string>> {
     const settlements = await this.dataSource.getRepository(FinalSettlementEntity).find({
-      select: ['id', 'userId'],
+      select: ['id', 'resignationId'],
       where: {
-        userId: In([...new Set(resignations.map((item) => item.userId))]),
+        resignationId: In(resignations.map((item) => item.id)),
         status: FinalSettlementStatus.CLOSED,
       },
     });
-    return new Set(settlements.map((settlement) => settlement.userId));
+    return new Set(settlements.map((settlement) => settlement.resignationId as string));
   }
 
   private toView(item: ResignationEntity, names: Map<string, string>): ResignationView {

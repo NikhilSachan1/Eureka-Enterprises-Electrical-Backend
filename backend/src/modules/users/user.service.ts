@@ -22,7 +22,22 @@ import {
   SYSTEM_USER_BLOCKED_ROLES,
   SYSTEM_USER_ERRORS,
 } from './constants/user.constants';
-import { CreateEmployeeOptions, UserMetrics } from './user.types';
+import {
+  CreateEmployeeOptions,
+  EmploymentPeriod,
+  EmploymentPeriodExit,
+  UserMetrics,
+} from './user.types';
+import {
+  buildCurrentPeriodQuery,
+  buildEndPeriodQuery,
+  buildLastExitDayQuery,
+  buildOpenExitsQuery,
+  buildOpenSettlementQuery,
+  buildPastPeriodsQuery,
+  buildRejoinExitQuery,
+} from './queries/user-exit.queries';
+import { RejoinEmployeeDto } from './dto/rejoin-employee.dto';
 import { DataSuccessOperationType, SortOrder } from 'src/utils/utility/constants/utility.constants';
 import { DataSource, EntityManager, FindOneOptions, FindOptionsWhere } from 'typeorm';
 import {
@@ -109,8 +124,11 @@ export class UserService {
         this.userRepository.findAll(options),
         this.userRepository.getMetrics(),
       ]);
+      // So the list can show Delete as blocked while an exit is running.
+      const open = await this.openExitsOf(users.records.map((user) => user.id));
       return {
         ...users,
+        records: users.records.map((user) => ({ ...user, hasOpenExit: open.has(user.id) })),
         metrics,
       };
     } catch (error) {
@@ -714,11 +732,13 @@ export class UserService {
       if (updateData.status === UserStatus.ARCHIVED && user.status === UserStatus.ARCHIVED) {
         throw new BadRequestException(USERS_ERRORS.USER_ALREADY_ARCHIVED);
       }
-      if (updateData.status === UserStatus.ARCHIVED && user.status !== UserStatus.ARCHIVED) {
-        await this.validateUserAssociations(id, 'archive');
-      }
       if (updateData.status === UserStatus.ACTIVE && user.status === UserStatus.ACTIVE) {
         throw new BadRequestException(USERS_ERRORS.USER_ALREADY_ACTIVE);
+      }
+      if (!(await this.isLoginOnly(id))) {
+        await this.assertEmployeeStatusChange(id, updateData.status);
+      } else if (updateData.status === UserStatus.ARCHIVED) {
+        await this.validateUserAssociations(id, 'archive');
       }
     }
 
@@ -793,6 +813,181 @@ export class UserService {
     return updated;
   }
 
+  /**
+   * An employee leaves only through a resignation or termination: closing the full and final
+   * archives them. They come back through rejoin; plain Active only lets an open draft go on
+   * (archived before this rule).
+   */
+  private async assertEmployeeStatusChange(id: string, status: string): Promise<void> {
+    if (status === UserStatus.ARCHIVED) {
+      throw new BadRequestException(USERS_ERRORS.USER_ARCHIVE_VIA_EXIT);
+    }
+    if (status === UserStatus.ACTIVE && !(await this.hasOpenSettlement(id))) {
+      throw new BadRequestException(USERS_ERRORS.USER_USE_REJOIN);
+    }
+  }
+
+  /**
+   * An archived employee joins again: a new joining date, the last working day cleared and the
+   * exit that ended kept as history (REJOINED). Leave starts again from the new date with the
+   * joining-month advance; notice and probation count from it. Salary is set by HR.
+   */
+  /** The latest last working day kept for the employee, across their exits and past periods. */
+  private async lastExitDayOf(id: string): Promise<string | null> {
+    const { query, params } = buildLastExitDayQuery(id);
+    const [row] = (await this.dataSource.query(query, params)) as { lastDay: string | null }[];
+    return row?.lastDay ?? null;
+  }
+
+  async rejoin(id: string, dto: RejoinEmployeeDto, actorId: string) {
+    this.validateNotSystemUser(id, 'update');
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) throw new NotFoundException(USERS_ERRORS.NOT_FOUND);
+    if (await this.isLoginOnly(id)) {
+      throw new BadRequestException(USERS_ERRORS.REJOIN_NOT_EMPLOYEE);
+    }
+    if (user.status !== UserStatus.ARCHIVED) {
+      throw new BadRequestException(USERS_ERRORS.USER_ALREADY_ACTIVE);
+    }
+    const { dateOfJoining } = dto;
+    if (Number.isNaN(new Date(`${dateOfJoining}T00:00:00Z`).getTime())) {
+      throw new BadRequestException(USERS_ERRORS.REJOIN_INVALID_DATE);
+    }
+
+    // Archived with its full and final still open: they never left, so it only goes on.
+    if (await this.hasOpenSettlement(id)) {
+      await this.userRepository.update({ id }, { status: UserStatus.ACTIVE, updatedBy: actorId });
+      return { message: USERS_RESPONSES.ACTIVE_SETTLEMENT_OPEN };
+    }
+
+    const today = this.dateTimeService.getTodayString(IST_TIMEZONE);
+    if (dateOfJoining > today) {
+      throw new BadRequestException(USERS_ERRORS.REJOIN_IN_FUTURE);
+    }
+    const lastDay = await this.lastExitDayOf(id);
+    if (lastDay && dateOfJoining <= lastDay) {
+      throw new BadRequestException(USERS_ERRORS.REJOIN_BEFORE_LAST_DAY.replace('{date}', lastDay));
+    }
+    const joinedBefore = user.dateOfJoining
+      ? this.dateTimeService.toDateString(new Date(user.dateOfJoining))
+      : null;
+    // No last day kept anywhere: the new start still has to come after the old one.
+    if (!lastDay && joinedBefore && dateOfJoining <= joinedBefore) {
+      throw new BadRequestException(
+        USERS_ERRORS.REJOIN_BEFORE_OLD_JOINING.replace('{date}', joinedBefore),
+      );
+    }
+    await this.dataSource.transaction(async (entityManager) => {
+      // The period that ended stays in the history, before its exit is marked rejoined.
+      const ended = buildEndPeriodQuery({
+        userId: id,
+        joinedOn: joinedBefore,
+        leftOn: lastDay,
+        rejoinedOn: dateOfJoining,
+        actorId,
+      });
+      await entityManager.query(ended.query, ended.params);
+      await entityManager.getRepository(UserEntity).update(
+        { id },
+        {
+          status: UserStatus.ACTIVE,
+          dateOfJoining: new Date(dateOfJoining),
+          lastWorkingDate: null as unknown as Date,
+          updatedBy: actorId,
+        },
+      );
+      const rejoin = buildRejoinExitQuery(id, {
+        kind: 'REJOINED',
+        at: new Date(),
+        by: actorId,
+        note: USERS_RESPONSES.REJOIN_NOTE.replace('{date}', dateOfJoining),
+        lastWorkingDate: null,
+      });
+      await entityManager.query(rejoin.query, rejoin.params);
+      await this.leaveAccrualService.grantJoiningAdvance(
+        id,
+        dateOfJoining,
+        today,
+        actorId,
+        entityManager,
+      );
+    });
+    return { message: USERS_RESPONSES.REJOINED };
+  }
+
+  /**
+   * Archived users can be deleted, and an active employee too: the delete still checks that
+   * nothing is allocated or pending. Not while a resignation or full and final is running.
+   * A non-employee account is archived first, as before.
+   */
+  private async assertDeletable(user: UserEntity): Promise<void> {
+    if (user.status !== UserStatus.ARCHIVED && (await this.isLoginOnly(user.id))) {
+      throw new BadRequestException(USERS_ERRORS.USER_NOT_ARCHIVED_TO_DELETE);
+    }
+    if ((await this.openExitsOf([user.id])).size) {
+      throw new BadRequestException(USERS_ERRORS.USER_HAS_OPEN_EXIT_DELETE);
+    }
+  }
+
+  private async openExitsOf(userIds: string[]): Promise<Set<string>> {
+    if (!userIds.length) return new Set();
+    const { query, params } = buildOpenExitsQuery(userIds);
+    const rows = (await this.dataSource.query(query, params)) as { userId: string }[];
+    return new Set(rows.map(({ userId }) => userId));
+  }
+
+  /** Every time the employee worked here, the latest first: joined, left, how, and rejoined. */
+  async employmentHistory(id: string): Promise<{ periods: EmploymentPeriod[] }> {
+    const current = buildCurrentPeriodQuery(id);
+    const past = buildPastPeriodsQuery(id);
+    const [[now], before] = (await Promise.all([
+      this.dataSource.query(current.query, current.params),
+      this.dataSource.query(past.query, past.params),
+    ])) as [Record<string, any>[], Record<string, any>[]];
+    if (!now) throw new NotFoundException(USERS_ERRORS.NOT_FOUND);
+    return {
+      periods: [
+        {
+          joinedOn: now.joinedOn,
+          leftOn: now.leftOn,
+          isCurrent: now.userStatus === UserStatus.ACTIVE,
+          exit: this.toPeriodExit(now),
+          rejoin: null,
+        },
+        ...before.map((row) => ({
+          joinedOn: row.joinedOn,
+          leftOn: row.leftOn,
+          isCurrent: false,
+          exit: this.toPeriodExit(row),
+          rejoin: { on: row.rejoinedOn, at: row.rejoinedAt, byName: row.rejoinedBy },
+        })),
+      ],
+    };
+  }
+
+  private toPeriodExit(row: Record<string, any>): EmploymentPeriodExit | null {
+    if (!row.resignationId) return null;
+    return {
+      resignationId: row.resignationId,
+      type: row.exitType,
+      status: row.exitStatus,
+      on: row.exitOn,
+      settlement: row.settlementId
+        ? { id: row.settlementId, status: row.settlementStatus, closedAt: row.settlementClosedAt }
+        : null,
+    };
+  }
+
+  /** A non-employee (login-only) account. The flag is not loaded with the user by default. */
+  private async isLoginOnly(id: string): Promise<boolean> {
+    return !!(await this.userRepository.findOne({ where: { id, isSystemUser: true } }));
+  }
+
+  private async hasOpenSettlement(userId: string): Promise<boolean> {
+    const { query, params } = buildOpenSettlementQuery(userId);
+    return ((await this.dataSource.query(query, params)) as unknown[]).length > 0;
+  }
+
   private async validateUserAssociations(
     userId: string,
     operation: 'delete' | 'archive',
@@ -856,11 +1051,7 @@ export class UserService {
         throw new NotFoundException(USERS_ERRORS.NOT_FOUND);
       }
 
-      // Only archived users can be deleted
-      if (user.status !== UserStatus.ARCHIVED) {
-        throw new BadRequestException(USERS_ERRORS.USER_NOT_ARCHIVED_TO_DELETE);
-      }
-
+      await this.assertDeletable(user);
       await this.validateUserAssociations(id, 'delete');
 
       await this.userRepository.delete(id, deletedBy);
@@ -911,11 +1102,7 @@ export class UserService {
       throw new NotFoundException(USERS_ERRORS.NOT_FOUND);
     }
 
-    // Only archived users can be deleted
-    if (user.status !== UserStatus.ARCHIVED) {
-      throw new BadRequestException(USERS_ERRORS.USER_NOT_ARCHIVED_TO_DELETE);
-    }
-
+    await this.assertDeletable(user);
     await this.validateUserAssociations(userId, 'delete');
 
     await this.userRepository.delete(userId, deletedBy);

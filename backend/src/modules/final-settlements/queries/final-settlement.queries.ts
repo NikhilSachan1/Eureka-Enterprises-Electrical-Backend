@@ -192,7 +192,9 @@ export const buildSettlementCandidatesQuery = () => ({
        AND u."lastWorkingDate" IS NOT NULL
        AND NOT EXISTS (
          SELECT 1 FROM final_settlements s
-          WHERE s."userId" = u.id AND s.status <> 'CANCELLED' AND s."deletedAt" IS NULL
+          WHERE s."userId" = u.id AND s."deletedAt" IS NULL
+            AND (s.status = 'DRAFT'
+                 OR (s.status = 'CLOSED' AND s."resignationId" IS NOT DISTINCT FROM r.id))
        )
      ORDER BY u."lastWorkingDate" ASC, name ASC
   `,

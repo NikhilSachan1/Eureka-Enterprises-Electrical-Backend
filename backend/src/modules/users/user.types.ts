@@ -41,3 +41,24 @@ export interface EmployeeIdCardPhoto {
   content: Buffer;
   contentType: string;
 }
+
+/** How one time at the company ended: the resignation or termination, and its full and final. */
+export interface EmploymentPeriodExit {
+  resignationId: string;
+  type: string;
+  status: string;
+  /** The day it was handed in, or the termination recorded. */
+  on: string | null;
+  settlement: { id: string; status: string; closedAt: Date | null } | null;
+}
+
+/** One time the employee worked here, the latest first. */
+export interface EmploymentPeriod {
+  joinedOn: string | null;
+  /** The last working day; null while they still work here with no last day fixed. */
+  leftOn: string | null;
+  isCurrent: boolean;
+  exit: EmploymentPeriodExit | null;
+  /** Set on an earlier period: when they came back, and who brought them back. */
+  rejoin: { on: string; at: Date; byName: string | null } | null;
+}

@@ -123,18 +123,28 @@ export const sumEntriesQuery = (
   financialYear: string,
   entryTypes: readonly LeaveLedgerEntryType[],
   throughMonth?: string,
-) => ({
-  query: `
+  fromMonth?: string,
+) => {
+  const params: unknown[] = [userId, leaveCategory, financialYear, entryTypes];
+  const through = throughMonth
+    ? `AND ("periodMonth" IS NULL OR "periodMonth" <= $${params.push(`${throughMonth}-01`)}::date)`
+    : '';
+  // From the joining month: credits of an earlier stint (the employee rejoined) do not count.
+  const from = fromMonth
+    ? `AND ("periodMonth" IS NULL OR "periodMonth" >= $${params.push(`${fromMonth}-01`)}::date)`
+    : '';
+  return {
+    query: `
     SELECT COALESCE(SUM(days), 0)::numeric AS total
       FROM leave_ledger_entries
      WHERE "userId" = $1 AND "leaveCategory" = $2 AND "financialYear" = $3
        AND "entryType" = ANY($4) AND "deletedAt" IS NULL
-       ${throughMonth ? `AND ("periodMonth" IS NULL OR "periodMonth" <= $5::date)` : ''}
+       ${through}
+       ${from}
   `,
-  params: throughMonth
-    ? [userId, leaveCategory, financialYear, entryTypes, `${throughMonth}-01`]
-    : [userId, leaveCategory, financialYear, entryTypes],
-});
+    params,
+  };
+};
 
 /** Employees whose leave accrues: active EMPLOYEE / DRIVER, as the old cron picked them. */
 export const getAccrualUsersQuery = (userIds?: string[]) => ({

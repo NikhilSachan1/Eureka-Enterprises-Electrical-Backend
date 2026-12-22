@@ -19,6 +19,7 @@ import {
   BulkDeleteUserDto,
   CreateEmployeeWithSalaryDto,
   GetUsersDto,
+  RejoinEmployeeDto,
   ResendPasswordLinkDto,
   UpdateUserDto,
 } from './dto';
@@ -344,6 +345,24 @@ export class UserController {
     },
   ) {
     return await this.userService.updateEmployee(id, updatedUser, files, userId);
+  }
+
+  @Get(':id/employment-history')
+  @RequiredPermission('employee.view-list')
+  @ApiOperation({ summary: 'Every time the employee worked here: joined, left, how, rejoined' })
+  async employmentHistory(@Param('id', ParseUUIDPipe) id: string) {
+    return await this.userService.employmentHistory(id);
+  }
+
+  @Post(':id/rejoin')
+  @RequiredPermission('employee.change-status')
+  @ApiOperation({ summary: 'Bring an archived employee back, from a new joining date' })
+  async rejoin(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Request() { user: { id: userId } }: { user: { id: string } },
+    @Body() dto: RejoinEmployeeDto,
+  ) {
+    return await this.userService.rejoin(id, dto, userId);
   }
 
   @Post('resend-password-link')

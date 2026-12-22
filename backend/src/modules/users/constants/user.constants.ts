@@ -55,6 +55,17 @@ export const USERS_ERRORS = {
     'User has pending fuel expense claims. Approve or reject them before deleting.',
   USER_HAS_PENDING_ATTENDANCE:
     'User has pending attendance records awaiting approval. Clear them before deleting.',
+  USER_ARCHIVE_VIA_EXIT:
+    'An employee leaves through a resignation or a termination. Closing their Full and Final archives them.',
+  USER_USE_REJOIN: 'Use Rejoin to bring this employee back, with their new joining date.',
+  REJOIN_NOT_EMPLOYEE: 'Only an employee can rejoin.',
+  REJOIN_INVALID_DATE: 'Enter the joining date as YYYY-MM-DD.',
+  USER_HAS_OPEN_EXIT_DELETE:
+    'Their resignation or full and final is still running. Close or cancel it before deleting.',
+  REJOIN_IN_FUTURE: 'The joining date cannot be after today.',
+  REJOIN_BEFORE_LAST_DAY: 'The new joining date must be after their last working day ({date}).',
+  REJOIN_BEFORE_OLD_JOINING:
+    'The new joining date must be after their earlier joining date ({date}).',
   USER_HAS_ACTIVE_ASSOCIATIONS:
     'Cannot delete user. Resolve the following before deleting: {issues}',
   USER_HAS_ACTIVE_ASSOCIATIONS_ARCHIVE:
@@ -97,6 +108,10 @@ export const USERS_RESPONSES = {
     'Bulk delete processed for {length} users. Success: {success}, Failed: {error}',
   USER_DELETE_SUCCESS: 'User deleted successfully.',
   PASSWORD_LINK_RESENT: 'Password reset links generated successfully.',
+  REJOINED: 'Employee rejoined. Set their salary structure if it changed.',
+  ACTIVE_SETTLEMENT_OPEN:
+    'Employee is active again. Their full and final is still open and goes on from where it was.',
+  REJOIN_NOTE: 'Joined again from {date}',
 };
 
 export enum UserSortFields {

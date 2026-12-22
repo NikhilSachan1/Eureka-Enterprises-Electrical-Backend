@@ -255,6 +255,7 @@ export class LeaveAccrualService {
         financialYear,
         SETTLED_ENTRY_TYPES,
         throughMonth,
+        windowStart,
       );
       let target = this.wholeDays(this.totalEarned(months));
       let diff = this.ledger.round(target - credited);
@@ -358,6 +359,7 @@ export class LeaveAccrualService {
         financialYear,
         SETTLED_ENTRY_TYPES,
         exitMonth,
+        windowStart,
       );
       const pending = this.ledger.round(this.wholeDays(this.totalEarned(months)) - credited);
       // Every entry counts: credits are positive, leave taken is negative.
@@ -562,7 +564,14 @@ export class LeaveAccrualService {
     if (days <= 0) return false;
 
     try {
-      await this.ledger.inTransaction(entityManager, (em) =>
+      // Inside the caller's transaction it runs under a savepoint: a duplicate advance then only
+      // undoes this insert. Without it Postgres aborts the whole transaction and its commit
+      // quietly rolls everything back (a rejoin in the same year looked saved but was not).
+      const run = (work: (em: EntityManager) => Promise<unknown>) =>
+        entityManager
+          ? entityManager.transaction(work)
+          : this.ledger.inTransaction(undefined, work);
+      await run((em) =>
         this.ledger.post(
           {
             userId,
@@ -831,8 +840,9 @@ export class LeaveAccrualService {
     financialYear: string,
     types: readonly LeaveLedgerEntryType[],
     throughMonth?: string,
+    fromMonth?: string,
   ): Promise<number> {
-    const q = sumEntriesQuery(userId, category, financialYear, types, throughMonth);
+    const q = sumEntriesQuery(userId, category, financialYear, types, throughMonth, fromMonth);
     const [{ total }] = await em.query(q.query, q.params);
     return this.ledger.round(Number(total) || 0);
   }

@@ -159,8 +159,10 @@ export class FinalSettlementService {
 
   /** The employee's own settlement, live while it is open; null when there is none. */
   async ownOf(userId: string): Promise<OwnSettlementView | null> {
+    // The latest: one who rejoined and left again has the closed one of the first exit too.
     const settlement = await this.repository.findOne({
       where: { userId, status: Not(FinalSettlementStatus.CANCELLED) },
+      order: { createdAt: 'DESC' },
     });
     if (!settlement) return null;
     const { status } = settlement;
@@ -251,8 +253,9 @@ export class FinalSettlementService {
    */
   async syncWithResignation(userId: string, actorId: string): Promise<string | null> {
     try {
+      // Only an open draft follows; a closed one belongs to an exit that already ended.
       const live = await this.repository.findOne({
-        where: { userId, status: Not(FinalSettlementStatus.CANCELLED) },
+        where: { userId, status: FinalSettlementStatus.DRAFT },
       });
       if (live) await this.followExit(live, actorId);
       else await this.start({ userId }, actorId);

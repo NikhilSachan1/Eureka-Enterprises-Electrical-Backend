@@ -18,6 +18,8 @@ export enum ResignationStatus {
   WITHDRAWN = 'WITHDRAWN',
   /** HR cancelled an accepted resignation: the employee stays. */
   CANCELLED = 'CANCELLED',
+  /** The employee left and was later made active again; the exit stays as history. */
+  REJOINED = 'REJOINED',
 }
 
 export const LIVE_RESIGNATION_STATUSES: readonly ResignationStatus[] = [
@@ -37,6 +39,8 @@ export enum ResignationEventKind {
   /** HR changed the last working day or the notice decision after accepting. */
   CHANGED = 'CHANGED',
   CANCELLED = 'CANCELLED',
+  /** HR made the employee active again after they left. */
+  REJOINED = 'REJOINED',
 }
 
 export enum ResignationReason {
