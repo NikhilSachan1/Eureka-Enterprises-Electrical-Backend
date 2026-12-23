@@ -44,8 +44,17 @@ const signedTransferSql = (bt = 'bt'): string =>
   `(CASE WHEN ${transferSettlesSql(bt)} THEN 1 ELSE -1 END) * ${bt}."transferAmount"`;
 
 /**
+ * SQL: advance adjusted against invoice `i` — vendor advance (already paid by bank) set off
+ * against the invoice. Only approved, live vendor invoices; nothing on the sales side.
+ */
+const invoiceAdvanceAdjustedSql = (i: string): string => `
+  (CASE WHEN ${i}."partyType" = 'PURCHASE' AND ${i}."approvalStatus" = 'APPROVED' AND ${i}."deletedAt" IS NULL
+        THEN COALESCE(${i}."advanceSettledAmount", 0) ELSE 0 END)`;
+
+/**
  * SQL: the part of what came in / went out against invoice `i` (vendor `v`, may be null) that is
- * revenue / cost. `regular` is the regular bank money against it, `gstPaid` the GST transfers.
+ * revenue / cost. `regular` is the regular bank money against it, `gstPaid` the GST transfers;
+ * advance adjusted against the invoice counts like a payment (that advance was paid by bank).
  * GST comes off first, in full: until the invoice's whole GST is covered nothing counts, and every
  * rupee after that counts in full. E.g. a ₹20,000 invoice with ₹10,000 GST — the first ₹10,000
  * received counts ₹0, the next ₹10,000 counts ₹10,000.
@@ -55,9 +64,11 @@ const signedTransferSql = (bt = 'bt'): string =>
  */
 const invoiceCountedSql = (i: string, v: string, regular: string, gstPaid: string): string => `
   CASE
-    WHEN ${v}."vendorType" = 'FREELANCER' THEN ${regular} + ${gstPaid}
-    WHEN ${i}."isGstHold" THEN ${regular}
-    ELSE GREATEST(0, ${regular} - COALESCE(${i}."gstAmount", 0))
+    WHEN ${v}."vendorType" = 'FREELANCER' THEN ${regular} + ${gstPaid} + ${invoiceAdvanceAdjustedSql(
+  i,
+)}
+    WHEN ${i}."isGstHold" THEN ${regular} + ${invoiceAdvanceAdjustedSql(i)}
+    ELSE GREATEST(0, ${regular} + ${invoiceAdvanceAdjustedSql(i)} - COALESCE(${i}."gstAmount", 0))
   END`;
 
 /**
@@ -65,9 +76,11 @@ const invoiceCountedSql = (i: string, v: string, regular: string, gstPaid: strin
  *  - revenue            — received from the contractor, invoice GST taken off first (TDS never
  *                         reaches the bank, so it is not in here)
  *  - salesReceived      — the same receipts as they are in the bank, GST included
- *  - vendorInvoiceCost  — paid to vendors against invoices, invoice GST taken off first
- *  - vendorAdvanceNet   — advance paid to vendors less refunds received back (whole amounts, an
- *                         advance has no GST split)
+ *  - vendorInvoiceCost  — paid to vendors against invoices, by bank or by adjusting an advance,
+ *                         invoice GST taken off first
+ *  - vendorAdvanceNet   — advance paid to vendors not yet adjusted against an invoice: paid less
+ *                         adjusted less refunds received back (whole amounts, an advance has no
+ *                         GST split)
  *  - vendorPaid / vendorAdvancePaid / vendorRefunded — as they are in the bank
  */
 export const getSitesBankFlowQuery = (siteIds: string[]) => ({
@@ -95,18 +108,28 @@ export const getSitesBankFlowQuery = (siteIds: string[]) => ({
       WHERE invoice_id IS NOT NULL
       GROUP BY invoice_id
     ), invoice_counted AS (
+      -- Invoices with bank money against them, or settled (in part) by an advance.
       SELECT
         i."siteId",
         i."partyType",
-        ${invoiceCountedSql('i', 'v', 'pi.regular', 'pi.gst_paid')} AS counted
-      FROM per_invoice pi
-      JOIN site_invoices i ON i.id = pi.invoice_id
-      LEFT JOIN vendors v  ON v.id = i."vendorId"
+        ${invoiceAdvanceAdjustedSql('i')} AS adjusted,
+        ${invoiceCountedSql(
+          'i',
+          'v',
+          'COALESCE(pi.regular, 0)',
+          'COALESCE(pi.gst_paid, 0)',
+        )} AS counted
+      FROM site_invoices i
+      LEFT JOIN per_invoice pi ON pi.invoice_id = i.id
+      LEFT JOIN vendors v      ON v.id = i."vendorId"
+      WHERE i."siteId" = ANY($1::uuid[])
+        AND (pi.invoice_id IS NOT NULL OR ${invoiceAdvanceAdjustedSql('i')} <> 0)
     ), by_invoice AS (
       SELECT
         "siteId",
         COALESCE(SUM(counted) FILTER (WHERE "partyType" = 'SALE'), 0)     AS revenue,
-        COALESCE(SUM(counted) FILTER (WHERE "partyType" = 'PURCHASE'), 0) AS vendor_invoice_cost
+        COALESCE(SUM(counted) FILTER (WHERE "partyType" = 'PURCHASE'), 0) AS vendor_invoice_cost,
+        COALESCE(SUM(adjusted), 0)                                        AS advance_adjusted
       FROM invoice_counted
       GROUP BY "siteId"
     ), by_move AS (
@@ -126,15 +149,16 @@ export const getSitesBankFlowQuery = (siteIds: string[]) => ({
     )
     SELECT
       m."siteId",
-      (COALESCE(b.revenue, 0) + m.sales_other)::numeric   AS revenue,
-      m.sales_received::numeric                          AS "salesReceived",
-      m.receipt_count::int                               AS "receiptCount",
-      COALESCE(b.vendor_invoice_cost, 0)::numeric        AS "vendorInvoiceCost",
-      m.vendor_advance_net::numeric                      AS "vendorAdvanceNet",
-      m.vendor_paid::numeric                             AS "vendorPaid",
-      m.vendor_advance_paid::numeric                     AS "vendorAdvancePaid",
-      m.vendor_refunded::numeric                         AS "vendorRefunded",
-      m.payment_count::int                               AS "paymentCount"
+      (COALESCE(b.revenue, 0) + m.sales_other)::numeric                     AS revenue,
+      m.sales_received::numeric                                            AS "salesReceived",
+      m.receipt_count::int                                                 AS "receiptCount",
+      COALESCE(b.vendor_invoice_cost, 0)::numeric                          AS "vendorInvoiceCost",
+      -- The adjusted part of the advance is counted on its invoice instead.
+      (m.vendor_advance_net - COALESCE(b.advance_adjusted, 0))::numeric    AS "vendorAdvanceNet",
+      m.vendor_paid::numeric                                               AS "vendorPaid",
+      m.vendor_advance_paid::numeric                                       AS "vendorAdvancePaid",
+      m.vendor_refunded::numeric                                           AS "vendorRefunded",
+      m.payment_count::int                                                 AS "paymentCount"
     FROM by_move m
     LEFT JOIN by_invoice b ON b."siteId" = m."siteId"
   `,

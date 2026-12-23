@@ -1171,7 +1171,8 @@ export class AnalyticsService {
    *    invoice's whole GST is covered (output GST goes to the government, input GST comes back as
    *    credit). A freelancer (non-GST-registered) vendor's GST gives no credit, so it stays in
    *    vendor cost.
-   *    An advance has no GST split, so its whole amount is cost.
+   *  - Advance adjusted against an invoice counts on that invoice, like a payment. Advance not yet
+   *    adjusted has no GST split, so its whole amount is cost (vendor advance).
    *  - Invoices, receivable / payable and the GST position are shown for information only.
    *  - Employee cost is payroll at company cost (gross − LOP + employer PF), pro-rated to the site.
    */
@@ -1347,7 +1348,8 @@ export class AnalyticsService {
       const revenue = round2(num(flow.revenue));
       const salesBankReceived = round2(num(flow.salesReceived));
       const vendorInvoiceCost = round2(num(flow.vendorInvoiceCost));
-      // Advance is cost the day it leaves the bank; a refund received back takes it off again.
+      // Advance not yet adjusted against an invoice (the adjusted part is on its invoice), less
+      // refunds received back.
       const vendorAdvanceCost = round2(num(flow.vendorAdvanceNet));
       const vendorPaid = round2(num(flow.vendorPaid));
       const vendorRefunded = round2(num(flow.vendorRefunded));
@@ -1449,9 +1451,9 @@ export class AnalyticsService {
           projectCost: {
             /** vendorInvoiceCost + vendorAdvanceCost. */
             vendorCost,
-            /** Paid to vendors against invoices, invoice GST taken off first. */
+            /** Paid to vendors against invoices (bank or adjusted advance), GST off first. */
             vendorInvoiceCost,
-            /** Advance paid to vendors less refunds received back (whole amounts). */
+            /** Advance paid not yet adjusted against an invoice, less refunds (whole amounts). */
             vendorAdvanceCost,
             employeeCost: totalEmployeeCost,
             operationalExpense: totalOperationalExpense,
