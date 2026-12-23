@@ -223,16 +223,21 @@ export const CANDIDATE_PROFILE_LIMITS = {
   PINCODE_PATTERN: /^[1-9]\d{5}$/,
 } as const;
 
-/** The same formats add-employee accepts. */
+/**
+ * ID numbers: only the type (digits, or letters and digits) and the length are checked,
+ * never the format inside, so a real number in an unusual shape still goes through.
+ */
 export const CANDIDATE_ID_PATTERNS = {
   AADHAR: /^\d{12}$/,
-  PAN: /^[A-Z]{5}\d{4}[A-Z]$/,
+  PAN: /^[A-Z0-9]{10}$/,
   PASSPORT: /^[A-Z0-9]{8}$/,
-  DRIVING_LICENSE: /^[A-Z0-9]{16}$/,
+  /** Most licences have 15 characters once spaces and hyphens are taken out, older ones 16. */
+  DRIVING_LICENSE: /^[A-Z0-9]{15,16}$/,
   ESIC: /^\d{10}$/,
   UAN: /^\d{12}$/,
   ACCOUNT_NUMBER: /^\d{9,18}$/,
-  IFSC: /^[A-Z]{4}0[A-Z0-9]{6}$/,
+  /** Only the length is checked: 11 letters or digits, in any order. */
+  IFSC: /^[A-Z0-9]{11}$/,
   HOLDER_NAME: /^[A-Za-z][A-Za-z .]*$/,
 } as const;
 
@@ -263,12 +268,12 @@ export const CANDIDATE_PROFILE_ERRORS = {
     `You can upload up to ${max} files for ${label}. Delete one first.`,
   DOCUMENT_NOT_FOUND: 'Document not found.',
   AADHAR: 'Enter your 12-digit Aadhaar number.',
-  PAN: 'Enter a valid PAN, like ABCDE1234F.',
+  PAN: 'A PAN has 10 letters and digits.',
   PASSPORT: 'A passport number has 8 letters and digits.',
-  DRIVING_LICENSE: 'A driving licence number has 16 letters and digits.',
+  DRIVING_LICENSE: 'A driving licence number has 15 or 16 letters and digits.',
   ESIC: 'An ESIC number has 10 digits.',
   UAN: 'A UAN has 12 digits.',
   ACCOUNT_NUMBER: 'An account number has 9 to 18 digits.',
-  IFSC: 'Enter a valid IFSC, like SBIN0001234.',
+  IFSC: 'An IFSC has 11 letters and digits.',
   HOLDER_NAME: 'Use letters and spaces only.',
 } as const;
