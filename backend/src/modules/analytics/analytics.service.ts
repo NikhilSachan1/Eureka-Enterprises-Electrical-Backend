@@ -1175,6 +1175,9 @@ export class AnalyticsService {
    *    adjusted has no GST split, so its whole amount is cost (vendor advance).
    *  - Invoices, receivable / payable and the GST position are shown for information only.
    *  - Employee cost is payroll at company cost (gross − LOP + employer PF), pro-rated to the site.
+   *  - Site expenses and fuel count as money given to site staff (expense settlement payments,
+   *    fuel credits and company petro card fills), not as money spent. What was spent, by
+   *    category / vehicle, and what is still with the staff are shown for information.
    */
   async getSiteFinancialDetail(siteId: string, startDate?: string, endDate?: string) {
     try {
@@ -1191,6 +1194,7 @@ export class AnalyticsService {
         fuelByEmployeeResult,
         transferredAdvanceResult,
         bankFlowResult,
+        staffMoneyResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
@@ -1206,6 +1210,7 @@ export class AnalyticsService {
         this.executeQuery(queries.getFuelExpenseByEmployeeQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId)),
         this.executeQuery(queries.getSitesBankFlowQuery([siteId])),
+        this.executeQuery(queries.getSitesStaffMoneyQuery([siteId], startDate, endDate)),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1325,7 +1330,31 @@ export class AnalyticsService {
         vehicleNumber: r.vehicleNumber as string,
         expenseAmount: num(r.expenseAmount),
       }));
-      const totalOperationalExpense = round2(totalRegularExpense + totalFuelExpense);
+
+      // ── Money given to site staff: this is what counts in the P&L ──────────────────────────
+      const staffMoney = staffMoneyResult.map((r: any) => {
+        const expenseGiven = round2(num(r.expenseGiven));
+        const expenseSpent = round2(num(r.expenseSpent));
+        const fuelGiven = round2(num(r.fuelGiven));
+        const fuelSpent = round2(num(r.fuelSpent));
+        return {
+          employeeName: r.employeeName as string,
+          employeeCode: r.employeeCode as string,
+          expenseGiven,
+          expenseSpent,
+          fuelGiven,
+          fuelSpent,
+          /** Given − spent: still with the employee (negative: we still owe them). */
+          balance: round2(expenseGiven + fuelGiven - expenseSpent - fuelSpent),
+        };
+      });
+      const staffSum = (key: 'expenseGiven' | 'expenseSpent' | 'fuelGiven' | 'fuelSpent') =>
+        round2(staffMoney.reduce((total, row) => total + row[key], 0));
+      const expenseGiven = staffSum('expenseGiven');
+      const fuelGiven = staffSum('fuelGiven');
+      const totalGiven = round2(expenseGiven + fuelGiven);
+      const totalSpent = round2(totalRegularExpense + totalFuelExpense);
+      const totalOperationalExpense = totalGiven;
 
       // ── Payments: what moves through the bank ────────────────────────────────────────────────
       const salesNetReceivable = sum(saleInvoices, 'netAmount');
@@ -1409,14 +1438,27 @@ export class AnalyticsService {
             employeeWiseSummary: employeeCostWise,
           },
           operationalExpense: {
+            /** Money given to site staff for expenses and fuel — what counts in the P&L. */
             totalOperationalExpense,
+            totalGiven,
+            /** Approved expenses and fuel fills (information). */
+            totalSpent,
+            /** Given − spent: still with site staff (negative: we still owe them). */
+            balanceWithStaff: round2(totalGiven - totalSpent),
+            staffWiseSummary: staffMoney,
             regularExpense: {
+              /** Spent (approved expenses). */
               totalRegularExpense,
+              /** Given: settlement payments to site staff. */
+              totalGiven: expenseGiven,
               employeeWiseSummary: regularExpenseByEmpCat,
               categoryWiseSummary: regularExpenseByCategory,
             },
             fuelExpense: {
+              /** Spent (approved fuel fills). */
               totalFuelExpense,
+              /** Given: fuel credits plus fills on the company petro card. */
+              totalGiven: fuelGiven,
               employeeWiseSummary: fuelByEmployee,
             },
           },
@@ -1456,7 +1498,10 @@ export class AnalyticsService {
             /** Advance paid not yet adjusted against an invoice, less refunds (whole amounts). */
             vendorAdvanceCost,
             employeeCost: totalEmployeeCost,
+            /** expenseCost + fuelCost: money given to site staff. */
             operationalExpense: totalOperationalExpense,
+            expenseCost: expenseGiven,
+            fuelCost: fuelGiven,
             totalProjectCost,
           },
           gstSummary: {
@@ -1508,17 +1553,16 @@ export class AnalyticsService {
   /**
    * P&L summary for many projects at once (project list). Set-based queries for all sites, same
    * basis as getSiteFinancialDetail with no date filter: revenue and vendor cost from bank money
-   * with GST taken out (freelancer GST stays in cost), payroll at company cost, site expenses and
-   * fuel.
+   * with GST taken out (freelancer GST stays in cost), payroll at company cost, and money given to
+   * site staff for expenses and fuel.
    */
   async getSitesProfitabilitySummary(siteIds: string[]) {
     const ids = [...new Set(siteIds)];
-    const [bankRows, invoiceRows, payrollRows, expenseRows, fuelRows] = await Promise.all([
+    const [bankRows, invoiceRows, payrollRows, staffRows] = await Promise.all([
       this.executeQuery(queries.getSitesBankFlowQuery(ids)),
       this.executeQuery(queries.getSitesInvoiceSummaryQuery(ids)),
       this.executeQuery(queries.getSitesPayrollSummaryQuery(ids)),
-      this.executeQuery(queries.getSitesExpenseSummaryQuery(ids)),
-      this.executeQuery(queries.getSitesFuelSummaryQuery(ids)),
+      this.executeQuery(queries.getSitesStaffMoneyQuery(ids)),
     ]);
 
     const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1528,8 +1572,14 @@ export class AnalyticsService {
     const bank = bySite(bankRows);
     const invoices = bySite(invoiceRows);
     const payroll = bySite(payrollRows);
-    const expenses = bySite(expenseRows);
-    const fuel = bySite(fuelRows);
+    // Money given to site staff for expenses and fuel, per site.
+    const staffGiven = new Map<string, number>();
+    for (const row of staffRows) {
+      staffGiven.set(
+        row.siteId,
+        (staffGiven.get(row.siteId) ?? 0) + num(row.expenseGiven) + num(row.fuelGiven),
+      );
+    }
 
     return {
       items: ids.map((siteId) => {
@@ -1538,9 +1588,7 @@ export class AnalyticsService {
         const revenue = round2(num(flow?.revenue));
         const vendorCost = round2(num(flow?.vendorInvoiceCost) + num(flow?.vendorAdvanceNet));
         const employeeCost = round2(num(payroll.get(siteId)?.total));
-        const operationalExpense = round2(
-          num(expenses.get(siteId)?.total) + num(fuel.get(siteId)?.total),
-        );
+        const operationalExpense = round2(staffGiven.get(siteId) ?? 0);
         const totalProjectCost = round2(vendorCost + employeeCost + operationalExpense);
         const netProfit = round2(revenue - totalProjectCost);
         return {

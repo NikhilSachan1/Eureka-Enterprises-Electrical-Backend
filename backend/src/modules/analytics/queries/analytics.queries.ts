@@ -2330,6 +2330,102 @@ export const getOpExpenseByCategoryQuery = (
   };
 };
 
+// ── Money given to site staff vs spent (expense & fuel) ─────────────────────
+//
+// Expense and fuel count in the P&L as money GIVEN, not as money spent:
+//  - Expense given: approved `settlement` credits — money actually paid to the employee (cash /
+//    NEFT / UPI). System allowances (fooding) and penalties are not money given.
+//  - Fuel given: approved fuel credits, plus fuel filled on the company petro card (paid by the
+//    company directly).
+//  - Spent: approved expense debits (payroll items and asset recovery left out) and approved fuel
+//    fills — shown as information, with what is still with the employee.
+// A row belongs to a site when tagged to it, or when the employee was allocated there on its date.
+
+const expenseGivenSql = (e: string) =>
+  `(${e}."transactionType" = 'credit' AND LOWER(COALESCE(${e}.category, '')) = 'settlement')`;
+// On the `e` alias, like EXCLUDED_EXPENSE_CATEGORIES_SQL.
+const EXPENSE_SPENT_SQL = `(e."transactionType" = 'debit' ${EXCLUDED_EXPENSE_CATEGORIES_SQL})`;
+const fuelGivenSql = (f: string) =>
+  `(${f}."transactionType" = 'credit' OR (${f}."transactionType" = 'debit' AND LOWER(COALESCE(${f}."paymentMode", '')) = 'petro_card'))`;
+const fuelSpentSql = (f: string) => `(${f}."transactionType" = 'debit')`;
+
+const onSiteSql = (row: string, dateCol: string, site: string) => `
+  EXISTS (
+    SELECT 1 FROM site_allocations sa
+    WHERE sa."userId" = ${row}."userId"
+      AND sa."siteId" = ${site}
+      AND sa."deletedAt" IS NULL
+      AND ${row}."${dateCol}"::date >= sa."allocatedAt"
+      AND (sa."deallocatedAt" IS NULL OR ${row}."${dateCol}"::date <= sa."deallocatedAt")
+  )`;
+
+/**
+ * Per site and employee: expense / fuel money given and spent. Dates (optional) filter on the
+ * expense date / fill date.
+ */
+export const getSitesStaffMoneyQuery = (
+  siteIds: string[],
+  startDate?: string | null,
+  endDate?: string | null,
+) => {
+  const params: any[] = [siteIds];
+  const expenseDateFilter = buildExpenseDateFilter(params, startDate, endDate);
+  const fuelDateFilter = buildFuelDateFilter(params, startDate, endDate);
+  return {
+    query: `
+      WITH exp AS (
+        SELECT
+          s.id as site_id,
+          e."userId",
+          SUM(CASE WHEN ${expenseGivenSql('e')} THEN e.amount ELSE 0 END) as given,
+          SUM(CASE WHEN ${EXPENSE_SPENT_SQL} THEN e.amount ELSE 0 END) as spent
+        FROM unnest($1::uuid[]) AS s(id)
+        JOIN expenses e
+          ON e."deletedAt" IS NULL
+         AND e."approvalStatus" = 'approved'
+         AND e."isActive" = true
+         AND (${expenseGivenSql('e')} OR ${EXPENSE_SPENT_SQL})
+         ${expenseDateFilter}
+         AND (e."siteId" = s.id OR ${onSiteSql('e', 'expenseDate', 's.id')})
+        GROUP BY s.id, e."userId"
+      ),
+      fuel AS (
+        SELECT
+          s.id as site_id,
+          fe."userId",
+          SUM(CASE WHEN ${fuelGivenSql('fe')} THEN fe."fuelAmount" ELSE 0 END) as given,
+          SUM(CASE WHEN ${fuelSpentSql('fe')} THEN fe."fuelAmount" ELSE 0 END) as spent
+        FROM unnest($1::uuid[]) AS s(id)
+        JOIN fuel_expenses fe
+          ON fe."deletedAt" IS NULL
+         AND fe."approvalStatus" = 'approved'
+         AND fe."isActive" = true
+         ${fuelDateFilter}
+         AND ${onSiteSql('fe', 'fillDate', 's.id')}
+        GROUP BY s.id, fe."userId"
+      )
+      SELECT
+        COALESCE(exp.site_id, fuel.site_id)               as "siteId",
+        COALESCE(
+          NULLIF(TRIM(COALESCE(u."firstName",'') || ' ' || COALESCE(u."lastName",'')), ''),
+          u."employeeId"::text
+        )                                                  as "employeeName",
+        u."employeeId"::text                               as "employeeCode",
+        COALESCE(exp.given, 0)::numeric                    as "expenseGiven",
+        COALESCE(exp.spent, 0)::numeric                    as "expenseSpent",
+        COALESCE(fuel.given, 0)::numeric                   as "fuelGiven",
+        COALESCE(fuel.spent, 0)::numeric                   as "fuelSpent"
+      FROM exp
+      FULL JOIN fuel ON fuel.site_id = exp.site_id AND fuel."userId" = exp."userId"
+      JOIN users u ON u.id = COALESCE(exp."userId", fuel."userId")
+      ORDER BY
+        COALESCE(exp.given, 0) + COALESCE(fuel.given, 0) DESC,
+        COALESCE(exp.spent, 0) + COALESCE(fuel.spent, 0) DESC
+    `,
+    params,
+  };
+};
+
 // ── Fuel Expense ─────────────────────────────────────────────────────────────
 
 /** Fuel expense total at a site (via employee allocation at fill date). */
@@ -2473,56 +2569,6 @@ export const getSitesPayrollSummaryQuery = (siteIds: string[]) => ({
       AND make_date(p.year, p.month, 1) <= COALESCE(s."endDate", CURRENT_DATE)
       AND (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date >= s."startDate"
     GROUP BY sa."siteId"
-  `,
-  params: [siteIds],
-});
-
-/** Approved site expenses: tagged to the site, or claimed by its staff while allocated there. */
-export const getSitesExpenseSummaryQuery = (siteIds: string[]) => ({
-  query: `
-    SELECT s.id as "siteId", COALESCE(SUM(e.amount), 0)::numeric as total
-    FROM unnest($1::uuid[]) AS s(id)
-    JOIN expenses e
-      ON e."deletedAt" IS NULL
-     AND e."approvalStatus" = 'approved'
-     AND e."transactionType" = 'debit'
-     AND e."isActive" = true
-     ${EXCLUDED_EXPENSE_CATEGORIES_SQL}
-     AND (
-       e."siteId" = s.id
-       OR EXISTS (
-         SELECT 1 FROM site_allocations sa2
-         WHERE sa2."userId" = e."userId"
-           AND sa2."siteId" = s.id
-           AND sa2."deletedAt" IS NULL
-           AND e."expenseDate"::date >= sa2."allocatedAt"
-           AND (sa2."deallocatedAt" IS NULL OR e."expenseDate"::date <= sa2."deallocatedAt")
-       )
-     )
-    GROUP BY s.id
-  `,
-  params: [siteIds],
-});
-
-/** Approved fuel filled by site staff while allocated to the site. */
-export const getSitesFuelSummaryQuery = (siteIds: string[]) => ({
-  query: `
-    SELECT s.id as "siteId", COALESCE(SUM(fe."fuelAmount"), 0)::numeric as total
-    FROM unnest($1::uuid[]) AS s(id)
-    JOIN fuel_expenses fe
-      ON fe."deletedAt" IS NULL
-     AND fe."approvalStatus" = 'approved'
-     AND fe."transactionType" = 'debit'
-     AND fe."isActive" = true
-     AND EXISTS (
-       SELECT 1 FROM site_allocations sa
-       WHERE sa."userId" = fe."userId"
-         AND sa."siteId" = s.id
-         AND sa."deletedAt" IS NULL
-         AND fe."fillDate"::date >= sa."allocatedAt"
-         AND (sa."deallocatedAt" IS NULL OR fe."fillDate"::date <= sa."deallocatedAt")
-     )
-    GROUP BY s.id
   `,
   params: [siteIds],
 });

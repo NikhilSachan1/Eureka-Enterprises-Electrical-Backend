@@ -41,8 +41,8 @@ export const CANDIDATE_VALIDATION = {
   PASSWORD_MAX_LENGTH: 64,
   /** At least one letter and one digit. */
   PASSWORD_PATTERN: /^(?=.*[A-Za-z])(?=.*\d).+$/,
-  /** Indian mobile number, 10 digits. */
-  PHONE_PATTERN: /^[6-9]\d{9}$/,
+  /** Mobile number: exactly 10 digits, no other format check. */
+  PHONE_PATTERN: /^\d{10}$/,
 } as const;
 
 export const CANDIDATE_OTP_EMAIL = {
@@ -74,7 +74,7 @@ export const CANDIDATE_ERRORS = {
   INVALID_SESSION: 'Your session has expired. Please sign in again.',
   NOT_FOUND: 'Candidate not found.',
   PASSWORD_PATTERN: 'Password must contain at least one letter and one number.',
-  PHONE_PATTERN: 'Enter a valid 10-digit mobile number.',
+  PHONE_PATTERN: 'Mobile number must be 10 digits.',
 } as const;
 
 export const CANDIDATE_MESSAGES = {
