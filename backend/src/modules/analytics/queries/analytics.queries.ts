@@ -27,11 +27,9 @@ const EXCLUDED_EXPENSE_CATEGORIES_SQL = `
   )
 `;
 
-// ==================== PROJECT P&L — BANK BASIS ====================
+// ==================== PROJECT P&L ====================
 //
-// Revenue and vendor cost count only money that moved through the bank (received from the
-// contractor, paid to vendors), with each invoice's GST taken off first. Invoices alone do not
-// count.
+// The P&L formula itself is in project-pnl.helper.ts. These queries give the bank side of it.
 
 /** SQL: the bank transfer (and its booking, if any) is live — not deleted or rejected. */
 const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
@@ -39,128 +37,37 @@ const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
   AND ${bt}."approvalStatus" <> 'REJECTED'
   AND (${bt}."bookPaymentId" IS NULL OR (${bp}."deletedAt" IS NULL AND ${bp}."approvalStatus" <> 'REJECTED'))`;
 
-/** SQL: transfer amount signed — the usual way for its side is plus, a vendor refund minus. */
-const signedTransferSql = (bt = 'bt'): string =>
-  `(CASE WHEN ${transferSettlesSql(bt)} THEN 1 ELSE -1 END) * ${bt}."transferAmount"`;
-
 /**
- * SQL: advance adjusted against invoice `i` — vendor advance (already paid by bank) set off
- * against the invoice. Only approved, live vendor invoices; nothing on the sales side.
- */
-const invoiceAdvanceAdjustedSql = (i: string): string => `
-  (CASE WHEN ${i}."partyType" = 'PURCHASE' AND ${i}."approvalStatus" = 'APPROVED' AND ${i}."deletedAt" IS NULL
-        THEN COALESCE(${i}."advanceSettledAmount", 0) ELSE 0 END)`;
-
-/**
- * SQL: the part of what came in / went out against invoice `i` (vendor `v`, may be null) that is
- * revenue / cost. `regular` is the regular bank money against it, `gstPaid` the GST transfers;
- * advance adjusted against the invoice counts like a payment (that advance was paid by bank).
- * GST comes off first, in full: until the invoice's whole GST is covered nothing counts, and every
- * rupee after that counts in full. E.g. a ₹20,000 invoice with ₹10,000 GST — the first ₹10,000
- * received counts ₹0, the next ₹10,000 counts ₹10,000.
- *  - Freelancer vendor: everything counts — their GST gives no input credit, so it stays cost.
- *  - GST held: the regular payments carry no GST (it moves later as a GST transfer), so they
- *    count in full and the GST transfers do not count.
- */
-const invoiceCountedSql = (i: string, v: string, regular: string, gstPaid: string): string => `
-  CASE
-    WHEN ${v}."vendorType" = 'FREELANCER' THEN ${regular} + ${gstPaid} + ${invoiceAdvanceAdjustedSql(
-  i,
-)}
-    WHEN ${i}."isGstHold" THEN ${regular} + ${invoiceAdvanceAdjustedSql(i)}
-    ELSE GREATEST(0, ${regular} + ${invoiceAdvanceAdjustedSql(i)} - COALESCE(${i}."gstAmount", 0))
-  END`;
-
-/**
- * Bank movement per site, the basis of the project P&L:
- *  - revenue            — received from the contractor, invoice GST taken off first (TDS never
- *                         reaches the bank, so it is not in here)
- *  - salesReceived      — the same receipts as they are in the bank, GST included
- *  - vendorInvoiceCost  — paid to vendors against invoices, by bank or by adjusting an advance,
- *                         invoice GST taken off first
- *  - vendorAdvanceNet   — advance paid to vendors not yet adjusted against an invoice: paid less
- *                         adjusted less refunds received back (whole amounts, an advance has no
- *                         GST split)
- *  - vendorPaid / vendorAdvancePaid / vendorRefunded — as they are in the bank
+ * Bank money per site, as it is in the bank (GST included):
+ *  - salesReceived   — received from the contractor (against invoices, GST receipts, anything)
+ *  - vendorPaid      — paid to vendors: invoice payments, GST releases and advances
+ *  - vendorRefunded  — vendor refunds received back
+ *  - vendorAdvancePaid — the advance part of vendorPaid (information)
  */
 export const getSitesBankFlowQuery = (siteIds: string[]) => ({
   query: `
-    WITH moves AS (
-      SELECT
-        bt."siteId",
-        bt."partyType",
-        bt."paymentType",
-        bt."transferAmount" AS amount,
-        ${transferSettlesSql('bt')} AS settles,
-        ${signedTransferSql('bt')} AS signed,
-        (bp."advancePaymentId" IS NOT NULL) AS is_advance,
-        COALESCE(bt."invoiceId", bp."invoiceId") AS invoice_id
-      FROM bank_transfers bt
-      LEFT JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-      WHERE bt."siteId" = ANY($1::uuid[])
-        AND ${bankTransferCountsSql('bt', 'bp')}
-    ), per_invoice AS (
-      SELECT
-        invoice_id,
-        COALESCE(SUM(signed) FILTER (WHERE "paymentType" <> 'GST'), 0) AS regular,
-        COALESCE(SUM(signed) FILTER (WHERE "paymentType" = 'GST'), 0)  AS gst_paid
-      FROM moves
-      WHERE invoice_id IS NOT NULL
-      GROUP BY invoice_id
-    ), invoice_counted AS (
-      -- Invoices with bank money against them, or settled (in part) by an advance.
-      SELECT
-        i."siteId",
-        i."partyType",
-        ${invoiceAdvanceAdjustedSql('i')} AS adjusted,
-        ${invoiceCountedSql(
-          'i',
-          'v',
-          'COALESCE(pi.regular, 0)',
-          'COALESCE(pi.gst_paid, 0)',
-        )} AS counted
-      FROM site_invoices i
-      LEFT JOIN per_invoice pi ON pi.invoice_id = i.id
-      LEFT JOIN vendors v      ON v.id = i."vendorId"
-      WHERE i."siteId" = ANY($1::uuid[])
-        AND (pi.invoice_id IS NOT NULL OR ${invoiceAdvanceAdjustedSql('i')} <> 0)
-    ), by_invoice AS (
-      SELECT
-        "siteId",
-        COALESCE(SUM(counted) FILTER (WHERE "partyType" = 'SALE'), 0)     AS revenue,
-        COALESCE(SUM(counted) FILTER (WHERE "partyType" = 'PURCHASE'), 0) AS vendor_invoice_cost,
-        COALESCE(SUM(adjusted), 0)                                        AS advance_adjusted
-      FROM invoice_counted
-      GROUP BY "siteId"
-    ), by_move AS (
-      SELECT
-        "siteId",
-        -- Money with no invoice (vendor advance, refund) counts in full.
-        COALESCE(SUM(signed) FILTER (WHERE "partyType" = 'SALE' AND invoice_id IS NULL), 0)     AS sales_other,
-        COALESCE(SUM(signed) FILTER (WHERE "partyType" = 'PURCHASE' AND invoice_id IS NULL), 0) AS vendor_advance_net,
-        COALESCE(SUM(signed) FILTER (WHERE "partyType" = 'SALE'), 0)                            AS sales_received,
-        COUNT(*) FILTER (WHERE "partyType" = 'SALE')                                            AS receipt_count,
-        COALESCE(SUM(amount) FILTER (WHERE "partyType" = 'PURCHASE' AND settles), 0)            AS vendor_paid,
-        COALESCE(SUM(amount) FILTER (WHERE "partyType" = 'PURCHASE' AND settles AND is_advance), 0) AS vendor_advance_paid,
-        COALESCE(SUM(amount) FILTER (WHERE "partyType" = 'PURCHASE' AND NOT settles), 0)        AS vendor_refunded,
-        COUNT(*) FILTER (WHERE "partyType" = 'PURCHASE')                                        AS payment_count
-      FROM moves
-      GROUP BY "siteId"
-    )
     SELECT
-      m."siteId",
-      (COALESCE(b.revenue, 0) + m.sales_other)::numeric                     AS revenue,
-      m.sales_received::numeric                                            AS "salesReceived",
-      m.receipt_count::int                                                 AS "receiptCount",
-      COALESCE(b.vendor_invoice_cost, 0)::numeric                          AS "vendorInvoiceCost",
-      -- The adjusted part of the advance is counted on its invoice instead.
-      (m.vendor_advance_net - COALESCE(b.advance_adjusted, 0))::numeric    AS "vendorAdvanceNet",
-      m.vendor_paid::numeric                                               AS "vendorPaid",
-      m.vendor_advance_paid::numeric                                       AS "vendorAdvancePaid",
-      m.vendor_refunded::numeric                                           AS "vendorRefunded",
-      m.payment_count::int                                                 AS "paymentCount"
-    FROM by_move m
-    LEFT JOIN by_invoice b ON b."siteId" = m."siteId"
+      bt."siteId",
+      COALESCE(SUM(bt."transferAmount") FILTER (
+        WHERE bt."partyType" = 'SALE' AND ${transferSettlesSql('bt')}), 0)
+      - COALESCE(SUM(bt."transferAmount") FILTER (
+        WHERE bt."partyType" = 'SALE' AND NOT ${transferSettlesSql('bt')}), 0)  AS "salesReceived",
+      COUNT(*) FILTER (WHERE bt."partyType" = 'SALE')::int                       AS "receiptCount",
+      COALESCE(SUM(bt."transferAmount") FILTER (
+        WHERE bt."partyType" = 'PURCHASE' AND ${transferSettlesSql('bt')}), 0)  AS "vendorPaid",
+      COALESCE(SUM(bt."transferAmount") FILTER (
+        WHERE bt."partyType" = 'PURCHASE' AND ${transferSettlesSql('bt')}
+          AND bp."advancePaymentId" IS NOT NULL), 0)                           AS "vendorAdvancePaid",
+      COALESCE(SUM(bt."transferAmount") FILTER (
+        WHERE bt."partyType" = 'PURCHASE' AND NOT ${transferSettlesSql(
+          'bt',
+        )}), 0) AS "vendorRefunded",
+      COUNT(*) FILTER (WHERE bt."partyType" = 'PURCHASE')::int                   AS "paymentCount"
+    FROM bank_transfers bt
+    LEFT JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+    WHERE bt."siteId" = ANY($1::uuid[])
+      AND ${bankTransferCountsSql('bt', 'bp')}
+    GROUP BY bt."siteId"
   `,
   params: [siteIds],
 });
@@ -2051,8 +1958,8 @@ export const getPurchasePOSummaryQuery = (siteId: string) => ({
 
 /**
  * Every APPROVED invoice of the site (both sides) with its tax split and what has been settled
- * against it. The service derives revenue / cost (on taxable value), receivable / payable (net of
- * TDS) and the GST position from these rows.
+ * against it. The service takes the P&L GST / TDS from these rows, and receivable / payable (net
+ * of TDS).
  *
  * Settled against an invoice:
  *  - paidAmount             — regular transfers rolled up on the invoice (`paidTotal`)
@@ -2076,13 +1983,7 @@ export const getSiteInvoiceFinancialsQuery = (siteId: string) => ({
       COALESCE(i."totalAmount", 0)::numeric             as "totalAmount",
       COALESCE(i."paidTotal", 0)::numeric               as "paidAmount",
       COALESCE(i."advanceSettledAmount", 0)::numeric    as "advanceAdjustedAmount",
-      COALESCE(gst.amount, 0)::numeric                  as "gstSettledAmount",
-      (${invoiceCountedSql(
-        'i',
-        'v',
-        'bank.regular',
-        'bank.gst_paid',
-      )})::numeric as "bankCountedAmount"
+      COALESCE(gst.amount, 0)::numeric                  as "gstSettledAmount"
     FROM site_invoices i
     JOIN purchase_orders po ON po.id = i."poId" AND po."deletedAt" IS NULL
     LEFT JOIN contractors c ON c.id = i."contractorId"
@@ -2095,20 +1996,6 @@ export const getSiteInvoiceFinancialsQuery = (siteId: string) => ({
          AND bt."paymentType" = 'GST'
          AND COALESCE(bt."invoiceId", bp."invoiceId") = i.id
     ) gst ON true
-    -- Bank money against this invoice, for the part that counts in the P&L (GST off first).
-    LEFT JOIN LATERAL (
-      SELECT
-        COALESCE(SUM(${signedTransferSql(
-          'bt',
-        )}) FILTER (WHERE bt."paymentType" <> 'GST'), 0) as regular,
-        COALESCE(SUM(${signedTransferSql(
-          'bt',
-        )}) FILTER (WHERE bt."paymentType" = 'GST'), 0)  as gst_paid
-        FROM bank_transfers bt
-        LEFT JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-       WHERE ${bankTransferCountsSql('bt', 'bp')}
-         AND COALESCE(bt."invoiceId", bp."invoiceId") = i.id
-    ) bank ON true
     WHERE i."siteId" = $1
       AND i."approvalStatus" = 'APPROVED'
       AND i."deletedAt" IS NULL
@@ -2513,19 +2400,28 @@ export const getFuelExpenseByEmployeeQuery = (
 
 // ── Project list P&L summary (many sites, set-based) ─────────────────────────
 //
-// Same figures as getSiteFinancialDetail with no date filter, for many sites in a few queries:
-// revenue / vendor cost from bank money with GST taken out (getSitesBankFlowQuery), payroll at
-// company cost pro-rated to
-// the site's dates, site expenses and fuel. Keep these in step with the single-site queries.
+// Same figures as getSiteFinancialDetail with no date filter, for many sites in a few queries
+// (bank flow, invoice GST / TDS, payroll, money given to site staff), fed into the same
+// computeProjectPnl. Keep these in step with the single-site queries.
 
-/** Approved sales invoices per site (revenue itself comes from getSitesBankFlowQuery). */
+/**
+ * Approved invoices per site: the GST and TDS figures of the P&L (same invoices as
+ * getSiteInvoiceFinancialsQuery). A freelancer vendor's GST gives no credit.
+ */
 export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
   query: `
     SELECT
       i."siteId",
-      COUNT(*) FILTER (WHERE i."partyType" = 'SALE')::int as "salesInvoiceCount"
+      COUNT(*) FILTER (WHERE i."partyType" = 'SALE')::int as "salesInvoiceCount",
+      COALESCE(SUM(i."gstAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesGst",
+      COALESCE(SUM(i."tdsAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesTds",
+      COALESCE(SUM(i."gstAmount") FILTER (
+        WHERE i."partyType" = 'PURCHASE' AND COALESCE(v."vendorType", '') <> 'FREELANCER'
+      ), 0)::numeric as "inputGstCredit",
+      COALESCE(SUM(i."tdsAmount") FILTER (WHERE i."partyType" = 'PURCHASE'), 0)::numeric as "vendorTds"
     FROM site_invoices i
     JOIN purchase_orders po ON po.id = i."poId" AND po."deletedAt" IS NULL
+    LEFT JOIN vendors v ON v.id = i."vendorId"
     WHERE i."siteId" = ANY($1::uuid[])
       AND i."approvalStatus" = 'APPROVED'
       AND i."deletedAt" IS NULL
@@ -2579,7 +2475,7 @@ export const getSitesPayrollSummaryQuery = (siteIds: string[]) => ({
  * Vendor advances on a site that have reached the vendor's bank but are not yet adjusted against
  * any invoice. Only bank-transferred money counts (a booked advance still waiting for its transfer
  * is not paid), capped at the advance amount, less what approved invoices have already consumed.
- * Information only: the P&L already counts every advance transfer as vendor cost (bank basis).
+ * Information only: the P&L already counts every advance transfer in money paid to vendors.
  */
 export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
   query: `
