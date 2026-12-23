@@ -34,6 +34,7 @@ import {
   AnalyticsPeriod,
 } from './constants/analytics.constants';
 import * as queries from './queries/analytics.queries';
+import { computeProjectPnl } from './project-pnl.helper';
 import { UtilityService } from 'src/utils/utility/utility.service';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
 
@@ -1163,21 +1164,11 @@ export class AnalyticsService {
   /**
    * Site financial detail for the profitability page.
    *
-   * Basis (every revenue / vendor cost figure can be traced to bank transfers):
-   *  - Revenue and vendor cost count only money that moved through the bank — received from the
-   *    contractor, paid to vendors (invoice payments and advances, less refunds received back).
-   *    An invoice with nothing received / paid against it adds nothing.
-   *  - GST is taken out, first and in full: money against an invoice counts only after the
-   *    invoice's whole GST is covered (output GST goes to the government, input GST comes back as
-   *    credit). A freelancer (non-GST-registered) vendor's GST gives no credit, so it stays in
-   *    vendor cost.
-   *  - Advance adjusted against an invoice counts on that invoice, like a payment. Advance not yet
-   *    adjusted has no GST split, so its whole amount is cost (vendor advance).
-   *  - Invoices, receivable / payable and the GST position are shown for information only.
-   *  - Employee cost is payroll at company cost (gross − LOP + employer PF), pro-rated to the site.
-   *  - Site expenses and fuel count as money given to site staff (expense settlement payments,
-   *    fuel credits and company petro card fills), not as money spent. What was spent, by
-   *    category / vehicle, and what is still with the staff are shown for information.
+   * P&L: see computeProjectPnl (project-pnl.helper.ts) —
+   *   net = (received in bank + contractor TDS) − (paid to vendors + salary + money given to site
+   *         staff) − (GST on sales invoices − vendor GST credit + vendor TDS).
+   * GST counts in full as soon as a sales invoice is raised. Invoices, receivable / payable, what
+   * site staff spent and vendor advance positions are shown for information.
    */
   async getSiteFinancialDetail(siteId: string, startDate?: string, endDate?: string) {
     try {
@@ -1252,8 +1243,6 @@ export class AnalyticsService {
           paidAmount,
           advanceAdjustedAmount,
           outstandingAmount: Math.max(0, round2(netAmount - paidAmount - advanceAdjustedAmount)),
-          /** Bank money against this invoice that counts in the P&L (invoice GST taken off first). */
-          countedAmount: round2(num(r.bankCountedAmount)),
           /** GST that comes back as input credit (none from a freelancer). */
           creditableGstAmount: r.partyType === 'PURCHASE' && isFreelancer ? 0 : gstAmount,
         };
@@ -1293,7 +1282,6 @@ export class AnalyticsService {
         netAmount: i.netAmount,
         settledAmount: round2(i.paidAmount + i.advanceAdjustedAmount),
         outstandingAmount: i.outstandingAmount,
-        countedAmount: i.countedAmount,
         isGstHold: i.isGstHold,
       });
 
@@ -1372,20 +1360,20 @@ export class AnalyticsService {
       const purchaseAdvanceLoss = round2(num(transferredAdvance.lossAmount));
       const purchaseAdvanceRefunded = round2(num(transferredAdvance.refundedAmount));
 
-      // ── Profitability (bank basis, GST taken out) ───────────────────────────────────────────
+      // ── Profitability ────────────────────────────────────────────────────────────────────────
       const flow = bankFlowResult[0] || {};
-      const revenue = round2(num(flow.revenue));
-      const salesBankReceived = round2(num(flow.salesReceived));
-      const vendorInvoiceCost = round2(num(flow.vendorInvoiceCost));
-      // Advance not yet adjusted against an invoice (the adjusted part is on its invoice), less
-      // refunds received back.
-      const vendorAdvanceCost = round2(num(flow.vendorAdvanceNet));
-      const vendorPaid = round2(num(flow.vendorPaid));
-      const vendorRefunded = round2(num(flow.vendorRefunded));
-      const vendorCost = round2(vendorInvoiceCost + vendorAdvanceCost);
-      const totalProjectCost = round2(vendorCost + totalEmployeeCost + totalOperationalExpense);
-      const grossProfit = round2(revenue - vendorCost);
-      const netProfit = round2(revenue - totalProjectCost);
+      const pnl = computeProjectPnl({
+        bankReceived: num(flow.salesReceived),
+        contractorTds: totalSalesTdsAmount,
+        vendorPaid: num(flow.vendorPaid),
+        vendorRefunded: num(flow.vendorRefunded),
+        employeeCost: totalEmployeeCost,
+        expenseGiven,
+        fuelGiven,
+        outputGst: totalSalesGstAmount,
+        inputGstCredit,
+        vendorTds: totalVendorTdsAmount,
+      });
 
       return {
         metaSummary: {
@@ -1487,50 +1475,16 @@ export class AnalyticsService {
         },
 
         profitabilitySummary: {
-          /** Revenue and vendor cost from bank money, GST taken out — see the method comment. */
-          basis: 'BANK_EXCLUDING_GST' as const,
-          revenue,
-          projectCost: {
-            /** vendorInvoiceCost + vendorAdvanceCost. */
-            vendorCost,
-            /** Paid to vendors against invoices (bank or adjusted advance), GST off first. */
-            vendorInvoiceCost,
-            /** Advance paid not yet adjusted against an invoice, less refunds (whole amounts). */
-            vendorAdvanceCost,
-            employeeCost: totalEmployeeCost,
-            /** expenseCost + fuelCost: money given to site staff. */
-            operationalExpense: totalOperationalExpense,
-            expenseCost: expenseGiven,
-            fuelCost: fuelGiven,
-            totalProjectCost,
-          },
-          gstSummary: {
-            outputGst: totalSalesGstAmount,
-            inputGstCredit,
-            nonCreditableGst: nonCreditableGstAmount,
-            netGstPayable: round2(totalSalesGstAmount - inputGstCredit),
-          },
-          grossProfit,
-          grossMarginPercentage: pct(grossProfit, revenue),
-          netProfit,
-          profitMarginPercentage: pct(netProfit, revenue),
-          expenseRatioPercentage: pct(totalProjectCost, revenue),
-          /** Bank money behind revenue and vendor cost, as it is in the bank (GST included). */
-          bankSummary: {
-            receivedAmount: salesBankReceived,
-            receiptCount: parseInt(flow.receiptCount ?? '0') || 0,
-            /** GST part of the receipts, kept out of revenue. */
-            receivedGstAmount: round2(salesBankReceived - revenue),
-            paidAmount: vendorPaid,
-            advancePaidAmount: round2(num(flow.vendorAdvancePaid)),
-            refundReceivedAmount: vendorRefunded,
-            paymentCount: parseInt(flow.paymentCount ?? '0') || 0,
-            /** Creditable GST part of the payments, kept out of vendor cost. */
-            paidGstAmount: round2(vendorPaid - vendorRefunded - vendorCost),
-          },
+          /** Money in − money out − govt dues: see computeProjectPnl. */
+          basis: 'CASH_WITH_GOVT_DUES' as const,
+          ...pnl,
+          receiptCount: parseInt(flow.receiptCount ?? '0') || 0,
+          paymentCount: parseInt(flow.paymentCount ?? '0') || 0,
+          /** GST on freelancer invoices: no credit, so it stays in what we paid them. */
+          nonCreditableGst: nonCreditableGstAmount,
           /**
            * Where the advance paid by bank stands now. Information only — every advance transfer
-           * is already in vendor cost:
+           * is already in money paid to vendors:
            * paidAmount − adjustedAmount − refundedAmount − lossAmount = advanceAmount.
            */
           vendorAdvance: {
@@ -1551,10 +1505,8 @@ export class AnalyticsService {
   }
 
   /**
-   * P&L summary for many projects at once (project list). Set-based queries for all sites, same
-   * basis as getSiteFinancialDetail with no date filter: revenue and vendor cost from bank money
-   * with GST taken out (freelancer GST stays in cost), payroll at company cost, and money given to
-   * site staff for expenses and fuel.
+   * P&L summary for many projects at once (project list): the same computeProjectPnl as
+   * getSiteFinancialDetail with no date filter, from set-based queries for all sites.
    */
   async getSitesProfitabilitySummary(siteIds: string[]) {
     const ids = [...new Set(siteIds)];
@@ -1566,42 +1518,44 @@ export class AnalyticsService {
     ]);
 
     const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
-    const round2 = (value: number): number => Math.round(value * 100) / 100;
     const bySite = <T extends { siteId: string }>(rows: T[]) =>
       new Map(rows.map((row) => [row.siteId, row]));
     const bank = bySite(bankRows);
     const invoices = bySite(invoiceRows);
     const payroll = bySite(payrollRows);
-    // Money given to site staff for expenses and fuel, per site.
-    const staffGiven = new Map<string, number>();
+    // Money given to site staff, per site.
+    const staff = new Map<string, { expense: number; fuel: number }>();
     for (const row of staffRows) {
-      staffGiven.set(
-        row.siteId,
-        (staffGiven.get(row.siteId) ?? 0) + num(row.expenseGiven) + num(row.fuelGiven),
-      );
+      const entry = staff.get(row.siteId) ?? { expense: 0, fuel: 0 };
+      entry.expense += num(row.expenseGiven);
+      entry.fuel += num(row.fuelGiven);
+      staff.set(row.siteId, entry);
     }
 
     return {
       items: ids.map((siteId) => {
         const inv = invoices.get(siteId);
         const flow = bank.get(siteId);
-        const revenue = round2(num(flow?.revenue));
-        const vendorCost = round2(num(flow?.vendorInvoiceCost) + num(flow?.vendorAdvanceNet));
-        const employeeCost = round2(num(payroll.get(siteId)?.total));
-        const operationalExpense = round2(staffGiven.get(siteId) ?? 0);
-        const totalProjectCost = round2(vendorCost + employeeCost + operationalExpense);
-        const netProfit = round2(revenue - totalProjectCost);
+        const pnl = computeProjectPnl({
+          bankReceived: num(flow?.salesReceived),
+          contractorTds: num(inv?.salesTds),
+          vendorPaid: num(flow?.vendorPaid),
+          vendorRefunded: num(flow?.vendorRefunded),
+          employeeCost: num(payroll.get(siteId)?.total),
+          expenseGiven: staff.get(siteId)?.expense ?? 0,
+          fuelGiven: staff.get(siteId)?.fuel ?? 0,
+          outputGst: num(inv?.salesGst),
+          inputGstCredit: num(inv?.inputGstCredit),
+          vendorTds: num(inv?.vendorTds),
+        });
         return {
           siteId,
-          revenue,
-          vendorCost,
-          employeeCost,
-          operationalExpense,
-          totalProjectCost,
-          grossProfit: round2(revenue - vendorCost),
-          netProfit,
-          profitMarginPercentage:
-            revenue > 0 ? Math.round((netProfit / revenue) * 100 * 100) / 100 : 0,
+          /** Money in: received in bank + contractor TDS. */
+          revenue: pnl.moneyIn.total,
+          /** Money out + govt dues. */
+          totalProjectCost: Math.round((pnl.moneyOut.total + pnl.govtDues.total) * 100) / 100,
+          netProfit: pnl.netProfit,
+          profitMarginPercentage: pnl.profitMarginPercentage,
           salesInvoiceCount: parseInt(inv?.salesInvoiceCount ?? '0') || 0,
         };
       }),
