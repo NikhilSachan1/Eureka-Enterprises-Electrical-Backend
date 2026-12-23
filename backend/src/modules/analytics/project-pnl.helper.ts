@@ -3,48 +3,46 @@
  *
  *   Money in   = received in bank from the contractor + TDS the contractor deducted
  *                (our credit in Form 26AS)
- *   Money out  = paid to vendors by bank (advances included, refunds taken back)
- *              + salary + money given to site staff for expenses and fuel
- *   Govt dues  = GST on our sales invoices − GST credit on vendor invoices
- *              + TDS we deducted from vendors (we deposit it)
- *   Net        = money in − money out − govt dues
+ *   Costs      = purchases at taxable value (vendor invoices before GST; the TDS we deduct is
+ *                part of it, we deposit that part with the government)
+ *              + GST on freelancer invoices (no input credit, so it is a cost)
+ *              + vendor advances written off as loss
+ *              + salary + money given to site staff for expenses and fuel (reimbursements)
+ *   Sales GST  = GST on our sales invoices, owed in full from the day an invoice is raised
+ *   Net        = money in − costs − sales GST
  *
- * GST counts in full as soon as a sales invoice is raised, whether the contractor has paid or not:
- * from that day we owe it to the government. A freelancer (not GST-registered) gives no GST
- * credit, so the GST we pay them simply stays in what we paid.
+ * Vendor GST is left out of costs because it comes back as input credit against the sales GST.
+ * A purchase counts when the vendor invoice is booked, paid or not (held GST included); an advance
+ * still lying with a vendor is not a cost until an invoice adjusts it.
  */
 export interface IProjectPnlInput {
   bankReceived: number;
   contractorTds: number;
-  vendorPaid: number;
-  vendorRefunded: number;
+  purchaseTaxable: number;
+  nonCreditableGst: number;
+  advanceLoss: number;
   employeeCost: number;
   expenseGiven: number;
   fuelGiven: number;
-  outputGst: number;
-  inputGstCredit: number;
-  vendorTds: number;
+  salesGst: number;
 }
 
 export interface IProjectPnl {
   moneyIn: { bankReceived: number; contractorTds: number; total: number };
-  moneyOut: {
-    /** Paid to vendors by bank less refunds received back. */
-    vendorPaid: number;
-    vendorRefunded: number;
+  costs: {
+    /** Vendor invoices at taxable value (before GST). */
+    purchaseTaxable: number;
+    /** GST on freelancer invoices: no credit, so it is a cost. */
+    nonCreditableGst: number;
+    /** Vendor advances written off. */
+    advanceLoss: number;
     employeeCost: number;
     expenseGiven: number;
     fuelGiven: number;
     total: number;
   };
-  govtDues: {
-    outputGst: number;
-    inputGstCredit: number;
-    /** outputGst − inputGstCredit; negative when vendor credit is more. */
-    gstPayable: number;
-    vendorTds: number;
-    total: number;
-  };
+  /** GST on our sales invoices. */
+  salesGst: number;
   netProfit: number;
   /** Net on money in. */
   profitMarginPercentage: number;
@@ -54,34 +52,32 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 export function computeProjectPnl(input: IProjectPnlInput): IProjectPnl {
   const moneyInTotal = round2(input.bankReceived + input.contractorTds);
-  const vendorPaid = round2(input.vendorPaid - input.vendorRefunded);
-  const moneyOutTotal = round2(
-    vendorPaid + input.employeeCost + input.expenseGiven + input.fuelGiven,
+  const costsTotal = round2(
+    input.purchaseTaxable +
+      input.nonCreditableGst +
+      input.advanceLoss +
+      input.employeeCost +
+      input.expenseGiven +
+      input.fuelGiven,
   );
-  const gstPayable = round2(input.outputGst - input.inputGstCredit);
-  const govtTotal = round2(gstPayable + input.vendorTds);
-  const netProfit = round2(moneyInTotal - moneyOutTotal - govtTotal);
+  const salesGst = round2(input.salesGst);
+  const netProfit = round2(moneyInTotal - costsTotal - salesGst);
   return {
     moneyIn: {
       bankReceived: round2(input.bankReceived),
       contractorTds: round2(input.contractorTds),
       total: moneyInTotal,
     },
-    moneyOut: {
-      vendorPaid,
-      vendorRefunded: round2(input.vendorRefunded),
+    costs: {
+      purchaseTaxable: round2(input.purchaseTaxable),
+      nonCreditableGst: round2(input.nonCreditableGst),
+      advanceLoss: round2(input.advanceLoss),
       employeeCost: round2(input.employeeCost),
       expenseGiven: round2(input.expenseGiven),
       fuelGiven: round2(input.fuelGiven),
-      total: moneyOutTotal,
+      total: costsTotal,
     },
-    govtDues: {
-      outputGst: round2(input.outputGst),
-      inputGstCredit: round2(input.inputGstCredit),
-      gstPayable,
-      vendorTds: round2(input.vendorTds),
-      total: govtTotal,
-    },
+    salesGst,
     netProfit,
     profitMarginPercentage:
       moneyInTotal > 0 ? Math.round((netProfit / moneyInTotal) * 100 * 100) / 100 : 0,

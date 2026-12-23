@@ -76,7 +76,7 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'P&L summary for several projects',
     description:
-      'Returns money in (received in bank + contractor TDS), cost (money paid out plus govt dues: GST on sales invoices less vendor credit, vendor TDS), net profit and margin for each requested siteId — same basis as profitability/detail with no date filter. Accepts ?siteId[]=uuid1&siteId[]=uuid2 (max 100).',
+      'Returns money in (received in bank + contractor TDS), cost (purchases at taxable value, freelancer GST, advance write-offs, salary, money given to site staff, plus GST on sales invoices), net profit and margin for each requested siteId — same basis as profitability/detail with no date filter. Accepts ?siteId[]=uuid1&siteId[]=uuid2 (max 100).',
   })
   async getSitesProfitabilitySummary(@Query() dto: GetSitesProfitabilitySummaryDto) {
     return await this.analyticsService.getSitesProfitabilitySummary(dto.siteId);
@@ -87,7 +87,7 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'Get detailed site financial summary (new format)',
     description:
-      'Returns operational expense breakdown (employee-wise, category-wise), vendor and contractor invoice summaries (PO-wise), payment summary (sales vs vendor/contractor), and profitability metrics (revenue, direct cost, profit margin, expense ratio). Net = money received in bank + contractor TDS − money paid out (vendors, salary, money given to site staff) − govt dues (GST on sales invoices less vendor GST credit, plus vendor TDS). Requires siteId.',
+      'Returns operational expense breakdown (employee-wise, category-wise), vendor and contractor invoice summaries (PO-wise), payment summary (sales vs vendor/contractor), and profitability metrics (revenue, direct cost, profit margin, expense ratio). Net = money received in bank + contractor TDS − purchases at taxable value (plus freelancer GST and advance write-offs) − salary − money given to site staff − GST on sales invoices. Requires siteId.',
   })
   async getSiteFinancialDetail(
     @Query('siteId', ParseUUIDPipe) siteId: string,

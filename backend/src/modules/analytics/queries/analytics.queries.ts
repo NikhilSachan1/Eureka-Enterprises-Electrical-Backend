@@ -39,8 +39,10 @@ const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
 
 /**
  * Bank money per site, as it is in the bank (GST included):
- *  - salesReceived   — received from the contractor (against invoices, GST receipts, anything)
+ *  - salesReceived   — received from the contractor (against invoices, GST receipts, anything):
+ *                      money in of the P&L
  *  - vendorPaid      — paid to vendors: invoice payments, GST releases and advances
+ *                      (information: vendor bills vs bank; the P&L counts purchases at taxable value)
  *  - vendorRefunded  — vendor refunds received back
  *  - vendorAdvancePaid — the advance part of vendorPaid (information)
  */
@@ -2401,12 +2403,12 @@ export const getFuelExpenseByEmployeeQuery = (
 // ── Project list P&L summary (many sites, set-based) ─────────────────────────
 //
 // Same figures as getSiteFinancialDetail with no date filter, for many sites in a few queries
-// (bank flow, invoice GST / TDS, payroll, money given to site staff), fed into the same
-// computeProjectPnl. Keep these in step with the single-site queries.
+// (bank received, invoice figures, advance losses, payroll, money given to site staff), fed into
+// the same computeProjectPnl. Keep these in step with the single-site queries.
 
 /**
- * Approved invoices per site: the GST and TDS figures of the P&L (same invoices as
- * getSiteInvoiceFinancialsQuery). A freelancer vendor's GST gives no credit.
+ * Approved invoices per site: sales GST / TDS and purchases at taxable value (same invoices as
+ * getSiteInvoiceFinancialsQuery). A freelancer vendor's GST gives no credit, so it is a cost.
  */
 export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
   query: `
@@ -2415,10 +2417,11 @@ export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
       COUNT(*) FILTER (WHERE i."partyType" = 'SALE')::int as "salesInvoiceCount",
       COALESCE(SUM(i."gstAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesGst",
       COALESCE(SUM(i."tdsAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesTds",
+      COALESCE(SUM(i."taxableAmount") FILTER (WHERE i."partyType" = 'PURCHASE'), 0)::numeric
+        as "purchaseTaxable",
       COALESCE(SUM(i."gstAmount") FILTER (
-        WHERE i."partyType" = 'PURCHASE' AND COALESCE(v."vendorType", '') <> 'FREELANCER'
-      ), 0)::numeric as "inputGstCredit",
-      COALESCE(SUM(i."tdsAmount") FILTER (WHERE i."partyType" = 'PURCHASE'), 0)::numeric as "vendorTds"
+        WHERE i."partyType" = 'PURCHASE' AND v."vendorType" = 'FREELANCER'
+      ), 0)::numeric as "nonCreditableGst"
     FROM site_invoices i
     JOIN purchase_orders po ON po.id = i."poId" AND po."deletedAt" IS NULL
     LEFT JOIN vendors v ON v.id = i."vendorId"
@@ -2426,6 +2429,19 @@ export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
       AND i."approvalStatus" = 'APPROVED'
       AND i."deletedAt" IS NULL
     GROUP BY i."siteId"
+  `,
+  params: [siteIds],
+});
+
+/** Approved vendor advance write-offs per site (same as lossAmount in getSiteTransferredAdvanceQuery). */
+export const getSitesAdvanceLossQuery = (siteIds: string[]) => ({
+  query: `
+    SELECT l."siteId", COALESCE(SUM(l.amount), 0)::numeric as "advanceLoss"
+      FROM advance_losses l
+     WHERE l."siteId" = ANY($1::uuid[])
+       AND l."deletedAt" IS NULL
+       AND l."approvalStatus" = 'APPROVED'
+     GROUP BY l."siteId"
   `,
   params: [siteIds],
 });
