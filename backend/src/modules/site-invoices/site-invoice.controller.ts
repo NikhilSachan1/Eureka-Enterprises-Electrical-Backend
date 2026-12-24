@@ -119,6 +119,105 @@ export class SiteInvoiceController {
     return await this.ledgerService.getStatement(query, PartyType.PURCHASE, userId, activeRole);
   }
 
+  @Get('ledger/contractor/statement/pdf')
+  @RequiredPermission('ledger.contractor.export')
+  @ApiOperation({
+    summary: 'Contractor account statement PDF',
+    description:
+      'Every entry of the contractor account statement for the same filters (no paging), oldest ' +
+      'first with the running Dr / Cr balance, opening, totals, closing and the authorised ' +
+      'signatory block. Sent as the response body.',
+  })
+  async getContractorStatementPdf(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetInvoiceLedgerDto,
+    @Res() res: Response,
+  ) {
+    this.sendLedgerFile(
+      res,
+      await this.ledgerService.exportStatement(
+        query,
+        PartyType.SALE,
+        LedgerExportFormat.PDF,
+        userId,
+        activeRole,
+      ),
+    );
+  }
+
+  @Get('ledger/contractor/statement/interactive')
+  @RequiredPermission('ledger.contractor.export')
+  @ApiOperation({
+    summary: 'Contractor account statement as an interactive file',
+    description:
+      'Same entries as the account statement PDF, as one HTML file that opens in any browser. ' +
+      'It filters them by financial year, quarter, date, voucher type and a search; the period ' +
+      'filters move the opening and closing. It never shows entries that were not exported.',
+  })
+  async getContractorStatementInteractive(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetInvoiceLedgerDto,
+    @Res() res: Response,
+  ) {
+    this.sendLedgerFile(
+      res,
+      await this.ledgerService.exportStatement(
+        query,
+        PartyType.SALE,
+        LedgerExportFormat.INTERACTIVE,
+        userId,
+        activeRole,
+      ),
+    );
+  }
+
+  @Get('ledger/vendor/statement/pdf')
+  @RequiredPermission('ledger.vendor.export')
+  @ApiOperation({
+    summary: 'Vendor account statement PDF',
+    description: 'Same as the contractor account statement PDF, for the vendor (PURCHASE) account.',
+  })
+  async getVendorStatementPdf(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetInvoiceLedgerDto,
+    @Res() res: Response,
+  ) {
+    this.sendLedgerFile(
+      res,
+      await this.ledgerService.exportStatement(
+        query,
+        PartyType.PURCHASE,
+        LedgerExportFormat.PDF,
+        userId,
+        activeRole,
+      ),
+    );
+  }
+
+  @Get('ledger/vendor/statement/interactive')
+  @RequiredPermission('ledger.vendor.export')
+  @ApiOperation({
+    summary: 'Vendor account statement as an interactive file',
+    description:
+      'Same as the contractor account statement interactive file, for the vendor account.',
+  })
+  async getVendorStatementInteractive(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetInvoiceLedgerDto,
+    @Res() res: Response,
+  ) {
+    this.sendLedgerFile(
+      res,
+      await this.ledgerService.exportStatement(
+        query,
+        PartyType.PURCHASE,
+        LedgerExportFormat.INTERACTIVE,
+        userId,
+        activeRole,
+      ),
+    );
+  }
+
   @Get('ledger/contractor/pdf')
   @RequiredPermission('ledger.contractor.export')
   @ApiOperation({

@@ -8,6 +8,7 @@ import { InvoiceLedgerService } from './invoice-ledger.service';
 import { PurchaseOrderModule } from '../purchase-orders/purchase-order.module';
 import { AdvancePaymentModule } from '../advance-payments/advance-payment.module';
 import { InvoiceLedgerDocumentService } from './invoice-ledger-document.service';
+import { InvoiceLedgerStatementDocumentService } from './invoice-ledger-statement-document.service';
 
 @Module({
   // AdvancePaymentModule for settlement on approval — it exports AdvancePaymentRepository for
@@ -23,6 +24,7 @@ import { InvoiceLedgerDocumentService } from './invoice-ledger-document.service'
     SiteInvoiceRepository,
     InvoiceLedgerService,
     InvoiceLedgerDocumentService,
+    InvoiceLedgerStatementDocumentService,
   ],
   exports: [SiteInvoiceService, SiteInvoiceRepository],
 })

@@ -11,6 +11,8 @@ import {
   LEDGER_AMOUNT_FIELDS as AMOUNT_FIELDS,
   LEDGER_EXPORT_MAX_ROWS,
   LEDGER_EXPORT_MESSAGES,
+  LEDGER_STATEMENT_EXPORT_MAX_ROWS,
+  LEDGER_STATEMENT_EXPORT_MESSAGES,
   LedgerExportFormat,
   LEDGER_SORT_COLUMNS,
   LEDGER_QUARTER_MONTHS,
@@ -18,6 +20,7 @@ import {
 } from './constants/invoice-ledger.constants';
 import { LedgerBalance, LedgerBalancePeriod } from './types/invoice-ledger-balance.types';
 import { InvoiceLedgerDocumentService } from './invoice-ledger-document.service';
+import { InvoiceLedgerStatementDocumentService } from './invoice-ledger-statement-document.service';
 import { LedgerPdfRow } from './types/invoice-ledger-pdf.types';
 import { LedgerStatement, LedgerStatementEntry } from './types/invoice-ledger-statement.types';
 import {
@@ -44,6 +47,7 @@ export class InvoiceLedgerService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly documentService: InvoiceLedgerDocumentService,
+    private readonly statementDocumentService: InvoiceLedgerStatementDocumentService,
   ) {}
 
   /** `partyType` comes from the route (contractor / vendor ledger), never from the query. */
@@ -393,7 +397,34 @@ export class InvoiceLedgerService {
   ): Promise<LedgerStatement> {
     const { page = DefaultPaginationValues.PAGE, pageSize = DefaultPaginationValues.PAGE_SIZE } =
       query;
-    const period = this.resolveBalancePeriod(query);
+    const siteIds = await resolveReadableSiteFilter(
+      this.dataSource,
+      userId,
+      activeRole,
+      query.siteId,
+    );
+    if (siteIds?.length === 0) return this.emptyStatement(this.resolveBalancePeriod(query));
+    return this.runStatement(
+      query,
+      partyType,
+      siteIds,
+      pageSize,
+      (page - 1) * pageSize,
+      this.statementDirection(query),
+    );
+  }
+
+  /**
+   * The account statement exported as a document: every entry of the period (no paging), oldest
+   * first so the running balance reads down the page, as a PDF or as an interactive file.
+   */
+  async exportStatement(
+    query: GetInvoiceLedgerDto,
+    partyType: PartyType,
+    format: LedgerExportFormat,
+    userId: string,
+    activeRole?: string,
+  ) {
     const siteIds = await resolveReadableSiteFilter(
       this.dataSource,
       userId,
@@ -401,17 +432,41 @@ export class InvoiceLedgerService {
       query.siteId,
     );
     if (siteIds?.length === 0) {
-      return {
-        ...period,
-        opening: 0,
-        totalIn: 0,
-        totalOut: 0,
-        closing: 0,
-        totalRecords: 0,
-        records: [],
-      };
+      throw new BadRequestException(LEDGER_STATEMENT_EXPORT_MESSAGES.NO_ROWS);
     }
 
+    // One entry past the cap tells "too many" apart from "exactly the cap".
+    const statement = await this.runStatement(
+      query,
+      partyType,
+      siteIds,
+      LEDGER_STATEMENT_EXPORT_MAX_ROWS + 1,
+      0,
+      'ASC',
+    );
+    if (!statement.records.length) {
+      throw new BadRequestException(LEDGER_STATEMENT_EXPORT_MESSAGES.NO_ROWS);
+    }
+    if (statement.records.length > LEDGER_STATEMENT_EXPORT_MAX_ROWS) {
+      throw new BadRequestException(LEDGER_STATEMENT_EXPORT_MESSAGES.TOO_MANY_ROWS);
+    }
+
+    const data = { partyType, statement, generatedAt: new Date() };
+    return format === LedgerExportFormat.INTERACTIVE
+      ? await this.statementDocumentService.generateInteractive(data)
+      : await this.statementDocumentService.generatePdf(data);
+  }
+
+  /** One slice of the account statement, with opening, totals and closing for the whole period. */
+  private async runStatement(
+    query: GetInvoiceLedgerDto,
+    partyType: PartyType,
+    siteIds: string[] | null,
+    limitRows: number,
+    offsetRows: number,
+    direction: 'ASC' | 'DESC',
+  ): Promise<LedgerStatement> {
+    const period = this.resolveBalancePeriod(query);
     const params: unknown[] = [];
     const bind = (value: unknown) => {
       params.push(value);
@@ -425,8 +480,8 @@ export class InvoiceLedgerService {
     );
     const start = `${bind(period.from)}::date`;
     const end = `${bind(period.to)}::date`;
-    const limit = bind(pageSize);
-    const offset = bind((page - 1) * pageSize);
+    const limit = bind(limitRows);
+    const offset = bind(offsetRows);
 
     const sql = invoiceLedgerStatementQuery
       .replace('{invoiceWhere}', () => invoice.join(' AND '))
@@ -436,7 +491,7 @@ export class InvoiceLedgerService {
       .replace(/{end}/g, () => end)
       .replace('{limit}', () => limit)
       .replace('{offset}', () => offset)
-      .replace(/{dir}/g, () => this.statementDirection(query));
+      .replace(/{dir}/g, () => direction);
     const [row] = await this.dataSource.query(sql, params);
 
     const opening = toAmount(row?.opening);
@@ -462,6 +517,18 @@ export class InvoiceLedgerService {
       closing: roundInr(opening + totalIn - totalOut),
       totalRecords: Number(row?.totalRecords ?? 0),
       records,
+    };
+  }
+
+  private emptyStatement(period: LedgerBalancePeriod): LedgerStatement {
+    return {
+      ...period,
+      opening: 0,
+      totalIn: 0,
+      totalOut: 0,
+      closing: 0,
+      totalRecords: 0,
+      records: [],
     };
   }
 

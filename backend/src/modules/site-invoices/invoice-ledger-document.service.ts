@@ -36,8 +36,24 @@ export class InvoiceLedgerDocumentService {
   /** Renders the PDF and returns it, ready to send to the browser. */
   async generatePdf(data: LedgerPdfData): Promise<LedgerDocumentFile> {
     const html = this.buildHtml(data, await this.logo(), false);
-    const side = this.side(data);
+    return this.renderPdf(
+      html,
+      `${this.side(data)} ledger`,
+      data.generatedAt,
+      this.fileName(data, 'pdf'),
+    );
+  }
 
+  /**
+   * Prints a ledger document (landscape A4, page numbers in the footer). Also used by the account
+   * statement export, so both exports print the same way. `label` reads e.g. "vendor ledger".
+   */
+  async renderPdf(
+    html: string,
+    label: string,
+    generatedAt: Date,
+    fileName: string,
+  ): Promise<LedgerDocumentFile> {
     let browser: Awaited<ReturnType<typeof puppeteer.launch>> | null = null;
     try {
       browser = await puppeteer.launch({
@@ -61,17 +77,17 @@ export class InvoiceLedgerDocumentService {
           printBackground: true,
           displayHeaderFooter: true,
           headerTemplate: '<div></div>',
-          footerTemplate: this.footerTemplate(data),
+          footerTemplate: this.footerTemplate(label, generatedAt),
           margin: { top: '22px', bottom: '42px', left: '22px', right: '22px' },
         }),
       );
       return {
         buffer: pdfBuffer,
-        fileName: this.fileName(data, 'pdf'),
+        fileName,
         contentType: 'application/pdf',
       };
     } catch (err) {
-      this.logger.error(`Ledger PDF generation failed (${side}): ${err}`);
+      this.logger.error(`Ledger PDF generation failed (${label}): ${err}`);
       throw err;
     } finally {
       if (browser) await browser.close();
@@ -99,7 +115,8 @@ export class InvoiceLedgerDocumentService {
     return `${this.side(data)}-ledger-${data.generatedAt.toISOString().slice(0, 10)}.${extension}`;
   }
 
-  private logo(): Promise<string | null> {
+  /** The company logo as a data URL (null when it cannot be fetched); shared with the statement. */
+  logo(): Promise<string | null> {
     return this.fetchUrlAsBase64(PAYMENT_ADVICE_COMPANY_DETAILS.LOGO_URL).catch(() => null);
   }
 
@@ -732,13 +749,13 @@ ${interactive ? `<script>${LEDGER_INTERACTIVE_SCRIPT}</script>` : ''}
 </html>`;
   }
 
-  private footerTemplate(data: LedgerPdfData): string {
+  private footerTemplate(label: string, generatedAt: Date): string {
     return `
       <div style="width:100%; font-family: Arial, Helvetica, sans-serif; font-size:7.5px; color:#9ca3af; padding:0 22px;">
         <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #e2e6ec; padding-top:4px;">
-          <span>${PAYMENT_ADVICE_COMPANY_DETAILS.NAME} · System generated ${this.side(
-      data,
-    )} ledger · Generated ${this.fmtDate(data.generatedAt)}</span>
+          <span>${PAYMENT_ADVICE_COMPANY_DETAILS.NAME} · System generated ${this.esc(
+      label,
+    )} · Generated ${this.fmtDate(generatedAt)}</span>
           <span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span>
         </div>
       </div>`;

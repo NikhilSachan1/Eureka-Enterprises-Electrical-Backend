@@ -41,6 +41,14 @@ export const LEDGER_EXPORT_MESSAGES = {
   TOO_MANY_ROWS: `More than ${LEDGER_EXPORT_MAX_ROWS} invoices match these filters. Narrow them (for example by financial year or project) and export again.`,
 } as const;
 
+/** Most account statement entries one export may hold; past this the user narrows the filters. */
+export const LEDGER_STATEMENT_EXPORT_MAX_ROWS = 5000;
+
+export const LEDGER_STATEMENT_EXPORT_MESSAGES = {
+  NO_ROWS: 'No entries in this account for these filters, so there is nothing to export.',
+  TOO_MANY_ROWS: `More than ${LEDGER_STATEMENT_EXPORT_MAX_ROWS} entries in this account for these filters. Narrow them (for example by financial year or project) and export again.`,
+} as const;
+
 /** Client sort fields → ledger CTE columns. Anything else sorts by invoice date, oldest first. */
 export const LEDGER_SORT_COLUMNS: Record<string, string> = {
   invoiceDate: '"invoiceDate"',
