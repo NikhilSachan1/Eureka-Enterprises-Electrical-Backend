@@ -1,3 +1,4 @@
+import { PartyType } from 'src/modules/common/financials/financial.constants';
 import { LedgerBalancePeriod } from './invoice-ledger-balance.types';
 
 /**
@@ -30,4 +31,36 @@ export interface LedgerStatement extends LedgerBalancePeriod {
   closing: number;
   totalRecords: number;
   records: LedgerStatementEntry[];
+}
+
+/** Everything the account statement export prints: every entry of the period, oldest first. */
+export interface LedgerStatementDocumentData {
+  partyType: PartyType;
+  statement: LedgerStatement;
+  generatedAt: Date;
+}
+
+/** One statement entry as the export draws it (debit / credit already on the party's side). */
+export interface LedgerStatementDocumentRow {
+  date: string;
+  financialYear: string;
+  quarter: string;
+  party: string;
+  particulars: string;
+  /** Lines under the particulars: a bill's basic + GST = gross, a TDS journal's rate. */
+  figures: { sign: string; label: string; amount: number }[];
+  /** Which bills / advances a payment, TDS journal or GST transfer went against. */
+  allocations: { label: string; amount: number; po: string | null }[];
+  notes: string[];
+  workspaces: { companyName: string; projectName: string; location: string }[];
+  poNumber: string | null;
+  voucherType: string;
+  voucherTone: 'bill' | 'tds' | 'payment' | 'gst';
+  voucherNo: string;
+  debit: number;
+  credit: number;
+  /** Signed balance after the entry: positive = still owed. */
+  balance: number;
+  /** Signed balance before the entry. */
+  balanceBefore: number;
 }
