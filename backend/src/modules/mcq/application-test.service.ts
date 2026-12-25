@@ -29,6 +29,8 @@ import {
   MCQ_RESPONSES,
   McqAnswerType,
   McqAutoSubmitReason,
+  McqLevel,
+  MCQ_LEVELS,
   MCQ_TAB_SWITCH_LIMIT,
   OPEN_TEST_STATUSES,
   POSTGRES_UNIQUE_VIOLATION,
@@ -163,7 +165,8 @@ export class ApplicationTestService {
     });
     if (passed > 0) throw new ConflictException(MCQ_ERRORS.TEST_ALREADY_PASSED);
 
-    const questions = await this.pickQuestions(dto.questionCount);
+    const levels = MCQ_LEVELS.filter((level) => dto.levels.includes(level));
+    const questions = await this.pickQuestions(dto.questionCount, levels);
 
     try {
       const saved = await this.repository.save(
@@ -175,12 +178,14 @@ export class ApplicationTestService {
           totalMarks,
           passMarks: dto.passMarks,
           durationMinutes: dto.durationMinutes,
+          levels,
           questions: questions.map((q) => ({
             id: q.id,
             question: q.question,
             options: q.options,
             correctIndexes: q.correctIndexes,
             explanation: q.explanation ?? null,
+            level: q.level,
           })),
           answers: {},
           status: ApplicationTestStatus.SENT,
@@ -197,12 +202,19 @@ export class ApplicationTestService {
     }
   }
 
-  /** About 75% single-answer and 25% multiple when the bank has both, shuffled together. */
-  private async pickQuestions(count: number): Promise<McqQuestionEntity[]> {
-    const { singleCount, multipleCount } = await this.questionService.bankSize();
+  /**
+   * Only from HR's levels, mixed together at random. About 75% single-answer and 25% multiple
+   * when those levels have both, shuffled together.
+   */
+  private async pickQuestions(count: number, levels: McqLevel[]): Promise<McqQuestionEntity[]> {
+    const { singleCount, multipleCount } = await this.questionService.countActive(levels);
     if (singleCount + multipleCount < count) {
       throw new BadRequestException(
-        MCQ_ERRORS.NOT_ENOUGH_QUESTIONS(count, singleCount + multipleCount),
+        MCQ_ERRORS.NOT_ENOUGH_QUESTIONS_AT_LEVELS(
+          count,
+          singleCount + multipleCount,
+          levels.map((level) => level.toLowerCase()).join(' / '),
+        ),
       );
     }
     const mix = splitQuestionCount(count, singleCount, multipleCount);
@@ -212,6 +224,7 @@ export class ApplicationTestService {
             .getRepository(McqQuestionEntity)
             .createQueryBuilder('q')
             .where('q.isActive = true')
+            .andWhere('q.level IN (:...levels)', { levels })
             .andWhere(MCQ_ANSWER_TYPE_SQL[type])
             .orderBy('RANDOM()')
             .limit(limit)
@@ -537,6 +550,7 @@ export class ApplicationTestService {
       totalMarks: test.totalMarks,
       passMarks: test.passMarks,
       durationMinutes: test.durationMinutes,
+      levels: test.levels ?? null,
       sentAt: test.sentAt,
       startedAt: test.startedAt,
       deadlineAt: test.deadlineAt,
@@ -576,6 +590,7 @@ export class ApplicationTestService {
         chosenIndexes,
         isCorrect: isExactMatch(chosenIndexes, question.correctIndexes),
         explanation: question.explanation ?? null,
+        level: question.level ?? null,
       };
     });
   }

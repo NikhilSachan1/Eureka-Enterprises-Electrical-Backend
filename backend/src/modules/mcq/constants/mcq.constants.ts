@@ -54,8 +54,46 @@ export const MCQ_CSV_COLUMNS = [
   'correct_option',
 ] as const;
 
+/** How hard a question is. HR picks one or more when sending a test. */
+export enum McqLevel {
+  BASIC = 'BASIC',
+  INTERMEDIATE = 'INTERMEDIATE',
+  ADVANCED = 'ADVANCED',
+}
+
+/** Easiest first. */
+export const MCQ_LEVELS: readonly McqLevel[] = [
+  McqLevel.BASIC,
+  McqLevel.INTERMEDIATE,
+  McqLevel.ADVANCED,
+];
+
+/** Given to a question when no level is set, and to questions added before levels existed. */
+export const MCQ_DEFAULT_LEVEL = McqLevel.BASIC;
+
+/** What the CSV level cell may say (lower-case), common misspellings included. */
+export const MCQ_CSV_LEVEL_VALUES: Record<string, McqLevel> = {
+  basic: McqLevel.BASIC,
+  b: McqLevel.BASIC,
+  intermediate: McqLevel.INTERMEDIATE,
+  intermidiate: McqLevel.INTERMEDIATE,
+  i: McqLevel.INTERMEDIATE,
+  advanced: McqLevel.ADVANCED,
+  advance: McqLevel.ADVANCED,
+  a: McqLevel.ADVANCED,
+};
+
 /** Optional column after correct_option: why the answer is correct. Files without it still import. */
 export const MCQ_CSV_EXPLANATION_COLUMN = 'explanation';
+
+/** Optional column after correct_option: Basic, Intermediate or Advanced; empty means Basic. */
+export const MCQ_CSV_LEVEL_COLUMN = 'level';
+
+/** Columns that may follow the required ones, in any order. */
+export const MCQ_CSV_OPTIONAL_COLUMNS: readonly string[] = [
+  MCQ_CSV_EXPLANATION_COLUMN,
+  MCQ_CSV_LEVEL_COLUMN,
+];
 
 /** SINGLE: one correct option. MULTIPLE: two or more ("select all that apply"). */
 export enum McqAnswerType {
@@ -157,7 +195,11 @@ export const MCQ_ERRORS = {
   CSV_EMPTY: 'The file has no questions.',
   CSV_HEADER: `The first row must be: ${MCQ_CSV_COLUMNS.join(
     ',',
-  )} (an ${MCQ_CSV_EXPLANATION_COLUMN} column may follow).`,
+  )}, optionally followed by ${MCQ_CSV_OPTIONAL_COLUMNS.join(' and ')}.`,
+  CSV_LEVEL: 'level must be Basic, Intermediate or Advanced (or left empty for Basic).',
+  INVALID_LEVEL: `Invalid level. Choose one of: ${MCQ_LEVELS.join(', ')}`,
+  NOT_ENOUGH_QUESTIONS_AT_LEVELS: (needed: number, available: number, levels: string) =>
+    `The bank has only ${available} active ${levels} questions; this test needs ${needed}.`,
   CSV_EXPLANATION_TOO_LONG: `Explanation is longer than ${MCQ_LIMITS.EXPLANATION_MAX_LENGTH} characters.`,
   CSV_TOO_MANY: `A file can have at most ${MCQ_LIMITS.IMPORT_MAX_ROWS} questions.`,
   CSV_QUESTION_REQUIRED: 'Question is empty.',
@@ -180,11 +222,11 @@ export const MCQ_RESPONSES = {
   QUESTION_DELETED: 'Question deleted.',
   QUESTION_ACTIVATED: 'Question is active. New tests can pick it.',
   QUESTION_DEACTIVATED: 'Question is inactive. New tests will not pick it.',
-  IMPORTED: (imported: number, skipped: number, explained: number) =>
+  IMPORTED: (imported: number, skipped: number, updated: number) =>
     [
       `${imported} questions imported.`,
       skipped ? `${skipped} already in the bank were skipped.` : '',
-      explained ? `${explained} of those got the explanation from the file.` : '',
+      updated ? `${updated} of those took the level or explanation from the file.` : '',
     ]
       .filter(Boolean)
       .join(' '),

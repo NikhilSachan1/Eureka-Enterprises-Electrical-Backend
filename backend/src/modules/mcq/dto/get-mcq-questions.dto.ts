@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { BaseGetDto } from 'src/utils/base-dto/base-get-dto';
-import { McqAnswerType, McqQuestionSortFields } from '../constants/mcq.constants';
+import { McqAnswerType, McqLevel, McqQuestionSortFields } from '../constants/mcq.constants';
 
 /**
  * Reads the raw query value: the global pipe's implicit conversion has already turned the
@@ -16,7 +16,7 @@ const toBoolean = ({ obj, key }: { obj: Record<string, unknown>; key: string }):
 };
 
 export class GetMcqQuestionsDto extends BaseGetDto {
-  @ApiPropertyOptional({ description: 'Search the question or its options' })
+  @ApiPropertyOptional({ description: 'Search the question, its options or its explanation' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -32,6 +32,11 @@ export class GetMcqQuestionsDto extends BaseGetDto {
   @IsOptional()
   @IsEnum(McqAnswerType)
   answerType?: McqAnswerType;
+
+  @ApiPropertyOptional({ enum: McqLevel })
+  @IsOptional()
+  @IsEnum(McqLevel)
+  level?: McqLevel;
 
   @ApiPropertyOptional({ enum: McqQuestionSortFields })
   @IsOptional()

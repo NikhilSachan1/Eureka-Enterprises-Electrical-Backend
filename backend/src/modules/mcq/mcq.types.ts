@@ -2,7 +2,7 @@ import {
   ApplicationActorType,
   ApplicationHistoryKind,
 } from '../job-applications/constants/job-application.constants';
-import { ApplicationTestStatus, McqAutoSubmitReason } from './constants/mcq.constants';
+import { ApplicationTestStatus, McqAutoSubmitReason, McqLevel } from './constants/mcq.constants';
 
 /** Question id → the option indexes the candidate chose (one, or several for multi-answer). */
 export type TestAnswers = Record<string, number[]>;
@@ -40,6 +40,8 @@ export interface TestQuestionSnapshot {
   correctIndexes: number[];
   /** Why the answer is correct; absent on tests sent before explanations existed. */
   explanation?: string | null;
+  /** Absent on tests sent before levels existed. */
+  level?: McqLevel;
 }
 
 export interface McqImportRowError {
@@ -62,16 +64,28 @@ export interface McqImportCandidate {
   options: string[];
   correctIndexes: number[];
   explanation: string | null;
+  /** Null when the file has no level for the row: new questions get Basic, old ones keep theirs. */
+  level: McqLevel | null;
   normalizedQuestion: string;
 }
 
 /** How many questions a test can draw from. */
-export interface McqBankSize {
+export interface McqBankCount {
   activeQuestionCount: number;
   /** Active questions with one correct option. */
   singleCount: number;
   /** Active questions with two or more correct options. */
   multipleCount: number;
+}
+
+/** Active questions at one level. */
+export interface McqLevelBankCount extends McqBankCount {
+  level: McqLevel;
+}
+
+/** The whole active bank, and the same counts per level (every level listed, easiest first). */
+export interface McqBankSize extends McqBankCount {
+  levels: McqLevelBankCount[];
 }
 
 /** How many of each kind a test takes. */
@@ -91,6 +105,8 @@ export interface TestQuestionReview {
   isCorrect: boolean;
   /** Why the answer is correct, when the question has one. */
   explanation: string | null;
+  /** Null on tests sent before levels existed. */
+  level: McqLevel | null;
 }
 
 /** HR's view of a test. */
@@ -102,6 +118,8 @@ export interface HrApplicationTestView {
   totalMarks: number;
   passMarks: number;
   durationMinutes: number;
+  /** The levels the questions came from; null on tests sent before levels existed. */
+  levels: McqLevel[] | null;
   sentAt: Date;
   startedAt: Date | null;
   deadlineAt: Date | null;

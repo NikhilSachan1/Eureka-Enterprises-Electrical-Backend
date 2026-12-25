@@ -1,6 +1,6 @@
 import { Entity, Column, Index } from 'typeorm';
 import { BaseEntity } from 'src/utils/base-entity/base-entity';
-import { ApplicationTestStatus, McqAutoSubmitReason } from '../constants/mcq.constants';
+import { ApplicationTestStatus, McqAutoSubmitReason, McqLevel } from '../constants/mcq.constants';
 import { TestAnswers, TestQuestionSnapshot, TestResultChangeEntry } from '../mcq.types';
 
 /**
@@ -35,6 +35,10 @@ export class ApplicationTestEntity extends BaseEntity {
 
   @Column({ type: 'int' })
   durationMinutes: number;
+
+  /** The question levels HR picked; null on tests sent before levels existed. */
+  @Column({ type: 'jsonb', nullable: true })
+  levels: McqLevel[] | null;
 
   /** With the correct answers: never sent to the candidate. */
   @Column({ type: 'jsonb' })

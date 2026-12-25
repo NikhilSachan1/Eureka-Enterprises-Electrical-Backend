@@ -17,13 +17,16 @@ import {
 import {
   McqAnswerType,
   MCQ_ANSWER_TYPE_SQL,
+  MCQ_DEFAULT_LEVEL,
+  MCQ_LEVELS,
+  McqLevel,
   McqQuestionSortFields,
   MCQ_ERRORS,
   MCQ_RESPONSES,
 } from './constants/mcq.constants';
 import { normalizeQuestion, readQuestionsCsv } from './mcq-csv.util';
 import { toIndexSet } from './mcq-answer.util';
-import { McqBankSize, McqImportResult } from './mcq.types';
+import { McqBankCount, McqBankSize, McqImportResult } from './mcq.types';
 
 /** The question bank: add, edit, delete, list and CSV import. */
 @Injectable()
@@ -35,9 +38,10 @@ export class McqQuestionService {
   ) {}
 
   async findAll(query: GetMcqQuestionsDto) {
-    const { search, isActive, answerType, page = 1, pageSize = 10 } = query;
+    const { search, isActive, answerType, level, page = 1, pageSize = 10 } = query;
     const builder = this.repository.createQueryBuilder('q');
     if (isActive !== undefined) builder.andWhere('q.isActive = :isActive', { isActive });
+    if (level) builder.andWhere('q.level = :level', { level });
     if (answerType) builder.andWhere(MCQ_ANSWER_TYPE_SQL[answerType]);
     const term = search?.trim();
     if (term) {
@@ -76,6 +80,7 @@ export class McqQuestionService {
         options,
         correctIndexes,
         explanation: this.cleanExplanation(dto.explanation),
+        level: dto.level ?? MCQ_DEFAULT_LEVEL,
         normalizedQuestion,
         isActive: dto.isActive ?? true,
         createdBy: userId,
@@ -104,6 +109,7 @@ export class McqQuestionService {
           dto.explanation === undefined
             ? existing.explanation
             : this.cleanExplanation(dto.explanation),
+        level: dto.level ?? existing.level,
         normalizedQuestion,
         isActive: dto.isActive ?? existing.isActive,
         updatedBy: userId,
@@ -131,8 +137,9 @@ export class McqQuestionService {
 
   /**
    * All or nothing: if any row has a problem nothing is saved and every problem is listed.
-   * Questions already in the bank (or repeated in the file) are skipped, not errors; a skipped
-   * question that has no explanation yet takes the one in the file.
+   * Questions already in the bank (or repeated in the file) are skipped, not errors. A skipped
+   * question takes the file's level when the row has one, and the file's explanation when it has
+   * none yet.
    */
   async import(dto: ImportMcqQuestionsDto, userId: string): Promise<McqImportResult> {
     const { questions, repeated, errors } = readQuestionsCsv(dto.csv);
@@ -141,17 +148,21 @@ export class McqQuestionService {
     }
     const existing = questions.length
       ? await this.repository.find({
-          select: ['id', 'normalizedQuestion', 'explanation'],
+          select: ['id', 'normalizedQuestion', 'explanation', 'level'],
           where: { normalizedQuestion: In(questions.map((q) => q.normalizedQuestion)) },
         })
       : [];
     const known = new Map(existing.map((q) => [q.normalizedQuestion, q]));
     const fresh = questions.filter((q) => !known.has(q.normalizedQuestion));
-    const toExplain = questions
-      .filter((q) => q.explanation && known.has(q.normalizedQuestion))
-      .map((q) => ({ bank: known.get(q.normalizedQuestion), explanation: q.explanation }))
-      .filter(({ bank }) => bank && !bank.explanation);
-    if (fresh.length || toExplain.length) {
+    const toUpdate = questions.flatMap((q) => {
+      const bank = known.get(q.normalizedQuestion);
+      if (!bank) return [];
+      const changes: Partial<Pick<McqQuestionEntity, 'explanation' | 'level'>> = {};
+      if (q.explanation && !bank.explanation) changes.explanation = q.explanation;
+      if (q.level && q.level !== bank.level) changes.level = q.level;
+      return Object.keys(changes).length ? [{ id: bank.id, changes }] : [];
+    });
+    if (fresh.length || toUpdate.length) {
       await this.dataSource.transaction(async (em) => {
         const repo = em.getRepository(McqQuestionEntity);
         if (fresh.length) {
@@ -162,6 +173,7 @@ export class McqQuestionService {
                 options: q.options,
                 correctIndexes: q.correctIndexes,
                 explanation: q.explanation,
+                level: q.level ?? MCQ_DEFAULT_LEVEL,
                 normalizedQuestion: q.normalizedQuestion,
                 isActive: true,
                 createdBy: userId,
@@ -170,33 +182,57 @@ export class McqQuestionService {
             { chunk: 200 },
           );
         }
-        for (const { bank, explanation } of toExplain) {
-          await repo.update({ id: bank.id }, { explanation, updatedBy: userId });
+        for (const { id, changes } of toUpdate) {
+          await repo.update({ id }, { ...changes, updatedBy: userId });
         }
       });
     }
     const skipped = repeated + (questions.length - fresh.length);
     return {
-      message: MCQ_RESPONSES.IMPORTED(fresh.length, skipped, toExplain.length),
+      message: MCQ_RESPONSES.IMPORTED(fresh.length, skipped, toUpdate.length),
       imported: fresh.length,
       skipped,
       errors: [],
     };
   }
 
-  /** Active questions, in total and by kind; the send-test form shows these. */
+  /** Active questions, in total, by kind and by level; the send-test form shows these. */
   async bankSize(): Promise<McqBankSize> {
-    const [row]: { single: string; multiple: string }[] = await this.repository
+    const rows: { level: McqLevel; single: string; multiple: string }[] = await this.repository
       .createQueryBuilder('q')
-      .select(`COUNT(*) FILTER (WHERE ${MCQ_ANSWER_TYPE_SQL[McqAnswerType.SINGLE]})`, 'single')
+      .select('q.level', 'level')
+      .addSelect(`COUNT(*) FILTER (WHERE ${MCQ_ANSWER_TYPE_SQL[McqAnswerType.SINGLE]})`, 'single')
       .addSelect(
         `COUNT(*) FILTER (WHERE ${MCQ_ANSWER_TYPE_SQL[McqAnswerType.MULTIPLE]})`,
         'multiple',
       )
       .where('q.isActive = true')
+      .groupBy('q.level')
       .getRawMany();
-    const singleCount = Number(row?.single ?? 0);
-    const multipleCount = Number(row?.multiple ?? 0);
+    const levels = MCQ_LEVELS.map((level) => {
+      const row = rows.find((r) => r.level === level);
+      return { level, ...this.toCount(Number(row?.single ?? 0), Number(row?.multiple ?? 0)) };
+    });
+    return {
+      ...this.toCount(
+        levels.reduce((sum, l) => sum + l.singleCount, 0),
+        levels.reduce((sum, l) => sum + l.multipleCount, 0),
+      ),
+      levels,
+    };
+  }
+
+  /** Active questions at these levels, by kind. */
+  async countActive(levels: McqLevel[]): Promise<McqBankCount> {
+    const { levels: byLevel } = await this.bankSize();
+    const picked = byLevel.filter((l) => levels.includes(l.level));
+    return this.toCount(
+      picked.reduce((sum, l) => sum + l.singleCount, 0),
+      picked.reduce((sum, l) => sum + l.multipleCount, 0),
+    );
+  }
+
+  private toCount(singleCount: number, multipleCount: number): McqBankCount {
     return { activeQuestionCount: singleCount + multipleCount, singleCount, multipleCount };
   }
 
