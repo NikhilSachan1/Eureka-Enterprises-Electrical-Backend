@@ -33,6 +33,10 @@ export const INVOICE_ERRORS = {
     'A Report must exist for this JMC before a PURCHASE-side Invoice can be created (BRD §4.4)',
   INVOICE_ALREADY_EXISTS_FOR_JMC: 'An Invoice already exists for this JMC (1 JMC = 1 Invoice)',
   INVOICE_NUMBER_EXISTS: 'Invoice number already exists',
+  SALE_INVOICE_NUMBER_EXISTS:
+    'Invoice number {invoiceNumber} is already used by another sale invoice. Each sale invoice needs its own number.',
+  PURCHASE_INVOICE_NUMBER_EXISTS:
+    'Invoice number {invoiceNumber} is already entered for this vendor. Check whether this bill was added before.',
   AMOUNT_VALIDATION_FAILED: 'Total amount must equal taxable + GST amount',
   CANNOT_DELETE_HAS_CHILDREN: 'Cannot delete invoice — payments / book payments exist against it.',
   PO_CEILING_EXCEEDED_ON_SAVE:

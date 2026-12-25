@@ -36,6 +36,7 @@ import {
   deleteGstRegisterEntryForInvoiceQuery,
   insertTdsRegisterEntryFromInvoiceQuery,
   deleteTdsRegisterEntryForInvoiceQuery,
+  findDuplicateInvoiceNumberQuery,
 } from './queries/site-invoice.queries';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import { loadInvoiceTaxStatus } from 'src/modules/common/financials/tax-register-status.helper';
@@ -341,6 +342,13 @@ export class SiteInvoiceService {
       resolvedReportId = report.id;
     }
 
+    await this.assertInvoiceNumberUnique(
+      dto.invoiceNumber,
+      { partyType: jmc.partyType, contractorId: jmc.contractorId, vendorId: jmc.vendorId },
+      null,
+      em,
+    );
+
     // Only validate amounts and PO ceiling when amounts are provided
     if (dto.taxableAmount != null && dto.totalAmount != null) {
       this.validateAmounts(dto.taxableAmount, dto.gstAmount ?? 0, dto.totalAmount);
@@ -561,6 +569,10 @@ export class SiteInvoiceService {
     const newGst = dto.gstAmount ?? Number(inv.gstAmount);
     const newTotal = dto.totalAmount ?? Number(inv.totalAmount);
     this.validateAmounts(newTaxable, newGst, newTotal);
+
+    if (dto.invoiceNumber !== undefined) {
+      await this.assertInvoiceNumberUnique(dto.invoiceNumber, inv, id);
+    }
 
     // Ceiling check — exclude the current invoice so its own amount isn't double-counted.
     if (dto.totalAmount !== undefined) {
@@ -941,6 +953,33 @@ export class SiteInvoiceService {
    * @param newTotal      - totalAmount of the invoice being saved
    * @param excludeId     - id of the invoice being updated (null on create)
    */
+  /**
+   * Refuses an invoice number another live invoice already uses: any sale invoice for SALE (our
+   * own series), the same contractor/vendor for PURCHASE (each vendor has its own series). A blank
+   * number is allowed — the invoice can be saved as a draft and completed before approval.
+   */
+  private async assertInvoiceNumberUnique(
+    invoiceNumber: string | null | undefined,
+    party: Pick<SiteInvoiceEntity, 'partyType' | 'contractorId' | 'vendorId'>,
+    excludeId: string | null,
+    em?: EntityManager,
+  ): Promise<void> {
+    const number = invoiceNumber?.trim();
+    if (!number) return;
+
+    const rows: { invoiceNumber: string }[] = await (em ?? this.dataSource).query(
+      findDuplicateInvoiceNumberQuery,
+      [number, party.partyType, party.contractorId ?? null, party.vendorId ?? null, excludeId],
+    );
+    if (rows.length === 0) return;
+
+    const message =
+      party.partyType === PartyType.SALE
+        ? INVOICE_ERRORS.SALE_INVOICE_NUMBER_EXISTS
+        : INVOICE_ERRORS.PURCHASE_INVOICE_NUMBER_EXISTS;
+    throw new ConflictException(message.replace('{invoiceNumber}', number));
+  }
+
   private async assertPoCeiling(
     poId: string,
     newTotal: number,
