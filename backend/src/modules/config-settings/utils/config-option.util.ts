@@ -1,15 +1,20 @@
 /**
- * Pure helpers for adding one option to a dropdown configuration. Matching is case- and
- * space-insensitive, so "saraswat  bank" finds "Saraswat Bank" instead of adding it twice.
+ * Pure helpers for adding one option to a dropdown configuration. Matching ignores case and
+ * extra spaces (except for lists marked case-sensitive), so "saraswat  bank" finds
+ * "Saraswat Bank" instead of adding it twice.
  */
+import {
+  ConfigOptionLabelStyle,
+  ConfigOptionListRule,
+  ConfigOptionValueStyle,
+} from '../constants/config-option.constants';
 
-export interface LabelValueOption {
-  label: string;
-  value: string;
-}
+/** One option of a `{ label, value }` (or `{ label, name }`) list; other properties are kept. */
+export type ConfigListOption = Record<string, unknown> & { label: string };
 
-export const normalizeForMatch = (text: string): string =>
-  text.trim().replace(/\s+/g, ' ').toLowerCase();
+export const collapseSpaces = (text: string): string => text.trim().replace(/\s+/g, ' ');
+
+export const normalizeForMatch = (text: string): string => collapseSpaces(text).toLowerCase();
 
 /** "Punjab & Sind Bank" → "punjab_and_sind_bank", the same shape as the seeded bank values. */
 export const toOptionValue = (label: string): string =>
@@ -21,9 +26,7 @@ export const toOptionValue = (label: string): string =>
 
 /** Capitalises each word and keeps short all-caps words (ICICI, HSBC, DBS) as typed. */
 export const toDisplayLabel = (text: string): string =>
-  text
-    .trim()
-    .replace(/\s+/g, ' ')
+  collapseSpaces(text)
     .split(' ')
     .map((word) =>
       word.length <= 5 && word === word.toUpperCase()
@@ -32,15 +35,47 @@ export const toDisplayLabel = (text: string): string =>
     )
     .join(' ');
 
-export const isLabelValueList = (value: unknown): value is LabelValueOption[] =>
+export const buildOptionLabel = (rule: ConfigOptionListRule, raw: string): string =>
+  rule.labelStyle === ConfigOptionLabelStyle.TITLE ? toDisplayLabel(raw) : collapseSpaces(raw);
+
+/** The value a new option gets; empty when the label has no letter or digit. */
+export const buildOptionValue = (rule: ConfigOptionListRule, label: string): string => {
+  const snake = toOptionValue(label);
+  if (!snake) return '';
+  switch (rule.valueStyle) {
+    case ConfigOptionValueStyle.UPPER_SNAKE:
+      return snake.toUpperCase();
+    case ConfigOptionValueStyle.LABEL:
+      return label;
+    default:
+      return snake;
+  }
+};
+
+export const isOptionList = (
+  value: unknown,
+  valueField: ConfigOptionListRule['valueField'],
+): value is ConfigListOption[] =>
   Array.isArray(value) &&
   value.every(
     (item) =>
       item !== null &&
       typeof item === 'object' &&
-      typeof (item as LabelValueOption).label === 'string' &&
-      typeof (item as LabelValueOption).value === 'string',
+      typeof (item as Record<string, unknown>).label === 'string' &&
+      typeof (item as Record<string, unknown>)[valueField] === 'string',
   );
+
+/** The option whose label (or value) is the one being added. */
+export const findListOption = (
+  list: ConfigListOption[],
+  rule: ConfigOptionListRule,
+  label: string,
+  value: string,
+): ConfigListOption | undefined => {
+  const match = rule.caseSensitive ? collapseSpaces : normalizeForMatch;
+  const wanted = match(label);
+  return list.find((item) => match(item.label) === wanted || item[rule.valueField] === value);
+};
 
 export const isStateCityMap = (value: unknown): value is Record<string, string[]> =>
   value !== null &&
@@ -49,15 +84,6 @@ export const isStateCityMap = (value: unknown): value is Record<string, string[]
   Object.values(value as Record<string, unknown>).every(
     (cities) => Array.isArray(cities) && cities.every((city) => typeof city === 'string'),
   );
-
-export const findLabelValueOption = (
-  list: LabelValueOption[],
-  label: string,
-  value: string,
-): LabelValueOption | undefined => {
-  const wanted = normalizeForMatch(label);
-  return list.find((item) => normalizeForMatch(item.label) === wanted || item.value === value);
-};
 
 /** The state key as stored, matched without regard to case. */
 export const findStateKey = (map: Record<string, string[]>, state: string): string | undefined => {

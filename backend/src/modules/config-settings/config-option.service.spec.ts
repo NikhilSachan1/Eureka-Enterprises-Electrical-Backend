@@ -114,6 +114,78 @@ describe('ConfigOptionService.addOption', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('keeps a degree as typed and builds a snake value', async () => {
+    const { service, updates } = serviceWithSettings([
+      { id: 's1', value: [{ label: 'B.Tech', value: 'b_tech' }] },
+    ]);
+
+    const result = await service.addOption(
+      { kind: ConfigOptionKind.DEGREE, label: ' M.Pharm ' },
+      USER_ID,
+    );
+
+    expect(result).toMatchObject({ label: 'M.Pharm', value: 'm_pharm', isNew: true });
+    expect(updates[0].value).toEqual([
+      { label: 'B.Tech', value: 'b_tech' },
+      { label: 'M.Pharm', value: 'm_pharm' },
+    ]);
+  });
+
+  it('matches PO units by exact case and uses the unit as its value', async () => {
+    const units = [{ label: 'm', value: 'm' }];
+    const { service, updates } = serviceWithSettings([{ id: 's1', value: units }]);
+
+    const same = await service.addOption({ kind: ConfigOptionKind.PO_UNIT, label: 'm' }, USER_ID);
+    expect(same).toMatchObject({ value: 'm', isNew: false });
+
+    const other = await service.addOption({ kind: ConfigOptionKind.PO_UNIT, label: 'M' }, USER_ID);
+    expect(other).toMatchObject({ label: 'M', value: 'M', isNew: true });
+    expect(updates[0].value).toEqual([...units, { label: 'M', value: 'M' }]);
+  });
+
+  it('adds a vehicle service type that does not reset the service interval', async () => {
+    const { service, updates } = serviceWithSettings([
+      {
+        id: 's1',
+        value: [{ label: 'Regular Service', value: 'REGULAR_SERVICE', resetsInterval: true }],
+      },
+    ]);
+
+    const result = await service.addOption(
+      { kind: ConfigOptionKind.VEHICLE_SERVICE_TYPE, label: 'tyre change' },
+      USER_ID,
+    );
+
+    expect(result).toMatchObject({ label: 'Tyre Change', value: 'TYRE_CHANGE' });
+    expect((updates[0].value as unknown[])[1]).toEqual({
+      label: 'Tyre Change',
+      value: 'TYRE_CHANGE',
+      resetsInterval: false,
+    });
+  });
+
+  it('stores a project type under name, like the seeded ones', async () => {
+    const { service, updates } = serviceWithSettings([
+      { id: 's1', value: [{ name: 'civil', label: 'Civil' }] },
+    ]);
+
+    const existing = await service.addOption(
+      { kind: ConfigOptionKind.PROJECT_TYPE, label: 'CIVIL' },
+      USER_ID,
+    );
+    expect(existing).toMatchObject({ value: 'civil', isNew: false });
+
+    const added = await service.addOption(
+      { kind: ConfigOptionKind.PROJECT_TYPE, label: 'solar power' },
+      USER_ID,
+    );
+    expect(added).toMatchObject({ label: 'Solar Power', value: 'solar_power', isNew: true });
+    expect((updates[0].value as unknown[])[1]).toEqual({
+      label: 'Solar Power',
+      name: 'solar_power',
+    });
+  });
+
   it('reports a list that is not set up', async () => {
     const { service } = serviceWithSettings([]);
 

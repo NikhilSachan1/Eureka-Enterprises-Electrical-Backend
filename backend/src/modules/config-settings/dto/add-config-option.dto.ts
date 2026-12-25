@@ -11,7 +11,9 @@ export class AddConfigOptionDto {
   @IsEnum(ConfigOptionKind)
   kind: ConfigOptionKind;
 
-  @ApiProperty({ description: 'Name shown in the dropdown, e.g. "Saraswat Bank" or "Kanpur"' })
+  @ApiProperty({
+    description: 'Name shown in the dropdown, e.g. "Saraswat Bank", "Kanpur" or "kVA"',
+  })
   @Transform(trimString)
   @IsString()
   @Length(CONFIG_OPTION_LIMITS.LABEL_MIN, CONFIG_OPTION_LIMITS.LABEL_MAX)
