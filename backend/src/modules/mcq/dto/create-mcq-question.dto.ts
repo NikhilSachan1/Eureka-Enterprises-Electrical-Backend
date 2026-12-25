@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -11,7 +12,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { MCQ_ERRORS, MCQ_LIMITS } from '../constants/mcq.constants';
+import { MCQ_ERRORS, MCQ_LIMITS, McqLevel } from '../constants/mcq.constants';
 
 export class CreateMcqQuestionDto {
   @ApiProperty({ example: 'What is the SI unit of electric current?' })
@@ -39,6 +40,20 @@ export class CreateMcqQuestionDto {
   @IsInt({ each: true })
   @Min(0, { each: true })
   correctIndexes: number[];
+
+  @ApiPropertyOptional({
+    example: 'The ampere is the SI base unit of electric current.',
+    description: 'Why the correct option is correct. Shown with the answers after submission.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(MCQ_LIMITS.EXPLANATION_MAX_LENGTH)
+  explanation?: string | null;
+
+  @ApiProperty({ enum: McqLevel, example: McqLevel.BASIC })
+  @IsEnum(McqLevel, { message: MCQ_ERRORS.INVALID_LEVEL })
+  level: McqLevel;
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()

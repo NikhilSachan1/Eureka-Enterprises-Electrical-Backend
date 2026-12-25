@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
 import { JobApplicationSkipEntity } from '../job-applications/entities/job-application-skip.entity';
+import { JobApplicationEventEntity } from '../job-applications/entities/job-application-event.entity';
 import { ApplicationSkipStage } from '../job-applications/constants/job-application.constants';
 import {
   ApplicationActorType,
@@ -29,6 +30,8 @@ import {
   MCQ_RESPONSES,
   McqAnswerType,
   McqAutoSubmitReason,
+  McqLevel,
+  MCQ_LEVELS,
   MCQ_TAB_SWITCH_LIMIT,
   OPEN_TEST_STATUSES,
   POSTGRES_UNIQUE_VIOLATION,
@@ -163,7 +166,8 @@ export class ApplicationTestService {
     });
     if (passed > 0) throw new ConflictException(MCQ_ERRORS.TEST_ALREADY_PASSED);
 
-    const questions = await this.pickQuestions(dto.questionCount);
+    const levels = MCQ_LEVELS.filter((level) => dto.levels.includes(level));
+    const questions = await this.pickQuestions(dto.questionCount, levels);
 
     try {
       const saved = await this.repository.save(
@@ -175,11 +179,14 @@ export class ApplicationTestService {
           totalMarks,
           passMarks: dto.passMarks,
           durationMinutes: dto.durationMinutes,
+          levels,
           questions: questions.map((q) => ({
             id: q.id,
             question: q.question,
             options: q.options,
             correctIndexes: q.correctIndexes,
+            explanation: q.explanation ?? null,
+            level: q.level,
           })),
           answers: {},
           status: ApplicationTestStatus.SENT,
@@ -196,12 +203,19 @@ export class ApplicationTestService {
     }
   }
 
-  /** About 75% single-answer and 25% multiple when the bank has both, shuffled together. */
-  private async pickQuestions(count: number): Promise<McqQuestionEntity[]> {
-    const { singleCount, multipleCount } = await this.questionService.bankSize();
+  /**
+   * Only from HR's levels, mixed together at random. About 75% single-answer and 25% multiple
+   * when those levels have both, shuffled together.
+   */
+  private async pickQuestions(count: number, levels: McqLevel[]): Promise<McqQuestionEntity[]> {
+    const { singleCount, multipleCount } = await this.questionService.countActive(levels);
     if (singleCount + multipleCount < count) {
       throw new BadRequestException(
-        MCQ_ERRORS.NOT_ENOUGH_QUESTIONS(count, singleCount + multipleCount),
+        MCQ_ERRORS.NOT_ENOUGH_QUESTIONS_AT_LEVELS(
+          count,
+          singleCount + multipleCount,
+          levels.map((level) => level.toLowerCase()).join(' / '),
+        ),
       );
     }
     const mix = splitQuestionCount(count, singleCount, multipleCount);
@@ -211,6 +225,7 @@ export class ApplicationTestService {
             .getRepository(McqQuestionEntity)
             .createQueryBuilder('q')
             .where('q.isActive = true')
+            .andWhere('q.level IN (:...levels)', { levels })
             .andWhere(MCQ_ANSWER_TYPE_SQL[type])
             .orderBy('RANDOM()')
             .limit(limit)
@@ -297,19 +312,59 @@ export class ApplicationTestService {
     }
     const reason = dto.reason.trim();
     if (!reason) throw new BadRequestException(MCQ_ERRORS.REASON_REQUIRED);
+    const application = await this.findApplication(applicationId);
 
-    await this.repository.update(
-      { id: testId, status: test.status },
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ApplicationTestEntity).update(
+        { id: testId, status: test.status },
+        {
+          status: to,
+          resultChanges: [
+            ...(test.resultChanges ?? []),
+            { at: new Date(), by: userId, from: test.status, to, reason },
+          ],
+          updatedBy: userId,
+        },
+      );
+      // A pass moved it on to Interview (rounds since cancelled, or interviews skipped). Failed
+      // now, it goes back to Shortlisted so HR can send a retest or skip the test.
+      if (
+        to === ApplicationTestStatus.FAILED &&
+        application.status === JobApplicationStatus.INTERVIEW
+      ) {
+        await this.moveBackToShortlisted(application, reason, userId, em);
+      }
+    });
+    return { message: MCQ_RESPONSES.RESULT_CHANGED };
+  }
+
+  /** INTERVIEW → SHORTLISTED, with a history row, in the caller's transaction. */
+  private async moveBackToShortlisted(
+    application: JobApplicationEntity,
+    note: string,
+    userId: string,
+    em: EntityManager,
+  ): Promise<void> {
+    await em.getRepository(JobApplicationEntity).update(
+      { id: application.id, status: JobApplicationStatus.INTERVIEW },
       {
-        status: to,
-        resultChanges: [
-          ...(test.resultChanges ?? []),
-          { at: new Date(), by: userId, from: test.status, to, reason },
-        ],
+        status: JobApplicationStatus.SHORTLISTED,
+        statusChangedAt: new Date(),
         updatedBy: userId,
       },
     );
-    return { message: MCQ_RESPONSES.RESULT_CHANGED };
+    const events = em.getRepository(JobApplicationEventEntity);
+    await events.save(
+      events.create({
+        applicationId: application.id,
+        fromStatus: JobApplicationStatus.INTERVIEW,
+        toStatus: JobApplicationStatus.SHORTLISTED,
+        note,
+        actorType: ApplicationActorType.HR,
+        actorId: userId,
+        createdBy: userId,
+      }),
+    );
   }
 
   // ==================== For the application services ====================
@@ -536,6 +591,7 @@ export class ApplicationTestService {
       totalMarks: test.totalMarks,
       passMarks: test.passMarks,
       durationMinutes: test.durationMinutes,
+      levels: test.levels ?? null,
       sentAt: test.sentAt,
       startedAt: test.startedAt,
       deadlineAt: test.deadlineAt,
@@ -574,6 +630,8 @@ export class ApplicationTestService {
         correctIndexes: question.correctIndexes,
         chosenIndexes,
         isCorrect: isExactMatch(chosenIndexes, question.correctIndexes),
+        explanation: question.explanation ?? null,
+        level: question.level ?? null,
       };
     });
   }
