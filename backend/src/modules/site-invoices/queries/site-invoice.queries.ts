@@ -3,6 +3,26 @@
  */
 
 /**
+ * Another live invoice that already uses this invoice number, compared trimmed and case-blind.
+ *
+ * SALE numbers are our own series (EE/26-27/001…), so they are unique across every client.
+ * PURCHASE numbers come from each vendor's own series, so they only clash for the same party.
+ * $1 number, $2 partyType, $3 contractorId, $4 vendorId, $5 invoice to leave out (null on create).
+ */
+export const findDuplicateInvoiceNumberQuery = `
+  SELECT i."invoiceNumber"
+    FROM site_invoices i
+   WHERE i."deletedAt" IS NULL
+     AND UPPER(TRIM(i."invoiceNumber")) = UPPER(TRIM($1::text))
+     AND i."partyType" = $2::text
+     AND ($2::text = 'SALE'
+          OR (i."contractorId" IS NOT DISTINCT FROM $3::uuid
+              AND i."vendorId" IS NOT DISTINCT FROM $4::uuid))
+     AND ($5::uuid IS NULL OR i.id <> $5::uuid)
+   LIMIT 1
+`;
+
+/**
  * Insert a GST register entry for an approved invoice.
  *
  * Always created pending (isVerified=false): the GST portal has to be checked whether or not the

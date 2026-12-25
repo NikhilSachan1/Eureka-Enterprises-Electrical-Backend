@@ -237,8 +237,20 @@ export class PaymentRequestService {
             company: r.site.company ? { name: r.site.company.name } : null,
           }
         : null,
-      vendor: r.invoice?.vendor ? { name: r.invoice.vendor.name } : null,
-      contractor: r.invoice?.contractor ? { name: r.invoice.contractor.name } : null,
+      vendor: r.invoice?.vendor
+        ? {
+            name: r.invoice.vendor.name,
+            city: r.invoice.vendor.city,
+            state: r.invoice.vendor.state,
+          }
+        : null,
+      contractor: r.invoice?.contractor
+        ? {
+            name: r.invoice.contractor.name,
+            city: r.invoice.contractor.city,
+            state: r.invoice.contractor.state,
+          }
+        : null,
       po: r.po
         ? {
             poNumber: r.po.poNumber,
