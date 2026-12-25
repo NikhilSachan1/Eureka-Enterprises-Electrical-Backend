@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { JobApplicationEntity } from '../job-applications/entities/job-application.entity';
 import { JobApplicationSkipEntity } from '../job-applications/entities/job-application-skip.entity';
+import { JobApplicationEventEntity } from '../job-applications/entities/job-application-event.entity';
 import { ApplicationSkipStage } from '../job-applications/constants/job-application.constants';
 import {
   ApplicationActorType,
@@ -311,19 +312,59 @@ export class ApplicationTestService {
     }
     const reason = dto.reason.trim();
     if (!reason) throw new BadRequestException(MCQ_ERRORS.REASON_REQUIRED);
+    const application = await this.findApplication(applicationId);
 
-    await this.repository.update(
-      { id: testId, status: test.status },
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(ApplicationTestEntity).update(
+        { id: testId, status: test.status },
+        {
+          status: to,
+          resultChanges: [
+            ...(test.resultChanges ?? []),
+            { at: new Date(), by: userId, from: test.status, to, reason },
+          ],
+          updatedBy: userId,
+        },
+      );
+      // A pass moved it on to Interview (rounds since cancelled, or interviews skipped). Failed
+      // now, it goes back to Shortlisted so HR can send a retest or skip the test.
+      if (
+        to === ApplicationTestStatus.FAILED &&
+        application.status === JobApplicationStatus.INTERVIEW
+      ) {
+        await this.moveBackToShortlisted(application, reason, userId, em);
+      }
+    });
+    return { message: MCQ_RESPONSES.RESULT_CHANGED };
+  }
+
+  /** INTERVIEW → SHORTLISTED, with a history row, in the caller's transaction. */
+  private async moveBackToShortlisted(
+    application: JobApplicationEntity,
+    note: string,
+    userId: string,
+    em: EntityManager,
+  ): Promise<void> {
+    await em.getRepository(JobApplicationEntity).update(
+      { id: application.id, status: JobApplicationStatus.INTERVIEW },
       {
-        status: to,
-        resultChanges: [
-          ...(test.resultChanges ?? []),
-          { at: new Date(), by: userId, from: test.status, to, reason },
-        ],
+        status: JobApplicationStatus.SHORTLISTED,
+        statusChangedAt: new Date(),
         updatedBy: userId,
       },
     );
-    return { message: MCQ_RESPONSES.RESULT_CHANGED };
+    const events = em.getRepository(JobApplicationEventEntity);
+    await events.save(
+      events.create({
+        applicationId: application.id,
+        fromStatus: JobApplicationStatus.INTERVIEW,
+        toStatus: JobApplicationStatus.SHORTLISTED,
+        note,
+        actorType: ApplicationActorType.HR,
+        actorId: userId,
+        createdBy: userId,
+      }),
+    );
   }
 
   // ==================== For the application services ====================
