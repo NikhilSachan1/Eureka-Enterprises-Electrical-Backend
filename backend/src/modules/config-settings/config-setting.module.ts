@@ -1,6 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigSettingService } from './config-setting.service';
+import { ConfigOptionService } from './config-option.service';
 import { ConfigSettingController } from './config-setting.controller';
 import { ConfigSettingRepository } from './config-setting.repository';
 import { ConfigSettingEntity } from './entities/config-setting.entity';
@@ -17,6 +18,7 @@ import { IsLeaveConfigValidConstraint } from './decorators/config-value.decorato
   ],
   providers: [
     ConfigSettingService,
+    ConfigOptionService,
     ConfigSettingRepository,
     UtilityService,
     IsLeaveConfigValidConstraint,

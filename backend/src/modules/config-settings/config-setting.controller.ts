@@ -1,17 +1,39 @@
 import { Controller, Post, Get, Patch, Body, Query, Param, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ConfigSettingService } from './config-setting.service';
-import { CreateConfigSettingDto, GetConfigSettingDto, UpdateConfigSettingDto } from './dto';
+import { ConfigOptionService } from './config-option.service';
+import {
+  AddConfigOptionDto,
+  CreateConfigSettingDto,
+  GetConfigSettingDto,
+  UpdateConfigSettingDto,
+} from './dto';
+import { CONFIG_OPTION_PERMISSION } from './constants/config-option.constants';
 import {
   RequiredAnyPermission,
   RequiredPermission,
 } from 'src/modules/auth/decorators/required-permission.decorator';
+import { GetUser } from 'src/modules/auth/decorators/get-user.decorator';
 
 @ApiTags('Config Settings')
 @ApiBearerAuth('JWT-auth')
 @Controller('config-settings')
 export class ConfigSettingController {
-  constructor(private readonly configSettingService: ConfigSettingService) {}
+  constructor(
+    private readonly configSettingService: ConfigSettingService,
+    private readonly configOptionService: ConfigOptionService,
+  ) {}
+
+  @Post('options')
+  @RequiredPermission(CONFIG_OPTION_PERMISSION)
+  @ApiOperation({
+    summary: 'Add a missing dropdown option',
+    description:
+      'Appends a bank name, or a city under its state, when it is not in the list yet. Returns the existing option instead of adding a duplicate.',
+  })
+  async addOption(@Body() dto: AddConfigOptionDto, @GetUser('id') userId: string) {
+    return await this.configOptionService.addOption(dto, userId);
+  }
 
   @Post()
   @RequiredAnyPermission('configuration.add', 'configuration.edit')
