@@ -1,5 +1,6 @@
 import {
   MCQ_CSV_COLUMNS,
+  MCQ_CSV_EXPLANATION_COLUMN,
   MCQ_ERRORS,
   MCQ_LIMITS,
   MCQ_OPTION_LETTERS,
@@ -75,8 +76,15 @@ export const parseCsv = (text: string): ParsedCsv => {
   return { records, unclosedQuoteLine: null };
 };
 
-const isHeaderValid = (cells: string[]): boolean =>
-  MCQ_CSV_COLUMNS.every((column, index) => (cells[index] ?? '').trim().toLowerCase() === column);
+/** The six required columns, then optionally `explanation`. */
+const isHeaderValid = (cells: string[]): boolean => {
+  const read = (index: number): string => (cells[index] ?? '').trim().toLowerCase();
+  const extra = read(MCQ_CSV_COLUMNS.length);
+  return (
+    MCQ_CSV_COLUMNS.every((column, index) => read(index) === column) &&
+    (!extra || extra === MCQ_CSV_EXPLANATION_COLUMN)
+  );
+};
 
 /**
  * "B", "A;C", "A, C", "A C" or "AC" → option indexes. Null when empty, when anything but the
@@ -95,9 +103,8 @@ const readCorrectLetters = (value: string, optionCount: number): number[] | null
 
 /** Checks one data row; returns the question to save, or why it cannot be used. */
 const toCandidate = (record: CsvRecord): McqImportCandidate | McqImportRowError => {
-  const [question = '', a = '', b = '', c = '', d = '', correct = ''] = record.cells.map((value) =>
-    value.trim(),
-  );
+  const [question = '', a = '', b = '', c = '', d = '', correct = '', explanation = ''] =
+    record.cells.map((value) => value.trim());
   const fail = (message: string): McqImportRowError => ({ row: record.line, message });
 
   if (!question) return fail(MCQ_ERRORS.CSV_QUESTION_REQUIRED);
@@ -115,11 +122,15 @@ const toCandidate = (record: CsvRecord): McqImportCandidate | McqImportRowError 
   }
   const correctIndexes = readCorrectLetters(correct, options.length);
   if (!correctIndexes) return fail(MCQ_ERRORS.CSV_CORRECT_OPTION);
+  if (explanation.length > MCQ_LIMITS.EXPLANATION_MAX_LENGTH) {
+    return fail(MCQ_ERRORS.CSV_EXPLANATION_TOO_LONG);
+  }
   return {
     row: record.line,
     question,
     options,
     correctIndexes,
+    explanation: explanation || null,
     normalizedQuestion: normalizeQuestion(question),
   };
 };

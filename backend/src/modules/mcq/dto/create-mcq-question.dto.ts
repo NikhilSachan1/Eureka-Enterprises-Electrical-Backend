@@ -40,6 +40,16 @@ export class CreateMcqQuestionDto {
   @Min(0, { each: true })
   correctIndexes: number[];
 
+  @ApiPropertyOptional({
+    example: 'The ampere is the SI base unit of electric current.',
+    description: 'Why the correct option is correct. Shown with the answers after submission.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(MCQ_LIMITS.EXPLANATION_MAX_LENGTH)
+  explanation?: string | null;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()

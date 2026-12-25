@@ -38,6 +38,8 @@ export interface TestQuestionSnapshot {
   options: string[];
   /** One or more; a question scores only when the chosen options match exactly. */
   correctIndexes: number[];
+  /** Why the answer is correct; absent on tests sent before explanations existed. */
+  explanation?: string | null;
 }
 
 export interface McqImportRowError {
@@ -59,6 +61,7 @@ export interface McqImportCandidate {
   question: string;
   options: string[];
   correctIndexes: number[];
+  explanation: string | null;
   normalizedQuestion: string;
 }
 
@@ -86,6 +89,8 @@ export interface TestQuestionReview {
   /** Empty when not answered. */
   chosenIndexes: number[];
   isCorrect: boolean;
+  /** Why the answer is correct, when the question has one. */
+  explanation: string | null;
 }
 
 /** HR's view of a test. */

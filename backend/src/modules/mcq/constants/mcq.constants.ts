@@ -11,6 +11,7 @@ export const MCQ_PERMISSIONS = {
 export const MCQ_LIMITS = {
   QUESTION_MAX_LENGTH: 1000,
   OPTION_MAX_LENGTH: 300,
+  EXPLANATION_MAX_LENGTH: 2000,
   MIN_OPTIONS: 2,
   MAX_OPTIONS: 4,
   MAX_QUESTIONS_PER_TEST: 200,
@@ -52,6 +53,9 @@ export const MCQ_CSV_COLUMNS = [
   'option_d',
   'correct_option',
 ] as const;
+
+/** Optional column after correct_option: why the answer is correct. Files without it still import. */
+export const MCQ_CSV_EXPLANATION_COLUMN = 'explanation';
 
 /** SINGLE: one correct option. MULTIPLE: two or more ("select all that apply"). */
 export enum McqAnswerType {
@@ -151,7 +155,10 @@ export const MCQ_ERRORS = {
     'You left the test tab too many times, so your saved answers were submitted.',
   INVALID_ANSWER: 'One of the answers is not valid for this test.',
   CSV_EMPTY: 'The file has no questions.',
-  CSV_HEADER: `The first row must be: ${MCQ_CSV_COLUMNS.join(',')}`,
+  CSV_HEADER: `The first row must be: ${MCQ_CSV_COLUMNS.join(
+    ',',
+  )} (an ${MCQ_CSV_EXPLANATION_COLUMN} column may follow).`,
+  CSV_EXPLANATION_TOO_LONG: `Explanation is longer than ${MCQ_LIMITS.EXPLANATION_MAX_LENGTH} characters.`,
   CSV_TOO_MANY: `A file can have at most ${MCQ_LIMITS.IMPORT_MAX_ROWS} questions.`,
   CSV_QUESTION_REQUIRED: 'Question is empty.',
   CSV_QUESTION_TOO_LONG: `Question is longer than ${MCQ_LIMITS.QUESTION_MAX_LENGTH} characters.`,
@@ -173,10 +180,14 @@ export const MCQ_RESPONSES = {
   QUESTION_DELETED: 'Question deleted.',
   QUESTION_ACTIVATED: 'Question is active. New tests can pick it.',
   QUESTION_DEACTIVATED: 'Question is inactive. New tests will not pick it.',
-  IMPORTED: (imported: number, skipped: number) =>
-    skipped
-      ? `${imported} questions imported. ${skipped} already in the bank were skipped.`
-      : `${imported} questions imported.`,
+  IMPORTED: (imported: number, skipped: number, explained: number) =>
+    [
+      `${imported} questions imported.`,
+      skipped ? `${skipped} already in the bank were skipped.` : '',
+      explained ? `${explained} of those got the explanation from the file.` : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
   IMPORT_FAILED: 'Nothing was imported. Fix the rows below and upload again.',
   TEST_SENT: 'Test sent. The candidate can take it from My applications.',
   TEST_CANCELLED: 'Test cancelled.',

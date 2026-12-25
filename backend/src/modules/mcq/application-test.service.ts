@@ -180,6 +180,7 @@ export class ApplicationTestService {
             question: q.question,
             options: q.options,
             correctIndexes: q.correctIndexes,
+            explanation: q.explanation ?? null,
           })),
           answers: {},
           status: ApplicationTestStatus.SENT,
@@ -574,6 +575,7 @@ export class ApplicationTestService {
         correctIndexes: question.correctIndexes,
         chosenIndexes,
         isCorrect: isExactMatch(chosenIndexes, question.correctIndexes),
+        explanation: question.explanation ?? null,
       };
     });
   }

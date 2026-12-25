@@ -45,7 +45,8 @@ export class McqQuestionService {
         new Brackets((where) => {
           where
             .where('q.question ILIKE :term', { term: `%${term}%` })
-            .orWhere('q.options::text ILIKE :term', { term: `%${term}%` });
+            .orWhere('q.options::text ILIKE :term', { term: `%${term}%` })
+            .orWhere('q.explanation ILIKE :term', { term: `%${term}%` });
         }),
       );
     }
@@ -74,6 +75,7 @@ export class McqQuestionService {
         question: dto.question.trim(),
         options,
         correctIndexes,
+        explanation: this.cleanExplanation(dto.explanation),
         normalizedQuestion,
         isActive: dto.isActive ?? true,
         createdBy: userId,
@@ -98,6 +100,10 @@ export class McqQuestionService {
         question,
         options,
         correctIndexes,
+        explanation:
+          dto.explanation === undefined
+            ? existing.explanation
+            : this.cleanExplanation(dto.explanation),
         normalizedQuestion,
         isActive: dto.isActive ?? existing.isActive,
         updatedBy: userId,
@@ -125,7 +131,8 @@ export class McqQuestionService {
 
   /**
    * All or nothing: if any row has a problem nothing is saved and every problem is listed.
-   * Questions already in the bank (or repeated in the file) are skipped, not errors.
+   * Questions already in the bank (or repeated in the file) are skipped, not errors; a skipped
+   * question that has no explanation yet takes the one in the file.
    */
   async import(dto: ImportMcqQuestionsDto, userId: string): Promise<McqImportResult> {
     const { questions, repeated, errors } = readQuestionsCsv(dto.csv);
@@ -134,33 +141,43 @@ export class McqQuestionService {
     }
     const existing = questions.length
       ? await this.repository.find({
-          select: ['normalizedQuestion'],
+          select: ['id', 'normalizedQuestion', 'explanation'],
           where: { normalizedQuestion: In(questions.map((q) => q.normalizedQuestion)) },
         })
       : [];
-    const known = new Set(existing.map((q) => q.normalizedQuestion));
+    const known = new Map(existing.map((q) => [q.normalizedQuestion, q]));
     const fresh = questions.filter((q) => !known.has(q.normalizedQuestion));
-    if (fresh.length) {
+    const toExplain = questions
+      .filter((q) => q.explanation && known.has(q.normalizedQuestion))
+      .map((q) => ({ bank: known.get(q.normalizedQuestion), explanation: q.explanation }))
+      .filter(({ bank }) => bank && !bank.explanation);
+    if (fresh.length || toExplain.length) {
       await this.dataSource.transaction(async (em) => {
         const repo = em.getRepository(McqQuestionEntity);
-        await repo.save(
-          fresh.map((q) =>
-            repo.create({
-              question: q.question,
-              options: q.options,
-              correctIndexes: q.correctIndexes,
-              normalizedQuestion: q.normalizedQuestion,
-              isActive: true,
-              createdBy: userId,
-            }),
-          ),
-          { chunk: 200 },
-        );
+        if (fresh.length) {
+          await repo.save(
+            fresh.map((q) =>
+              repo.create({
+                question: q.question,
+                options: q.options,
+                correctIndexes: q.correctIndexes,
+                explanation: q.explanation,
+                normalizedQuestion: q.normalizedQuestion,
+                isActive: true,
+                createdBy: userId,
+              }),
+            ),
+            { chunk: 200 },
+          );
+        }
+        for (const { bank, explanation } of toExplain) {
+          await repo.update({ id: bank.id }, { explanation, updatedBy: userId });
+        }
       });
     }
     const skipped = repeated + (questions.length - fresh.length);
     return {
-      message: MCQ_RESPONSES.IMPORTED(fresh.length, skipped),
+      message: MCQ_RESPONSES.IMPORTED(fresh.length, skipped, toExplain.length),
       imported: fresh.length,
       skipped,
       errors: [],
@@ -181,6 +198,11 @@ export class McqQuestionService {
     const singleCount = Number(row?.single ?? 0);
     const multipleCount = Number(row?.multiple ?? 0);
     return { activeQuestionCount: singleCount + multipleCount, singleCount, multipleCount };
+  }
+
+  /** Trimmed; empty becomes null. */
+  private cleanExplanation(explanation: string | null | undefined): string | null {
+    return explanation?.trim() || null;
   }
 
   private cleanOptions(options: string[]): string[] {
