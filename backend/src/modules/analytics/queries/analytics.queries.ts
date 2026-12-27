@@ -2,6 +2,7 @@ import {
   transferIsRefundSql,
   transferSettlesSql,
 } from '../../common/financials/advance-closure.helper';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 /**
  * Analytics SQL Queries
@@ -1976,7 +1977,7 @@ export const getSiteInvoiceFinancialsQuery = (siteId: string) => ({
       i."invoiceNumber",
       TO_CHAR(i."invoiceDate", 'YYYY-MM-DD')          as "invoiceDate",
       po."poNumber",
-      COALESCE(c.name, v.name, 'Unknown')            as "partyName",
+      COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}, 'Unknown') as "partyName",
       v."vendorType",
       i."isGstHold",
       COALESCE(i."taxableAmount", 0)::numeric           as "taxableAmount",

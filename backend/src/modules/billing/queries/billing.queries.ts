@@ -1,3 +1,5 @@
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+
 /**
  * Raw SQL queries for billing summaries and site closing readiness.
  * These are used when the aggregations are complex enough that TypeORM queries
@@ -27,7 +29,7 @@ export const BILLING_QUERIES = {
       po."totalAmount"             AS "poTotal",
       po."contractorId",
       po."vendorId",
-      COALESCE(c.name, v.name)     AS "partyName",
+      COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
       COALESCE(c.email, v.email)   AS "partyEmail",
       COALESCE(c."gstNumber", v."gstNumber") AS "partyGstNumber",
 

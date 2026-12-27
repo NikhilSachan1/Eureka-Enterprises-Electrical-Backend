@@ -264,7 +264,7 @@ export class SiteService {
         this.dataSource.query(allocationQuery.query, allocationQuery.params),
         this.dataSource.query(
           `SELECT sv."siteId", v.id, v.name, v.email, v."contactNumber",
-                  v."vendorType", v."gstNumber", v."isActive"
+                  v."vendorType", v."gstNumber", v.city, v.state, v."isActive"
            FROM site_vendors sv
            JOIN vendors v ON v.id = sv."vendorId" AND v."deletedAt" IS NULL
            WHERE sv."siteId" IN (${placeholders})`,
@@ -380,6 +380,8 @@ export class SiteService {
                 contactNumber: sc.contractor.contactNumber,
                 gstNumber: sc.contractor.gstNumber,
                 fullAddress: sc.contractor.fullAddress,
+                city: sc.contractor.city,
+                state: sc.contractor.state,
                 logo: sc.contractor.logo,
               },
             }),
@@ -490,6 +492,8 @@ export class SiteService {
               id: sc.contractor.id,
               name: sc.contractor.name,
               fullAddress: sc.contractor.fullAddress,
+              city: sc.contractor.city,
+              state: sc.contractor.state,
               logo: sc.contractor.logo,
             },
           }),
@@ -1080,7 +1084,7 @@ export class SiteService {
       ),
       this.dataSource.query(
         `SELECT sc."siteId", c.id, c.name, c.email, c."contactNumber",
-                c."gstNumber", c."fullAddress", c."isActive"
+                c."gstNumber", c."fullAddress", c.city, c.state, c."isActive"
          FROM site_contractors sc
          JOIN contractors c ON c.id = sc."contractorId" AND c."deletedAt" IS NULL
          WHERE sc."siteId" IN (${ph})`,
@@ -1088,7 +1092,7 @@ export class SiteService {
       ),
       this.dataSource.query(
         `SELECT sv."siteId", v.id, v.name, v.email, v."contactNumber",
-                v."vendorType", v."gstNumber", v."fullAddress", v."isActive"
+                v."vendorType", v."gstNumber", v."fullAddress", v.city, v.state, v."isActive"
          FROM site_vendors sv
          JOIN vendors v ON v.id = sv."vendorId" AND v."deletedAt" IS NULL
          WHERE sv."siteId" IN (${ph})`,

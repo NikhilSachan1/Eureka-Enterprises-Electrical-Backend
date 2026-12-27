@@ -40,6 +40,7 @@ import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/
 import { RejectDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { PurchaseOrderRepository } from 'src/modules/purchase-orders/purchase-order.repository';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 @Injectable()
 export class AdvancePaymentService {
@@ -499,7 +500,7 @@ export class AdvancePaymentService {
         LEAST(a.amount, paid.total) - a."settledAmount" AS settleable,
         a."approvalStatus",
         po."poNumber",
-        v.name AS "vendorName",
+        ${partyNameSql('v')} AS "vendorName",
         CASE
           WHEN a."approvalStatus" <> 'APPROVED'                   THEN false
           WHEN a.amount - a."settledAmount" <= 0                  THEN false

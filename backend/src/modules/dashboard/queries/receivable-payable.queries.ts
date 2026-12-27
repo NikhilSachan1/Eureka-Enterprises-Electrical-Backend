@@ -1,3 +1,5 @@
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+
 /**
  * What contractors still owe us, and what we still owe vendors — both read off the invoices.
  *
@@ -94,7 +96,7 @@ export const receivablePayableTotalsQuery = `
 export const outstandingByPartyQuery = `
   SELECT
     COALESCE(c."id", v."id") AS "partyId",
-    COALESCE(c."name", v."name", 'Unnamed') AS "partyName",
+    COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}, 'Unnamed') AS "partyName",
     COUNT(*)::int AS "invoiceCount",
     COALESCE(SUM(i."totalAmount"), 0)::float AS invoiced,
     COALESCE(SUM(${SETTLED}), 0)::float AS settled,
@@ -110,7 +112,7 @@ export const outstandingByPartyQuery = `
     AND ${OUTSTANDING} > 0
     AND ($1::uuid IS NULL OR i."siteId" = $1::uuid)
     AND ($2::uuid IS NULL OR s."companyId" = $2::uuid)
-  GROUP BY COALESCE(c."id", v."id"), COALESCE(c."name", v."name", 'Unnamed')
+  GROUP BY COALESCE(c."id", v."id"), COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}, 'Unnamed')
   ORDER BY outstanding DESC
 `;
 

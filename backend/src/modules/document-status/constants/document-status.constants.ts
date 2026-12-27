@@ -1,3 +1,5 @@
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+
 export enum OverallStatus {
   JMC_PENDING = 'JMC_PENDING',
   JMC_REJECTED = 'JMC_REJECTED',
@@ -56,7 +58,7 @@ export const ADVANCE_ISSUE_BRANCH = `
     'PURCHASE'    AS "partyType",
     NULL::varchar AS "jmcStatus",
 
-    v.name AS "partyName",
+    ${partyNameSql('v')} AS "partyName",
 
     po.id  AS "poId",
     po."poNumber",

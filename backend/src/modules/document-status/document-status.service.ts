@@ -10,6 +10,7 @@ import {
   ADVANCE_ISSUE_BRANCH,
 } from './constants/document-status.constants';
 import { loadInvoiceTaxStatus } from 'src/modules/common/financials/tax-register-status.helper';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 @Injectable()
 export class DocumentStatusService {
@@ -502,7 +503,7 @@ export class DocumentStatusService {
           j."partyType",
           j."approvalStatus" AS "jmcStatus",
 
-          COALESCE(c.name, v.name) AS "partyName",
+          COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
 
           po.id         AS "poId",
           po."poNumber",
@@ -616,7 +617,7 @@ export class DocumentStatusService {
               (po."fileKey" IS NOT NULL AND po."fileKey" <> '') AS "hasUpload",
               COALESCE(po."isSystemGenerated", false) AS "isSystemGenerated",
               s.id AS "siteId", s.name AS "siteName", co.name AS "companyName",
-              COALESCE(ct.name, v.name) AS "partyName",
+              COALESCE(${partyNameSql('ct')}, ${partyNameSql('v')}) AS "partyName",
               COUNT(*) OVER() AS "totalRecords"
        FROM purchase_orders po
        JOIN sites s ON s.id = po."siteId" AND s."deletedAt" IS NULL
