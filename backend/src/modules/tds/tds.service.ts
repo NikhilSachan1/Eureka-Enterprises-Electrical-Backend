@@ -71,6 +71,7 @@ export class TdsService {
   async findAllRegisterEntries(query: GetTdsRegisterDto, userId: string, activeRole?: string) {
     const {
       siteId,
+      invoiceId,
       partyType,
       month,
       financialYear,
@@ -115,6 +116,7 @@ export class TdsService {
     if (financialYear) where.financialYear = financialYear;
     if (vendorId) where.vendorId = vendorId;
     if (contractorId) where.contractorId = contractorId;
+    if (invoiceId) where.invoiceId = invoiceId;
     if (isVerified !== undefined) where.isVerified = Equal(isVerified === 'true');
     if (dateFrom && dateTo) where.invoice = { invoiceDate: Between(dateFrom, dateTo) };
     else if (dateFrom) where.invoice = { invoiceDate: MoreThanOrEqual(dateFrom) };

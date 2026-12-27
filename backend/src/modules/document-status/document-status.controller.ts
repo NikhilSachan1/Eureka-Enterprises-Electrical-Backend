@@ -3,6 +3,7 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Roles } from 'src/modules/auth/decorators/roles.decorator';
 import { Roles as RoleEnum } from 'src/modules/roles/constants/role.constants';
 import { RequiredPermission } from 'src/modules/auth/decorators/required-permission.decorator';
+import { GetUser } from 'src/modules/auth/decorators/get-user.decorator';
 import { DocumentStatusService } from './document-status.service';
 import { GetDocumentStatusDto } from './dto/get-document-status.dto';
 import { GetDocumentIssuesDto } from './dto/get-document-issues.dto';
@@ -57,9 +58,13 @@ export class DocumentStatusController {
       'Per PO, a nested tree: PO → JMCs → (Report | Invoice → Book Payments → Bank Transfers). ' +
       'Every node carries id + number + status so the UI can navigate to it. Invoices include ' +
       'totalAmount / paidTotal / remaining. report & invoice = null means not created yet (MISSING). ' +
-      'Paginated at the PO level. Filter by siteId (required), companyId, partyType, poId.',
+      'Paginated at the PO level. Filter by siteId (none: every site the user can read), companyId, partyType, poId.',
   })
-  async getPoBreakdown(@Query() query: GetPoBreakdownDto) {
-    return await this.documentStatusService.getPoBreakdown(query);
+  async getPoBreakdown(
+    @Query() query: GetPoBreakdownDto,
+    @GetUser('id') userId: string,
+    @GetUser('activeRole') activeRole?: string,
+  ) {
+    return await this.documentStatusService.getPoBreakdown(query, userId, activeRole);
   }
 }

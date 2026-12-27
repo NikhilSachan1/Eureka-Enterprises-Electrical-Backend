@@ -10,6 +10,8 @@ import {
   ADVANCE_ISSUE_BRANCH,
 } from './constants/document-status.constants';
 import { loadInvoiceTaxStatus } from 'src/modules/common/financials/tax-register-status.helper';
+import { buildInvoicePaymentSummary } from 'src/modules/common/financials/invoice-payment-summary.helper';
+import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 @Injectable()
@@ -583,12 +585,25 @@ export class DocumentStatusService {
   //   report/invoice = null means "not created yet" (MISSING). Reports apply to
   //   PURCHASE only; SALE bank transfers hang directly off the invoice.
   // ─────────────────────────────────────────────────────────────────────────
-  async getPoBreakdown(query: GetPoBreakdownDto) {
-    const { siteId, companyId, partyType, poId, page = 1, pageSize = 10 } = query;
+  async getPoBreakdown(query: GetPoBreakdownDto, userId: string, activeRole?: string) {
+    const { companyId, partyType, poId, page = 1, pageSize = 10 } = query;
+    // Without siteId: every site the user can read (all of them for office roles).
+    const siteIds = await resolveReadableSiteFilter(
+      this.dataSource,
+      userId,
+      activeRole,
+      query.siteId,
+    );
+    if (siteIds?.length === 0) return { records: [], totalRecords: 0 };
 
-    const params: any[] = [siteId];
-    let idx = 2;
+    const params: any[] = [];
+    let idx = 1;
     let filters = '';
+    if (siteIds) {
+      filters += ` AND po."siteId" = ANY($${idx})`;
+      params.push(siteIds);
+      idx++;
+    }
     if (companyId?.length) {
       filters += ` AND s."companyId" = ANY($${idx})`;
       params.push(companyId);
@@ -613,10 +628,12 @@ export class DocumentStatusService {
     // 1) POs (paginated)
     const poRows: any[] = await this.dataSource.query(
       `SELECT po.id, po."poNumber", po."poDate", po."partyType", po."approvalStatus" AS status,
-              po."totalAmount",
+              po."taxableAmount", po."gstAmount", po."gstPercentage", po."totalAmount",
               (po."fileKey" IS NOT NULL AND po."fileKey" <> '') AS "hasUpload",
               COALESCE(po."isSystemGenerated", false) AS "isSystemGenerated",
-              s.id AS "siteId", s.name AS "siteName", co.name AS "companyName",
+              s.id AS "siteId", s.name AS "siteName", s.city AS "siteCity", s.state AS "siteState",
+              s.status AS "siteStatus",
+              co.name AS "companyName",
               COALESCE(${partyNameSql('ct')}, ${partyNameSql('v')}) AS "partyName",
               COUNT(*) OVER() AS "totalRecords"
        FROM purchase_orders po
@@ -624,7 +641,7 @@ export class DocumentStatusService {
        LEFT JOIN companies co ON co.id = s."companyId" AND co."deletedAt" IS NULL
        LEFT JOIN contractors ct ON ct.id = po."contractorId" AND ct."deletedAt" IS NULL
        LEFT JOIN vendors v ON v.id = po."vendorId" AND v."deletedAt" IS NULL
-       WHERE po."siteId" = ANY($1) AND po."deletedAt" IS NULL ${filters}
+       WHERE po."deletedAt" IS NULL ${filters}
        ORDER BY po."createdAt" DESC
        LIMIT $${limitP} OFFSET $${offsetP}`,
       params,
@@ -661,7 +678,10 @@ export class DocumentStatusService {
             // totalAmount is never fully "paid", so measuring against it showed every paid
             // invoice as still owing.
             `SELECT id, "invoiceNumber", "invoiceDate", "jmcId", "approvalStatus" AS status,
+                    "partyType", "taxableAmount", "gstAmount", "gstPercentage",
+                    "tdsAmount", "tdsPercentage", "isGstHold",
                     "totalAmount", COALESCE("paidTotal", 0) AS "paidTotal",
+                    COALESCE("bookedTotal", 0) AS "bookedTotal",
                     ("fileKey" IS NOT NULL AND "fileKey" <> '') AS "hasUpload",
                     COALESCE("advanceSettledAmount", 0) AS "advanceSettledAmount",
                     CASE WHEN "isGstHold" = true
@@ -833,6 +853,13 @@ export class DocumentStatusService {
                 invoiceDate: inv.invoiceDate,
                 status: inv.status,
                 hasUpload: !!inv.hasUpload,
+                // The invoice's tax split, as the invoice list shows it.
+                taxableAmount: num(inv.taxableAmount),
+                gstAmount: num(inv.gstAmount),
+                gstPercentage: inv.gstPercentage == null ? null : num(inv.gstPercentage),
+                tdsAmount: num(inv.tdsAmount),
+                tdsPercentage: inv.tdsPercentage == null ? null : num(inv.tdsPercentage),
+                isGstHold: !!inv.isGstHold,
                 totalAmount: num(inv.totalAmount),
                 paidTotal: num(inv.paidTotal),
                 netPayable: num(inv.netPayable),
@@ -852,6 +879,11 @@ export class DocumentStatusService {
                 ),
                 gst: taxStatusByInvoice.get(inv.id)?.gstStatus ?? null,
                 tds: taxStatusByInvoice.get(inv.id)?.tdsStatus ?? null,
+                // Same payment summary as the invoice list (none for a "No invoice" marker).
+                paymentSummary:
+                  inv.invoiceNumber != null
+                    ? buildInvoicePaymentSummary(inv, taxStatusByInvoice.get(inv.id))
+                    : null,
                 // PURCHASE: payments hang off book payments; SALE: bank transfers direct on invoice.
                 bookPayments: (bpByInvoice.get(inv.id) ?? []).map((bp) => ({
                   id: bp.id,
@@ -961,9 +993,19 @@ export class DocumentStatusService {
         // A system-generated PO has no signed copy to upload.
         hasUpload: !!po.hasUpload,
         isSystemGenerated: !!po.isSystemGenerated,
+        taxableAmount: num(po.taxableAmount),
+        gstAmount: num(po.gstAmount),
+        gstPercentage: po.gstPercentage == null ? null : num(po.gstPercentage),
         totalAmount: num(po.totalAmount),
         partyName: po.partyName ?? null,
-        site: { id: po.siteId, name: po.siteName, companyName: po.companyName ?? null },
+        site: {
+          id: po.siteId,
+          name: po.siteName,
+          city: po.siteCity ?? null,
+          state: po.siteState ?? null,
+          status: po.siteStatus ?? null,
+          companyName: po.companyName ?? null,
+        },
         counts,
         advances,
         jmcs,

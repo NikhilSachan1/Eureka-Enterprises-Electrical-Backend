@@ -21,6 +21,11 @@ export class GetGstRegisterDto {
   @IsOptional()
   siteId?: string;
 
+  @ApiPropertyOptional({ description: 'Filter by invoice ID (the entries of one invoice)' })
+  @IsUUID()
+  @IsOptional()
+  invoiceId?: string;
+
   @ApiPropertyOptional({ enum: PartyType, description: 'Filter by party type' })
   @IsEnum(PartyType)
   @IsOptional()
