@@ -9,8 +9,6 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *  - tds_register_entries gets `tdsAccountId` (TDS deducted by us from a vendor, or deducted from us
  *    by a client) and tds_payments gets `paidFromAccountId` (the challan deposited with the
  *    government). Both point at the TDS account; every existing row is moved to it.
- *  - Party ledgers no longer post a TDS journal: TDS never reaches the bank, it is tracked in
- *    26AS / 26Q, so a bill counts in the ledger at its net value (basic + GST − TDS).
  */
 export class TdsBankAccount1870000000056 implements MigrationInterface {
   name = 'TdsBankAccount1870000000056';
