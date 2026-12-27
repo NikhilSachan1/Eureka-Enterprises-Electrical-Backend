@@ -1,8 +1,10 @@
 /**
  * Project P&L — one simple formula, used by the profitability page and the project list:
  *
- *   Money in   = received in bank from the contractor + TDS the contractor deducted
- *                (our credit in Form 26AS)
+ *   Money in   = received in bank from the contractor (not counting contractor advances)
+ *              + TDS the contractor deducted (our credit in Form 26AS)
+ *              + contractor advances adjusted against our invoices
+ *              + contractor advances retained (approved)
  *   Costs      = purchases at taxable value (vendor invoices before GST; the TDS we deduct is
  *                part of it, we deposit that part with the government)
  *              + GST on freelancer invoices (no input credit, so it is a cost)
@@ -13,11 +15,17 @@
  *
  * Vendor GST is left out of costs because it comes back as input credit against the sales GST.
  * A purchase counts when the vendor invoice is booked, paid or not (held GST included); an advance
- * still lying with a vendor is not a cost until an invoice adjusts it.
+ * still lying with a vendor is not a cost until an invoice adjusts it. The mirror on the sales
+ * side: a contractor advance is not money in when it reaches the bank, only when an invoice adjusts
+ * it or it is retained.
  */
 export interface IProjectPnlInput {
   bankReceived: number;
   contractorTds: number;
+  /** Contractor advances adjusted against sales invoices. */
+  contractorAdvanceAdjusted: number;
+  /** Contractor advances retained (approved), no invoice. */
+  contractorAdvanceRetained: number;
   purchaseTaxable: number;
   nonCreditableGst: number;
   advanceLoss: number;
@@ -28,7 +36,13 @@ export interface IProjectPnlInput {
 }
 
 export interface IProjectPnl {
-  moneyIn: { bankReceived: number; contractorTds: number; total: number };
+  moneyIn: {
+    bankReceived: number;
+    contractorTds: number;
+    contractorAdvanceAdjusted: number;
+    contractorAdvanceRetained: number;
+    total: number;
+  };
   costs: {
     /** Vendor invoices at taxable value (before GST). */
     purchaseTaxable: number;
@@ -51,7 +65,12 @@ export interface IProjectPnl {
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 export function computeProjectPnl(input: IProjectPnlInput): IProjectPnl {
-  const moneyInTotal = round2(input.bankReceived + input.contractorTds);
+  const moneyInTotal = round2(
+    input.bankReceived +
+      input.contractorTds +
+      input.contractorAdvanceAdjusted +
+      input.contractorAdvanceRetained,
+  );
   const costsTotal = round2(
     input.purchaseTaxable +
       input.nonCreditableGst +
@@ -66,6 +85,8 @@ export function computeProjectPnl(input: IProjectPnlInput): IProjectPnl {
     moneyIn: {
       bankReceived: round2(input.bankReceived),
       contractorTds: round2(input.contractorTds),
+      contractorAdvanceAdjusted: round2(input.contractorAdvanceAdjusted),
+      contractorAdvanceRetained: round2(input.contractorAdvanceRetained),
       total: moneyInTotal,
     },
     costs: {

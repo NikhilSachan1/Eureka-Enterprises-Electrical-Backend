@@ -70,7 +70,7 @@ const scopeOn = (alias: string, col = 'createdBy') =>
 
 /**
  * SALE documents belong to a contractor; PURCHASE documents belong to a vendor.
- * Book payments and advances exist only on the purchase side, so they are always VENDOR.
+ * Book payments exist only on the purchase side, so they are always VENDOR; advances exist on both.
  */
 const partyTypeOf = (alias: string) =>
   `CASE ${alias}."partyType" WHEN 'SALE' THEN 'CONTRACTOR' WHEN 'PURCHASE' THEN 'VENDOR' ELSE NULL END AS "partyType"`;
@@ -177,9 +177,35 @@ const CONTRACTOR_INVOICE_LIVE = (alias: string) =>
   `${alias}."deletedAt" IS NULL AND ${alias}."approvalStatus" = 'APPROVED'
        AND ${alias}."partyType" = 'SALE' AND ${alias}."invoiceNumber" IS NOT NULL`;
 
-/** Live, approved advances with a balance not yet settled against an invoice. Expects `a`. */
+/** Live, approved vendor advances with a balance not yet settled against an invoice. Expects `a`. */
 const ADVANCE_OPEN = `a."deletedAt" IS NULL AND a."approvalStatus" = 'APPROVED'
+         AND a."partyType" = 'PURCHASE'
          AND COALESCE(a."settledAmount", 0) < a."amount"`;
+
+/** Live, approved contractor advances with a balance not yet settled. Expects `a`. */
+const CONTRACTOR_ADVANCE_OPEN = `a."deletedAt" IS NULL AND a."approvalStatus" = 'APPROVED'
+         AND a."partyType" = 'SALE'
+         AND COALESCE(a."settledAmount", 0) < a."amount"`;
+
+/** Money received against a contractor advance (its receipts). Expects `a`. */
+const CONTRACTOR_ADVANCE_RECEIVED = `COALESCE((
+  SELECT SUM(t."transferAmount") FROM bank_transfers t
+   WHERE t."advancePaymentId" = a."id" AND t."partyType" = 'SALE' AND t."direction" = 'RECEIVED'
+     AND t."deletedAt" IS NULL AND t."approvalStatus" <> 'REJECTED'), 0)`;
+
+/** Received contractor advance money not settled yet. Expects `a`. */
+const CONTRACTOR_ADVANCE_UNSETTLED = `(LEAST(a."amount", ${CONTRACTOR_ADVANCE_RECEIVED})
+  - COALESCE(a."settledAmount", 0))`;
+
+/**
+ * An approved contractor invoice on the advance's PO still to be received, so the advance can be
+ * settled against it. Expects `a`.
+ */
+const CONTRACTOR_INVOICE_CAN_ABSORB_ADVANCE = (alias = 'iv') => `
+  FROM site_invoices ${alias}
+ WHERE ${alias}."poId" = a."poId" AND ${alias}."deletedAt" IS NULL
+   AND ${alias}."approvalStatus" = 'APPROVED' AND ${alias}."partyType" = 'SALE'
+   AND ${INVOICE_STILL_TO_PAY(alias)} > 0.01`;
 
 export const DOCUMENT_GAPS: DocumentGapDef[] = [
   {
@@ -415,6 +441,48 @@ export const DOCUMENT_GAPS: DocumentGapDef[] = [
     partyType: `'VENDOR'`,
   }),
 
+  // A contractor advance runs: approved → money received (receipts) → settled against our invoice
+  // once it is raised. The stalled steps are gaps the same way.
+  defineGap({
+    key: 'contractor-advance-not-received',
+    group: 'bank-transfer',
+    label: 'Contractor advance approved, money not received',
+    hint: 'Follow up with the contractor, then record the receipt against the advance.',
+    severity: 'problem',
+    from: `
+      FROM advance_payments a
+      LEFT JOIN sites s ON s."id" = a."siteId"
+     WHERE ${CONTRACTOR_ADVANCE_OPEN}
+       AND ${CONTRACTOR_ADVANCE_RECEIVED} = 0
+       AND ${scopeOn('a')}`,
+    id: 'a."id"',
+    documentNumber: 'a."advanceNumber"',
+    amount: 'a."amount"',
+    since: 'COALESCE(a."approvalAt", a."createdAt")',
+    partyType: `'CONTRACTOR'`,
+  }),
+  defineGap({
+    key: 'contractor-advance-invoice-not-adjusted',
+    group: 'advance',
+    label: 'Contractor advance received, invoice raised but advance not adjusted',
+    hint: 'Settle the advance against the contractor invoice on the same PO.',
+    severity: 'problem',
+    from: `
+      FROM advance_payments a
+      LEFT JOIN sites s ON s."id" = a."siteId"
+     WHERE ${CONTRACTOR_ADVANCE_OPEN}
+       AND ${CONTRACTOR_ADVANCE_UNSETTLED} > 0.01
+       AND EXISTS (SELECT 1 ${CONTRACTOR_INVOICE_CAN_ABSORB_ADVANCE()})
+       AND ${scopeOn('a')}`,
+    id: 'a."id"',
+    documentNumber: `a."advanceNumber" || COALESCE(' → ' || (
+        SELECT iv."invoiceNumber" ${CONTRACTOR_INVOICE_CAN_ABSORB_ADVANCE()}
+         ORDER BY iv."invoiceDate" ASC NULLS LAST LIMIT 1), '')`,
+    amount: CONTRACTOR_ADVANCE_UNSETTLED,
+    since: 'a."advanceDate"',
+    partyType: `'CONTRACTOR'`,
+  }),
+
   // ── GST ──
   //
   // Every entry is matched on the portal (GSTR-2B for vendor invoices, GSTR-1 for ours). Held GST
@@ -599,6 +667,26 @@ export const DOCUMENT_GAPS: DocumentGapDef[] = [
     amount: '(a."amount" - COALESCE(a."settledAmount", 0))',
     since: 'a."advanceDate"',
     partyType: `'VENDOR'`,
+  }),
+  // Same for a contractor advance received ahead of our invoice.
+  defineGap({
+    key: 'contractor-advance-not-settled',
+    group: 'invoice',
+    label: 'Contractor advance received, invoice awaited',
+    hint: 'Raise the invoice, then settle the advance against it.',
+    severity: 'info',
+    from: `
+      FROM advance_payments a
+      LEFT JOIN sites s ON s."id" = a."siteId"
+     WHERE ${CONTRACTOR_ADVANCE_OPEN}
+       AND ${CONTRACTOR_ADVANCE_UNSETTLED} > 0.01
+       AND NOT EXISTS (SELECT 1 ${CONTRACTOR_INVOICE_CAN_ABSORB_ADVANCE()})
+       AND ${scopeOn('a')}`,
+    id: 'a."id"',
+    documentNumber: 'a."advanceNumber"',
+    amount: CONTRACTOR_ADVANCE_UNSETTLED,
+    since: 'a."advanceDate"',
+    partyType: `'CONTRACTOR'`,
   }),
 
   // ── reported, not flagged ──

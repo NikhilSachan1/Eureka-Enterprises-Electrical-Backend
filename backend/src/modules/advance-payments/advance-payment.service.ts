@@ -41,6 +41,17 @@ import { RejectDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { PurchaseOrderRepository } from 'src/modules/purchase-orders/purchase-order.repository';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { ADVANCE_MONEY_MOVED_SQL } from 'src/modules/common/financials/advance-closure.helper';
+
+const ADVANCE_RELATIONS = [
+  'po',
+  'site',
+  'site.company',
+  'vendor',
+  'contractor',
+  'createdByUser',
+  'approvalByUser',
+];
 
 @Injectable()
 export class AdvancePaymentService {
@@ -93,20 +104,34 @@ export class AdvancePaymentService {
   }
 
   /**
-   * The PO an advance may be raised against: it must exist, be PURCHASE, and be APPROVED.
+   * The PO an advance may be raised against: it must exist and be APPROVED. Its side decides the
+   * advance's side — a PURCHASE PO gives a vendor advance, a SALE PO a contractor advance. When the
+   * caller says which side it means (`expectedSide`), the PO has to be on it.
    *
    * Approval matters because the headroom check below is computed from PO totals, and those are
-   * not meaningful until the PO itself is approved — paying an advance against a PO that is later
-   * rejected would leave money out against nothing.
+   * not meaningful until the PO itself is approved — moving advance money against a PO that is
+   * later rejected would leave money out against nothing.
    */
-  private async loadEligiblePo(poId: string, em?: EntityManager): Promise<PurchaseOrderEntity> {
+  private async loadEligiblePo(
+    poId: string,
+    em?: EntityManager,
+    expectedSide?: PartyType,
+  ): Promise<PurchaseOrderEntity> {
     const po = await (em ?? this.dataSource)
       .getRepository(PurchaseOrderEntity)
       .findOne({ where: { id: poId, deletedAt: IsNull() } });
 
     if (!po) throw new NotFoundException(ADVANCE_PAYMENT_ERRORS.PO_NOT_FOUND);
-    if (po.partyType !== PartyType.PURCHASE) {
+    if (po.partyType !== PartyType.PURCHASE && po.partyType !== PartyType.SALE) {
       throw new BadRequestException(ADVANCE_PAYMENT_ERRORS.PO_NOT_PURCHASE);
+    }
+    if (expectedSide && po.partyType !== expectedSide) {
+      throw new BadRequestException(
+        ADVANCE_PAYMENT_ERRORS.PO_SIDE_MISMATCH.replace('{poSide}', po.partyType).replace(
+          '{side}',
+          expectedSide,
+        ),
+      );
     }
     if (po.approvalStatus !== FinancialApprovalStatus.APPROVED) {
       throw new BadRequestException(
@@ -122,12 +147,12 @@ export class AdvancePaymentService {
   /**
    * An advance may draw against two things:
    *   1. the part of the PO not yet invoiced, and
-   *   2. what approved invoices on the PO still owe (not yet booked or covered by an advance) —
-   *      the advance gets settled against that due instead of the vendor being paid it again.
+   *   2. what approved invoices on the PO still owe (not yet booked / received or covered by an
+   *      advance) — the advance gets settled against that due instead of the money moving twice.
    * Other approved advances' unsettled balances compete for the same room, so they come off.
    *
-   * (2) is safe because an invoice cannot be booked while any approved advance on its PO has a
-   * balance (BookPaymentService.assertNoUnsettledAdvance) — the advance must be settled first.
+   * (2) is safe because an invoice cannot be booked (vendor) or receive money (contractor) while
+   * an advance on its PO has a balance — the advance must be settled first.
    *
    * Re-run at approval as well as create, because several advances can sit PENDING at once and
    * each would pass the create-time check in isolation.
@@ -140,7 +165,7 @@ export class AdvancePaymentService {
   ): Promise<void> {
     const [otherUnsettled, openInvoiceDue] = await Promise.all([
       this.advanceRepository.sumUnsettledApprovedByPo(po.id, em, excludeAdvanceId),
-      this.advanceRepository.sumOpenInvoiceDueByPo(po.id, em),
+      this.advanceRepository.sumOpenInvoiceDueByPo(po.id, po.partyType, em),
     ]);
     const poTotal = Number(po.totalAmount ?? 0);
     const invoiced = Number(po.invoicedTotal ?? 0);
@@ -180,10 +205,19 @@ export class AdvancePaymentService {
   /**
    * An advance is frozen once money has moved or it has been reconciled. Both conditions are
    * checked because they are independent: a booking can exist without settlement and vice versa.
+   * A contractor advance has no booking — money moving means a receipt recorded against it.
    */
-  private assertMutable(advance: AdvancePaymentEntity): void {
+  private async assertMutable(advance: AdvancePaymentEntity, em?: EntityManager): Promise<void> {
     if (advance.hasBookPayment) {
       throw new BadRequestException(ADVANCE_PAYMENT_ERRORS.LOCKED_HAS_BOOK_PAYMENT);
+    }
+    if (advance.partyType === PartyType.SALE) {
+      const received = await this.advanceRepository.sumPaidByAdvance(advance.id, em);
+      if (received > 0) {
+        throw new BadRequestException(
+          ADVANCE_PAYMENT_ERRORS.LOCKED_HAS_RECEIPT.replace('{received}', formatInr(received)),
+        );
+      }
     }
     if (Number(advance.settledAmount) > 0) {
       throw new BadRequestException(
@@ -207,12 +241,13 @@ export class AdvancePaymentService {
 
   async create(dto: CreateAdvancePaymentDto, createdBy: string, activeRole?: string) {
     return await this.dataSource.transaction(async (em) => {
-      const po = await this.loadEligiblePo(dto.poId, em);
+      const po = await this.loadEligiblePo(dto.poId, em, dto.partyType);
       await this.assertSiteAccess(po.siteId, createdBy, activeRole);
       await this.assertWithinPoLimit(po, Number(dto.amount), em);
 
       const advanceNumber = dto.advanceNumber.trim();
       await this.assertAdvanceNumberFree(advanceNumber, em);
+      const isSale = po.partyType === PartyType.SALE;
 
       let created: AdvancePaymentEntity;
       try {
@@ -220,9 +255,11 @@ export class AdvancePaymentService {
           {
             advanceNumber,
             vendorAdvanceNumber: dto.vendorAdvanceNumber?.trim() || null,
+            partyType: po.partyType,
             poId: po.id,
             siteId: po.siteId,
-            vendorId: po.vendorId,
+            vendorId: isSale ? null : po.vendorId,
+            contractorId: isSale ? po.contractorId : null,
             advanceDate: new Date(dto.advanceDate),
             amount: Number(dto.amount),
             settledAmount: 0,
@@ -260,7 +297,7 @@ export class AdvancePaymentService {
     return await this.dataSource.transaction(async (em) => {
       const advance = await this.advanceRepository.findOneForUpdate(id, em);
       if (!advance) throw new NotFoundException(ADVANCE_PAYMENT_ERRORS.NOT_FOUND);
-      this.assertMutable(advance);
+      await this.assertMutable(advance, em);
 
       // A raised amount has to re-clear the PO headroom, excluding this advance's own contribution
       // so it is not counted against itself.
@@ -307,7 +344,7 @@ export class AdvancePaymentService {
     return await this.dataSource.transaction(async (em) => {
       const advance = await this.advanceRepository.findOneForUpdate(id, em);
       if (!advance) throw new NotFoundException(ADVANCE_PAYMENT_ERRORS.NOT_FOUND);
-      this.assertMutable(advance);
+      await this.assertMutable(advance, em);
 
       // Deleting an approved advance takes its money back out of the PO rollup; a pending one was
       // never in it.
@@ -360,6 +397,13 @@ export class AdvancePaymentService {
         em,
       );
 
+      // A contractor advance is money coming in: nothing to book or pay. The receipts are recorded
+      // against it (bank transfers received) as the money arrives.
+      if (advance.partyType === PartyType.SALE) {
+        this.logger.log(`Contractor advance ${advance.advanceNumber} approved by ${approvedBy}`);
+        return { message: ADVANCE_PAYMENT_RESPONSES.APPROVED_RECORD_RECEIPT, bookPaymentId: null };
+      }
+
       // Every payable amount in this system leaves through Book Payment → Payment Sheet → Bank
       // Transfer. An approved advance is a payable amount, so approval opens that route for it
       // instead of waiting for someone to book it by hand. Same transaction as the approval: an
@@ -403,7 +447,7 @@ export class AdvancePaymentService {
         throw new BadRequestException(ADVANCE_PAYMENT_ERRORS.ALREADY_REJECTED);
       }
       // Rejecting after money has moved would strand a booked payment against a dead document.
-      this.assertMutable(advance);
+      await this.assertMutable(advance, em);
 
       if (!dto?.reason?.trim()) {
         throw new BadRequestException(ADVANCE_PAYMENT_ERRORS.REJECT_REASON_REQUIRED);
@@ -456,6 +500,8 @@ export class AdvancePaymentService {
     } | null = null;
 
     if (invoiceId) {
+      // Due = net payable less advances settled and money already booked (vendor) / received
+      // (contractor) — the same figure SiteInvoiceService.settleAdvance caps at.
       const rows = await this.dataSource.query(
         `SELECT i.id, i."invoiceNumber", i."poId",
                 GREATEST(
@@ -463,7 +509,9 @@ export class AdvancePaymentService {
                        THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0)
                        ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0)
                   END
-                  - COALESCE(i."advanceSettledAmount", 0) - COALESCE(i."bookedTotal", 0), 0) AS due
+                  - COALESCE(i."advanceSettledAmount", 0)
+                  - CASE WHEN i."partyType" = 'SALE' THEN COALESCE(i."paidTotal", 0)
+                         ELSE COALESCE(i."bookedTotal", 0) END, 0) AS due
            FROM site_invoices i
           WHERE i.id = $1 AND i."deletedAt" IS NULL`,
         [invoiceId],
@@ -499,8 +547,9 @@ export class AdvancePaymentService {
         paid.total AS "paidAmount",
         LEAST(a.amount, paid.total) - a."settledAmount" AS settleable,
         a."approvalStatus",
+        a."partyType",
         po."poNumber",
-        ${partyNameSql('v')} AS "vendorName",
+        COALESCE(${partyNameSql('v')}, ${partyNameSql('c')}) AS "vendorName",
         CASE
           WHEN a."approvalStatus" <> 'APPROVED'                   THEN false
           WHEN a.amount - a."settledAmount" <= 0                  THEN false
@@ -513,26 +562,26 @@ export class AdvancePaymentService {
           WHEN a."approvalStatus" = 'REJECTED' THEN 'Advance was rejected'
           WHEN a.amount - a."settledAmount" <= 0
             THEN 'Advance is fully settled — no balance left'
+          WHEN LEAST(a.amount, paid.total) - a."settledAmount" <= 0 AND a."partyType" = 'SALE'
+            THEN 'Advance not received from the contractor yet — record the receipt first'
           WHEN LEAST(a.amount, paid.total) - a."settledAmount" <= 0
             THEN 'Advance not paid to the vendor yet — bank transfer pending. Settle after the money is transferred'
+          WHEN $2::numeric IS NOT NULL AND $2::numeric <= 0 AND a."partyType" = 'SALE'
+            THEN 'Invoice has nothing left to settle — already covered by advances and receipts'
           WHEN $2::numeric IS NOT NULL AND $2::numeric <= 0
             THEN 'Invoice has nothing left to settle — already covered by advances and booked payments'
           ELSE NULL
         END AS reason
       FROM advance_payments a
       JOIN purchase_orders po ON po.id = a."poId"
-      LEFT JOIN vendors    v  ON v.id  = a."vendorId" AND v."deletedAt" IS NULL
-      -- Money actually transferred for this advance (same rule as sumPaidByAdvance): only that
+      LEFT JOIN vendors     v ON v.id = a."vendorId"     AND v."deletedAt" IS NULL
+      LEFT JOIN contractors c ON c.id = a."contractorId" AND c."deletedAt" IS NULL
+      -- Money that actually moved for this advance (same rule as sumPaidByAdvance): only that
       -- much can be settled.
       LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(bt."transferAmount"), 0) AS total
-          FROM bank_transfers bt
-          JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-         WHERE bp."advancePaymentId" = a.id
-           AND bp."deletedAt" IS NULL
-           AND bp."approvalStatus" <> 'REJECTED'
-           AND bt."deletedAt" IS NULL
-           AND bt."approvalStatus" <> 'REJECTED'
+        SELECT COALESCE(SUM(m."transferAmount"), 0) AS total
+          FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+         WHERE m."advancePaymentId" = a.id
       ) paid ON true
       WHERE a."poId" = $1
         AND a."deletedAt" IS NULL
@@ -561,12 +610,16 @@ export class AdvancePaymentService {
             amount: Number(r.amount),
             settledAmount: Number(r.settledAmount),
             balanceAmount: balance,
-            // Transferred to the vendor so far; only the transferred part can be settled.
+            // Transferred to the vendor / received from the contractor so far; only that part
+            // can be settled.
             paidAmount: Number(r.paidAmount),
             approvalStatus: r.approvalStatus,
+            partyType: r.partyType,
             poId: resolvedPoId,
             poNumber: r.poNumber,
+            // The party's name on either side (kept as vendorName for existing callers).
             vendorName: r.vendorName,
+            partyName: r.vendorName,
             // Only meaningful with an invoice in hand; it is the cap `settleAdvance` enforces.
             maxSettleableAmount: invoiceDue === null ? null : Math.min(settleable, invoiceDue),
           },
@@ -578,7 +631,9 @@ export class AdvancePaymentService {
   async findAll(query: GetAdvancePaymentDto, userId: string, activeRole?: string) {
     const {
       siteId,
+      partyType,
       vendorId,
+      contractorId,
       poId,
       poNumber,
       approvalStatus,
@@ -596,7 +651,10 @@ export class AdvancePaymentService {
     const siteIds = await resolveReadableSiteFilter(this.dataSource, userId, activeRole, siteId);
     if (siteIds?.length === 0) return { records: [], totalRecords: 0 };
     if (siteIds) where.siteId = In(siteIds);
+    // The vendor and contractor workspaces each ask for their own side.
+    if (partyType) where.partyType = partyType;
     if (vendorId?.length) where.vendorId = In(vendorId);
+    if (contractorId?.length) where.contractorId = In(contractorId);
     if (poId) where.poId = poId;
     // Its own filter rather than part of `search`: the PO number is the one thing a user searches
     // by that does not live on the advance itself, and mixing it into the OR above would make
@@ -623,7 +681,7 @@ export class AdvancePaymentService {
         order: { [sortField]: sortOrder as SortOrder },
         skip: (page - 1) * pageSize,
         take: pageSize,
-        relations: ['po', 'site', 'site.company', 'vendor', 'createdByUser', 'approvalByUser'],
+        relations: ADVANCE_RELATIONS,
       }),
       this.advanceRepository.count({ where: baseWheres as never }),
     ]);
@@ -647,7 +705,7 @@ export class AdvancePaymentService {
   async findOne(id: string) {
     const advance = await this.advanceRepository.findOne({
       where: { id, deletedAt: IsNull() },
-      relations: ['po', 'site', 'site.company', 'vendor', 'createdByUser', 'approvalByUser'],
+      relations: ADVANCE_RELATIONS,
     });
     if (!advance) throw new NotFoundException(ADVANCE_PAYMENT_ERRORS.NOT_FOUND);
     const [settlements, closureInfo] = await Promise.all([
@@ -748,19 +806,22 @@ export class AdvancePaymentService {
       settlementCount: settlements.length,
       advanceNumber: advance.advanceNumber,
       vendorAdvanceNumber: advance.vendorAdvanceNumber,
+      // PURCHASE = vendor advance (paid out), SALE = contractor advance (received).
+      partyType: advance.partyType,
       poId: advance.poId,
       siteId: advance.siteId,
       vendorId: advance.vendorId,
+      contractorId: advance.contractorId,
       advanceDate: advance.advanceDate,
       amount,
       // Adjusted against invoices only.
       settledAmount: roundInr(closed - recovered),
-      // Closed by refunds (bank transfers received) and approved losses, and the split between them.
+      // Closed by refunds (money sent back the other way) and approved losses / retained amounts.
       recoveredAmount: recovered,
       refundedAmount: roundInr(sumApproved(AdvanceClosureType.REFUND)),
       lossAmount: roundInr(sumApproved(AdvanceClosureType.LOSS)),
       pendingLossAmount: roundInr(pendingLoss),
-      // Bank-transferred to the vendor so far.
+      // Money moved so far: bank-transferred to the vendor, or received from the contractor.
       paidAmount: roundInr(paid),
       // What a new refund / loss may still take: paid, less adjusted, refunded / lost and pending loss.
       closableAmount: Math.max(0, roundInr(Math.min(amount, paid) - closed - pendingLoss)),
@@ -799,6 +860,14 @@ export class AdvancePaymentService {
             name: advance.vendor.name,
             city: advance.vendor.city ?? null,
             state: advance.vendor.state ?? null,
+          }
+        : null,
+      contractor: advance.contractor
+        ? {
+            id: advance.contractor.id,
+            name: advance.contractor.name,
+            city: advance.contractor.city ?? null,
+            state: advance.contractor.state ?? null,
           }
         : null,
       po: advance.po

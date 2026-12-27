@@ -147,7 +147,7 @@ export class DocumentMetricsService {
       ),
       run(
         DocumentMetricsDoc.ADVANCE,
-        { alias: 'a', dateExpr: `a."advanceDate"`, hasContractor: false, hasPartyType: false },
+        { alias: 'a', dateExpr: `a."advanceDate"`, hasContractor: true, hasPartyType: true },
         // Approved advances with part of their amount not yet adjusted against an invoice.
         `${APPROVAL_COUNTS('a')},
          COUNT(*) FILTER (
@@ -160,7 +160,7 @@ export class DocumentMetricsService {
       ),
       run(
         DocumentMetricsDoc.LOSS,
-        { alias: 'l', dateExpr: `l."lossDate"`, hasContractor: false, hasPartyType: false },
+        { alias: 'l', dateExpr: `l."lossDate"`, hasContractor: true, hasPartyType: true },
         // Advance balance booked as loss (approved), and what still waits for approval.
         `${APPROVAL_COUNTS('l')},
          COALESCE(SUM(l.amount) FILTER (WHERE l."approvalStatus" = 'APPROVED'), 0)::numeric

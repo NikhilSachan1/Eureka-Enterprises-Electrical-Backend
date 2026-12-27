@@ -21,6 +21,7 @@ import { BankTransferRepository } from './bank-transfer.repository';
 import { BankTransferEntity } from './entities/bank-transfer.entity';
 import {
   CreateAdvanceRefundDto,
+  CreateAdvanceReceiptDto,
   CreateBankTransferDto,
   UpdateBankTransferDto,
   GetBankTransferDto,
@@ -55,6 +56,7 @@ import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
 import { CompanyBankAccountService } from 'src/modules/company-bank-accounts/company-bank-account.service';
 import {
+  ADVANCE_MONEY_MOVED_SQL,
   BankTransferDirection,
   advanceClosableBreakdown,
   applyAdvanceClosure,
@@ -139,19 +141,64 @@ export class BankTransferService {
     }
   }
 
-  /** States the invoice figures, so the user can see the most they can transfer. */
-  private invoiceCeilingMessage(netPayable: number, paid: number, requested: number): string {
-    return BANK_TRANSFER_ERRORS.INVOICE_CEILING_EXCEEDED.replace(
-      '{netPayable}',
-      formatInr(netPayable),
-    )
+  /**
+   * States the invoice figures, so the user can see the most they can transfer. On a contractor
+   * invoice an advance settled against it has already brought that part in, so it is shown too.
+   */
+  private invoiceCeilingMessage(
+    netPayable: number,
+    paid: number,
+    requested: number,
+    advanceSettled = 0,
+  ): string {
+    const template =
+      advanceSettled > 0
+        ? BANK_TRANSFER_ERRORS.INVOICE_CEILING_EXCEEDED_SALE
+        : BANK_TRANSFER_ERRORS.INVOICE_CEILING_EXCEEDED;
+    return template
+      .replace('{netPayable}', formatInr(netPayable))
       .replace('{paid}', formatInr(paid))
-      .replace('{remaining}', formatInr(Math.max(0, roundInr(netPayable - paid))))
+      .replace('{advance}', formatInr(advanceSettled))
+      .replace('{remaining}', formatInr(Math.max(0, roundInr(netPayable - paid - advanceSettled))))
       .replace('{requested}', formatInr(requested));
   }
 
   /**
-   * SALE side: transfer linked to invoice, ceiling check Σ(transferAmount) ≤ invoice.taxableAmount − invoice.tdsAmount.
+   * Refuses a contractor invoice receipt while money received as advance on the invoice's PO is
+   * not settled yet. Receiving the invoice in full on top of an unsettled advance would count the
+   * same work twice; the advance is settled against the invoice first (mirror of
+   * BookPaymentService.assertNoUnsettledAdvance on the vendor side). Only money actually received
+   * counts — an approved advance the contractor has not paid yet blocks nothing.
+   */
+  private async assertNoUnsettledContractorAdvance(poId: string, em: EntityManager) {
+    if (!poId) return;
+    const rows: { advanceNumber: string; balance: string }[] = await em.query(
+      `SELECT x."advanceNumber", x.balance FROM (
+          SELECT ap."advanceNumber", ap."advanceDate", ap."createdAt",
+                 LEAST(ap.amount, COALESCE((
+                   SELECT SUM(m."transferAmount") FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+                    WHERE m."advancePaymentId" = ap.id), 0)) - ap."settledAmount" AS balance
+            FROM advance_payments ap
+           WHERE ap."poId" = $1 AND ap."partyType" = 'SALE'
+             AND ap."deletedAt" IS NULL AND ap."approvalStatus" = 'APPROVED'
+        ) x
+       WHERE x.balance > 0.005
+       ORDER BY x."advanceDate" ASC, x."createdAt" ASC`,
+      [poId],
+    );
+    if (rows.length === 0) return;
+    const balance = rows.reduce((sum, r) => sum + Number(r.balance), 0);
+    throw new BadRequestException(
+      BANK_TRANSFER_ERRORS.PO_HAS_UNSETTLED_ADVANCE.replace(
+        '{balance}',
+        formatInr(balance),
+      ).replace('{advances}', rows.map((r) => r.advanceNumber).join(', ')),
+    );
+  }
+
+  /**
+   * SALE side: transfer linked to invoice, ceiling check
+   * Σ(transferAmount) + advance settled ≤ invoice net receivable.
    * GST is excluded — tracked in the GST register and settled separately.
    * TDS is captured at invoice level (invoice.tdsAmount) — not tracked per transfer.
    */
@@ -180,10 +227,21 @@ export class BankTransferService {
         : Number(invoice.taxableAmount) +
           Number(invoice.gstAmount ?? 0) -
           Number(invoice.tdsAmount ?? 0);
+      await this.assertNoUnsettledContractorAdvance(invoice.poId, em);
+      // A contractor advance settled against the invoice has already brought that part in.
+      const advanceSettled = Number(invoice.advanceSettledAmount ?? 0);
       const existingPaid = await this.bankTransferRepository.sumByInvoice(dto.invoiceId, em);
-      if (roundInr(existingPaid + Number(dto.transferAmount)) > roundInr(invoiceNetPayable)) {
+      if (
+        roundInr(existingPaid + advanceSettled + Number(dto.transferAmount)) >
+        roundInr(invoiceNetPayable)
+      ) {
         throw new BadRequestException(
-          this.invoiceCeilingMessage(invoiceNetPayable, existingPaid, Number(dto.transferAmount)),
+          this.invoiceCeilingMessage(
+            invoiceNetPayable,
+            existingPaid,
+            Number(dto.transferAmount),
+            advanceSettled,
+          ),
         );
       }
 
@@ -488,10 +546,13 @@ export class BankTransferService {
   }
 
   /**
-   * PURCHASE, received: the vendor sent part of an advance back. Final once saved, like every
-   * transfer (locked; an admin unlocks it to edit or delete). It closes that much of the advance's
-   * balance — never more than was paid and not yet adjusted, refunded or booked as loss. No payment
-   * advice (that is for money we pay), and the invoice / PO paid totals are not touched.
+   * An advance refund: the money of an advance going back the way it came —
+   *  - vendor advance (PURCHASE, received): the vendor sent part of it back;
+   *  - contractor advance (SALE, paid): we gave part of it back to the contractor.
+   * Final once saved, like every transfer (locked; an admin unlocks it to edit or delete). It
+   * closes that much of the advance's balance — never more than moved and not yet adjusted,
+   * refunded or booked as loss / retained. No payment advice, and the invoice / PO paid totals are
+   * not touched.
    */
   async createAdvanceRefund(dto: CreateAdvanceRefundDto, createdBy: string) {
     return await this.dataSource.transaction(async (em) => {
@@ -500,19 +561,20 @@ export class BankTransferService {
       const amount = roundInr(Number(dto.transferAmount));
       const breakdown = await advanceClosableBreakdown(em, advance, { countPendingLoss: true });
       assertAdvanceClosable(advance, breakdown, amount);
+      const isSale = advance.partyType === PartyType.SALE;
 
       const paidFromAccountId = await this.validatePaidFromAccount(dto.paidFromAccountId);
       const created = await this.bankTransferRepository.create(
         {
-          partyType: PartyType.PURCHASE,
-          direction: BankTransferDirection.RECEIVED,
+          partyType: isSale ? PartyType.SALE : PartyType.PURCHASE,
+          direction: isSale ? BankTransferDirection.PAID : BankTransferDirection.RECEIVED,
           paymentType: BankTransferPaymentType.REGULAR,
           advancePaymentId: advance.id,
           invoiceId: null,
           bookPaymentId: null,
           siteId: advance.siteId,
-          contractorId: null,
-          vendorId: advance.vendorId,
+          contractorId: isSale ? advance.contractorId : null,
+          vendorId: isSale ? null : advance.vendorId,
           poId: advance.poId,
           utrNumber: dto.utrNumber,
           transferDate: new Date(dto.transferDate),
@@ -536,9 +598,107 @@ export class BankTransferService {
     });
   }
 
-  /** A vendor-side transfer whose money came back to us (an advance refund). */
+  /**
+   * SALE, received, linked to a contractor advance: money the contractor paid ahead of any invoice.
+   * Final once saved (locked). At most the advance amount less what is already received. It rolls
+   * up onto the PO's paidTotal like any receipt, but onto no invoice — an invoice takes it only when
+   * the advance is settled against it.
+   */
+  async createAdvanceReceipt(dto: CreateAdvanceReceiptDto, createdBy: string) {
+    return await this.dataSource.transaction(async (em) => {
+      const advance = await lockAdvanceForClosure(em, dto.advancePaymentId);
+      if (advance.partyType !== PartyType.SALE) {
+        throw new BadRequestException(BANK_TRANSFER_ERRORS.ADVANCE_NOT_CONTRACTOR);
+      }
+      if (advance.approvalStatus !== FinancialApprovalStatus.APPROVED) {
+        throw new BadRequestException(
+          BANK_TRANSFER_ERRORS.ADVANCE_NOT_APPROVED_FOR_RECEIPT.replace(
+            '{status}',
+            String(advance.approvalStatus).toLowerCase(),
+          ),
+        );
+      }
+
+      const amount = roundInr(Number(dto.transferAmount));
+      const [row]: { total: string }[] = await em.query(
+        `SELECT COALESCE(SUM(m."transferAmount"), 0) AS total
+           FROM (${ADVANCE_MONEY_MOVED_SQL}) m WHERE m."advancePaymentId" = $1`,
+        [advance.id],
+      );
+      const received = Number(row?.total ?? 0);
+      const remaining = roundInr(Number(advance.amount) - received);
+      if (amount > remaining) {
+        throw new BadRequestException(
+          BANK_TRANSFER_ERRORS.ADVANCE_RECEIPT_EXCEEDS.replace(
+            '{advanceNumber}',
+            advance.advanceNumber,
+          )
+            .replace('{amount}', formatInr(Number(advance.amount)))
+            .replace('{received}', formatInr(received))
+            .replace('{remaining}', formatInr(Math.max(0, remaining)))
+            .replace('{requested}', formatInr(amount)),
+        );
+      }
+
+      const paidFromAccountId = await this.validatePaidFromAccount(dto.paidFromAccountId);
+      const created = await this.bankTransferRepository.create(
+        {
+          partyType: PartyType.SALE,
+          direction: BankTransferDirection.RECEIVED,
+          paymentType: BankTransferPaymentType.REGULAR,
+          advancePaymentId: advance.id,
+          invoiceId: null,
+          bookPaymentId: null,
+          siteId: advance.siteId,
+          contractorId: advance.contractorId,
+          vendorId: null,
+          poId: advance.poId,
+          utrNumber: dto.utrNumber,
+          transferDate: new Date(dto.transferDate),
+          transferAmount: amount,
+          financialYear: getFinancialYear(dto.transferDate),
+          proofFileKey: dto.proofFileKey ?? null,
+          proofFileName: dto.proofFileName ?? null,
+          remarks: dto.remarks ?? null,
+          approvalStatus: FinancialApprovalStatus.APPROVED,
+          approvalBy: createdBy,
+          approvalAt: new Date(),
+          isLocked: true,
+          createdBy,
+          paidFromAccountId,
+        },
+        em,
+      );
+      // Same as a vendor advance payment: the PO has received this much.
+      await this.purchaseOrderService.adjustRollups(
+        advance.poId,
+        { paidTotal: amount, lastPaymentAt: new Date() },
+        em,
+      );
+
+      return { message: BANK_TRANSFER_RESPONSES.ADVANCE_RECEIPT_CREATED, id: created.id };
+    });
+  }
+
+  /**
+   * An advance refund: linked to an advance and moving money the opposite way to its side (back
+   * from a vendor, or back to a contractor).
+   */
   private isAdvanceRefund(bt: BankTransferEntity): boolean {
-    return bt.partyType === PartyType.PURCHASE && bt.direction === BankTransferDirection.RECEIVED;
+    if (!bt.advancePaymentId) return false;
+    return bt.partyType === PartyType.SALE
+      ? bt.direction === BankTransferDirection.PAID
+      : bt.direction === BankTransferDirection.RECEIVED;
+  }
+
+  /** Money a contractor paid against a contractor advance (no invoice yet). */
+  private isContractorAdvanceReceipt(bt: BankTransferEntity): boolean {
+    return (
+      bt.partyType === PartyType.SALE &&
+      bt.direction === BankTransferDirection.RECEIVED &&
+      !!bt.advancePaymentId &&
+      !bt.invoiceId
+    );
   }
 
   async findAll(query: GetBankTransferDto, userId: string, activeRole?: string) {
@@ -758,6 +918,9 @@ export class BankTransferService {
       if (this.isAdvanceRefund(bt) && dto.transferAmount !== undefined) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.REFUND_CANNOT_CHANGE_AMOUNT);
       }
+      if (this.isContractorAdvanceReceipt(bt) && dto.transferAmount !== undefined) {
+        throw new BadRequestException(BANK_TRANSFER_ERRORS.ADVANCE_RECEIPT_CANNOT_CHANGE_AMOUNT);
+      }
       // PURCHASE side: amount is fixed (1:1 with book payment — must equal paymentTotalAmount)
       if (bt.partyType === PartyType.PURCHASE && dto.transferAmount !== undefined) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.CANNOT_CHANGE_AMOUNT_PURCHASE);
@@ -790,10 +953,16 @@ export class BankTransferService {
             Number(invoice.tdsAmount ?? 0);
 
         const existingPaid = await this.bankTransferRepository.sumByInvoice(bt.invoiceId, em);
+        const advanceSettled = Number(invoice.advanceSettledAmount ?? 0);
         const adjustedPaid = existingPaid - oldTransfer + newTransfer;
-        if (roundInr(adjustedPaid) > roundInr(invoiceNetPayable)) {
+        if (roundInr(adjustedPaid + advanceSettled) > roundInr(invoiceNetPayable)) {
           throw new BadRequestException(
-            this.invoiceCeilingMessage(invoiceNetPayable, existingPaid - oldTransfer, newTransfer),
+            this.invoiceCeilingMessage(
+              invoiceNetPayable,
+              existingPaid - oldTransfer,
+              newTransfer,
+              advanceSettled,
+            ),
           );
         }
 
@@ -1006,6 +1175,36 @@ export class BankTransferService {
 
       if (bt.isLocked) {
         throw new BadRequestException(BANK_TRANSFER_ERRORS.LOCKED);
+      }
+
+      // A contractor advance receipt: whatever the advance has had settled, refunded or retained must
+      // still be covered by the money received without this one. Then the PO gives it back.
+      if (this.isContractorAdvanceReceipt(bt)) {
+        const advance = await lockAdvanceForClosure(em, bt.advancePaymentId);
+        const [row]: { total: string }[] = await em.query(
+          `SELECT COALESCE(SUM(m."transferAmount"), 0) AS total
+             FROM (${ADVANCE_MONEY_MOVED_SQL}) m WHERE m."advancePaymentId" = $1`,
+          [advance.id],
+        );
+        const remainingAfter = roundInr(Number(row?.total ?? 0) - Number(bt.transferAmount));
+        if (roundInr(Number(advance.settledAmount)) > remainingAfter) {
+          throw new BadRequestException(
+            BANK_TRANSFER_ERRORS.ADVANCE_RECEIPT_SETTLED.replace(
+              '{advanceNumber}',
+              advance.advanceNumber,
+            )
+              .replace('{settled}', formatInr(Number(advance.settledAmount)))
+              .replace('{remainingAfter}', formatInr(Math.max(0, remainingAfter))),
+          );
+        }
+        await this.purchaseOrderService.adjustRollups(
+          bt.poId,
+          { paidTotal: -Number(bt.transferAmount) },
+          em,
+        );
+        await this.bankTransferRepository.update({ id }, { deletedBy }, em);
+        await this.bankTransferRepository.softDelete({ id }, em);
+        return { message: BANK_TRANSFER_RESPONSES.DELETED };
       }
 
       // An advance refund: the amount opens on its advance again. Nothing else was rolled up.

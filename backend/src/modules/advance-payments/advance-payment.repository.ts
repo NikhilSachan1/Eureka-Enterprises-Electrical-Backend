@@ -1,4 +1,7 @@
-import { transferIsRefundSql } from 'src/modules/common/financials/advance-closure.helper';
+import {
+  ADVANCE_MONEY_MOVED_SQL,
+  transferIsRefundSql,
+} from 'src/modules/common/financials/advance-closure.helper';
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -96,21 +99,16 @@ export class AdvancePaymentRepository {
   }
 
   /**
-   * Money actually transferred to the vendor for an advance: bank transfers on its (live, not
-   * rejected) advance book payments. Only this much of an advance can be settled — settling an
-   * amount still waiting for a bank transfer would reduce the invoice for money the vendor has not
-   * received.
+   * Money that actually moved for an advance: transferred to the vendor (bank transfers on its live,
+   * not-rejected book payments) or received from the contractor (receipts linked to it). Only this
+   * much of an advance can be settled — settling an amount that has not moved would reduce the
+   * invoice for money that never changed hands.
    */
   async sumPaidByAdvance(advancePaymentId: string, em?: EntityManager): Promise<number> {
     const rows: { total: string }[] = await (em ?? this.repo().manager).query(
-      `SELECT COALESCE(SUM(bt."transferAmount"), 0) AS total
-         FROM bank_transfers bt
-         JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-        WHERE bp."advancePaymentId" = $1
-          AND bp."deletedAt" IS NULL
-          AND bp."approvalStatus" <> 'REJECTED'
-          AND bt."deletedAt" IS NULL
-          AND bt."approvalStatus" <> 'REJECTED'`,
+      `SELECT COALESCE(SUM(m."transferAmount"), 0) AS total
+         FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+        WHERE m."advancePaymentId" = $1`,
       [advancePaymentId],
     );
     return Number(rows[0]?.total ?? 0);
@@ -125,15 +123,10 @@ export class AdvancePaymentRepository {
     const rows: { advancePaymentId: string; total: string }[] = await (
       em ?? this.repo().manager
     ).query(
-      `SELECT bp."advancePaymentId", COALESCE(SUM(bt."transferAmount"), 0) AS total
-         FROM bank_transfers bt
-         JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-        WHERE bp."advancePaymentId" = ANY($1::uuid[])
-          AND bp."deletedAt" IS NULL
-          AND bp."approvalStatus" <> 'REJECTED'
-          AND bt."deletedAt" IS NULL
-          AND bt."approvalStatus" <> 'REJECTED'
-        GROUP BY bp."advancePaymentId"`,
+      `SELECT m."advancePaymentId", COALESCE(SUM(m."transferAmount"), 0) AS total
+         FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+        WHERE m."advancePaymentId" = ANY($1::uuid[])
+        GROUP BY m."advancePaymentId"`,
       [advanceIds],
     );
     return new Map(rows.map((r) => [r.advancePaymentId, Number(r.total)]));
@@ -187,22 +180,29 @@ export class AdvancePaymentRepository {
 
   /**
    * What approved invoices on a PO still owe — net payable less advances settled and payments
-   * booked. An advance can be settled against this, so it is room an advance may use.
+   * booked (vendor) or received (contractor). An advance can be settled against this, so it is room
+   * an advance may use.
    */
-  async sumOpenInvoiceDueByPo(poId: string, em?: EntityManager): Promise<number> {
+  async sumOpenInvoiceDueByPo(
+    poId: string,
+    partyType: string,
+    em?: EntityManager,
+  ): Promise<number> {
     const rows: { total: string }[] = await (em ?? this.repo().manager).query(
       `SELECT COALESCE(SUM(GREATEST(
                 CASE WHEN i."isGstHold"
                      THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0)
                      ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0)
                 END
-                - COALESCE(i."advanceSettledAmount", 0) - COALESCE(i."bookedTotal", 0), 0)), 0) AS total
+                - COALESCE(i."advanceSettledAmount", 0)
+                - CASE WHEN i."partyType" = 'SALE' THEN COALESCE(i."paidTotal", 0)
+                       ELSE COALESCE(i."bookedTotal", 0) END, 0)), 0) AS total
          FROM site_invoices i
         WHERE i."poId" = $1
-          AND i."partyType" = 'PURCHASE'
+          AND i."partyType" = $2
           AND i."approvalStatus" = 'APPROVED'
           AND i."deletedAt" IS NULL`,
-      [poId],
+      [poId, partyType],
     );
     return Number(rows[0]?.total ?? 0);
   }

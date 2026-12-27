@@ -1,4 +1,5 @@
 import {
+  ADVANCE_MONEY_MOVED_SQL,
   transferIsRefundSql,
   transferSettlesSql,
 } from '../../common/financials/advance-closure.helper';
@@ -40,8 +41,10 @@ const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
 
 /**
  * Bank money per site, as it is in the bank (GST included):
- *  - salesReceived   — received from the contractor (against invoices, GST receipts, anything):
- *                      money in of the P&L
+ *  - salesReceived   — received from the contractor (against invoices, GST receipts, anything but
+ *                      contractor advances): money in of the P&L. A contractor advance and money
+ *                      given back from it are left out — the advance counts as money in when an
+ *                      invoice adjusts it or it is retained.
  *  - vendorPaid      — paid to vendors: invoice payments, GST releases and advances
  *                      (information: vendor bills vs bank; the P&L counts purchases at taxable value)
  *  - vendorRefunded  — vendor refunds received back
@@ -52,10 +55,13 @@ export const getSitesBankFlowQuery = (siteIds: string[]) => ({
     SELECT
       bt."siteId",
       COALESCE(SUM(bt."transferAmount") FILTER (
-        WHERE bt."partyType" = 'SALE' AND ${transferSettlesSql('bt')}), 0)
+        WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL
+          AND ${transferSettlesSql('bt')}), 0)
       - COALESCE(SUM(bt."transferAmount") FILTER (
-        WHERE bt."partyType" = 'SALE' AND NOT ${transferSettlesSql('bt')}), 0)  AS "salesReceived",
-      COUNT(*) FILTER (WHERE bt."partyType" = 'SALE')::int                       AS "receiptCount",
+        WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL
+          AND NOT ${transferSettlesSql('bt')}), 0)                               AS "salesReceived",
+      COUNT(*) FILTER (WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL)::int
+                                                                                 AS "receiptCount",
       COALESCE(SUM(bt."transferAmount") FILTER (
         WHERE bt."partyType" = 'PURCHASE' AND ${transferSettlesSql('bt')}), 0)  AS "vendorPaid",
       COALESCE(SUM(bt."transferAmount") FILTER (
@@ -2418,6 +2424,8 @@ export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
       COUNT(*) FILTER (WHERE i."partyType" = 'SALE')::int as "salesInvoiceCount",
       COALESCE(SUM(i."gstAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesGst",
       COALESCE(SUM(i."tdsAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesTds",
+      COALESCE(SUM(i."advanceSettledAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric
+        as "salesAdvanceAdjusted",
       COALESCE(SUM(i."taxableAmount") FILTER (WHERE i."partyType" = 'PURCHASE'), 0)::numeric
         as "purchaseTaxable",
       COALESCE(SUM(i."gstAmount") FILTER (
@@ -2434,10 +2442,16 @@ export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
   params: [siteIds],
 });
 
-/** Approved vendor advance write-offs per site (same as lossAmount in getSiteTransferredAdvanceQuery). */
+/**
+ * Approved advance closures with no invoice and no money moving, per site (same as lossAmount in
+ * getSiteTransferredAdvanceQuery): vendor advances written off (a cost) and contractor advances
+ * retained (money in).
+ */
 export const getSitesAdvanceLossQuery = (siteIds: string[]) => ({
   query: `
-    SELECT l."siteId", COALESCE(SUM(l.amount), 0)::numeric as "advanceLoss"
+    SELECT l."siteId",
+           COALESCE(SUM(l.amount) FILTER (WHERE l."partyType" = 'PURCHASE'), 0)::numeric as "advanceLoss",
+           COALESCE(SUM(l.amount) FILTER (WHERE l."partyType" = 'SALE'), 0)::numeric as "advanceRetained"
       FROM advance_losses l
      WHERE l."siteId" = ANY($1::uuid[])
        AND l."deletedAt" IS NULL
@@ -2489,12 +2503,13 @@ export const getSitesPayrollSummaryQuery = (siteIds: string[]) => ({
 // ── Payment (bank_transfers) ──────────────────────────────────────────────────
 
 /**
- * Vendor advances on a site that have reached the vendor's bank but are not yet adjusted against
- * any invoice. Only bank-transferred money counts (a booked advance still waiting for its transfer
- * is not paid), capped at the advance amount, less what approved invoices have already consumed.
- * Information only: the P&L already counts every advance transfer in money paid to vendors.
+ * Advances of one side on a site whose money has moved but is not yet adjusted against any
+ * invoice — vendor advances that reached the vendor's bank (PURCHASE), or contractor advances that
+ * reached ours (SALE). Only money that moved counts (a booked vendor advance still waiting for its
+ * transfer is not paid), capped at the advance amount, less what approved invoices have consumed.
+ * Information only.
  */
-export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
+export const getSiteTransferredAdvanceQuery = (siteId: string, partyType = 'PURCHASE') => ({
   query: `
     WITH advance_paid AS (
       SELECT
@@ -2503,17 +2518,13 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
         ap."settledAmount",
         ap."recoveredAmount",
         COALESCE((
-          SELECT SUM(bt."transferAmount")
-            FROM bank_transfers bt
-            JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-           WHERE bp."advancePaymentId" = ap.id
-             AND bp."deletedAt" IS NULL
-             AND bp."approvalStatus" <> 'REJECTED'
-             AND bt."deletedAt" IS NULL
-             AND bt."approvalStatus" <> 'REJECTED'
+          SELECT SUM(m."transferAmount")
+            FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+           WHERE m."advancePaymentId" = ap.id
         ), 0) as transferred
       FROM advance_payments ap
       WHERE ap."siteId" = $1
+        AND ap."partyType" = $2
         AND ap."deletedAt" IS NULL
         AND ap."approvalStatus" = 'APPROVED'
     ), advance_open AS (
@@ -2534,6 +2545,7 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
           SELECT SUM(l.amount)
             FROM advance_losses l
            WHERE l."siteId" = $1
+             AND l."partyType" = $2
              AND l."deletedAt" IS NULL
              AND l."approvalStatus" = 'APPROVED'
         ), 0) AS loss,
@@ -2542,6 +2554,7 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
             FROM bank_transfers bt
             JOIN advance_payments rap ON rap.id = bt."advancePaymentId"
            WHERE rap."siteId" = $1
+             AND rap."partyType" = $2
              AND bt."deletedAt" IS NULL
              AND ${transferIsRefundSql('bt')}
         ), 0) AS refunded
@@ -2555,7 +2568,7 @@ export const getSiteTransferredAdvanceQuery = (siteId: string) => ({
       MAX(c.refunded)::numeric                     as "refundedAmount"
     FROM advance_open CROSS JOIN closed c
   `,
-  params: [siteId],
+  params: [siteId, partyType],
 });
 
 // ==================== SITE TIMELINE QUERIES ====================

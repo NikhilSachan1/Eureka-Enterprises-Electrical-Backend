@@ -25,6 +25,9 @@ import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/adva
  * (advancePaymentId set, bookPaymentId / invoiceId null); no payment advice. Closes that much of
  * the advance's balance.
  *
+ * SALE linked to a contractor advance (advancePaymentId set, invoiceId / bookPaymentId null):
+ * RECEIVED = money the contractor paid ahead of any invoice; PAID = money we gave back (refund).
+ *
  * `direction` is the money's way relative to us: PAID (out) or RECEIVED (in).
  */
 @Entity('bank_transfers')
@@ -49,7 +52,10 @@ export class BankTransferEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 10, default: 'PAID' })
   direction: string;
 
-  /** Refund only: the advance whose money the vendor sent back. */
+  /**
+   * The advance this transfer moves money for, when there is no booking / invoice in between: a
+   * vendor refund, a contractor advance receipt, or money given back to a contractor.
+   */
   @Column({ type: 'uuid', nullable: true })
   advancePaymentId: string | null;
 

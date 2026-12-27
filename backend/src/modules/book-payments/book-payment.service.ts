@@ -266,6 +266,7 @@ export class BookPaymentService {
       `SELECT ap."advanceNumber", ap.amount - ap."settledAmount" AS balance
          FROM advance_payments ap
         WHERE ap."poId" = $1
+          AND ap."partyType" = 'PURCHASE'
           AND ap."deletedAt" IS NULL
           AND ap."approvalStatus" = $2
           AND ap.amount - ap."settledAmount" > 0
@@ -325,6 +326,9 @@ export class BookPaymentService {
         .getOne();
 
       if (!advance) throw new NotFoundException(BOOK_PAYMENT_ERRORS.ADVANCE_NOT_FOUND);
+      if (advance.partyType !== PartyType.PURCHASE) {
+        throw new BadRequestException(BOOK_PAYMENT_ERRORS.ADVANCE_NOT_VENDOR);
+      }
       if (advance.approvalStatus !== FinancialApprovalStatus.APPROVED) {
         throw new BadRequestException(BOOK_PAYMENT_ERRORS.ADVANCE_NOT_APPROVED);
       }

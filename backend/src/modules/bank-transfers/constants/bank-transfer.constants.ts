@@ -14,6 +14,20 @@ export const BANK_TRANSFER_ERRORS = {
     'Bank transfer amount must equal the book payment amount exactly for PURCHASE side.',
   INVOICE_CEILING_EXCEEDED:
     'Invoice net payable is {netPayable}. {paid} is already transferred, so you can transfer at most {remaining}. You entered {requested}.',
+  INVOICE_CEILING_EXCEEDED_SALE:
+    'Invoice net receivable is {netPayable}. {paid} is already received and {advance} settled from advances, so you can receive at most {remaining}. You entered {requested}.',
+  PO_HAS_UNSETTLED_ADVANCE:
+    'Settle advance first — {balance} received as advance on this PO is not settled yet ({advances}). Settle it against this invoice, then record the receipt.',
+  ADVANCE_NOT_CONTRACTOR:
+    'A receipt can only be recorded against a contractor advance. Vendor advances are paid through book payments.',
+  ADVANCE_NOT_APPROVED_FOR_RECEIPT:
+    'Only an approved advance can take a receipt. This advance is {status}.',
+  ADVANCE_RECEIPT_EXCEEDS:
+    'Advance {advanceNumber} is {amount}. {received} is already received, so you can record at most {remaining}. You entered {requested}.',
+  ADVANCE_RECEIPT_SETTLED:
+    'Advance {advanceNumber} has {settled} adjusted in invoices, refunded or retained, and only {remainingAfter} would be left received. Reverse the settlement / refund / retained entry first, then delete this receipt.',
+  ADVANCE_RECEIPT_CANNOT_CHANGE_AMOUNT:
+    'Cannot change the amount of an advance receipt. Delete it and record it again.',
   INVALID_PARTY_SALE: 'For SALE side, invoiceId is required and bookPaymentId must be null.',
   INVALID_PARTY_PURCHASE:
     'For PURCHASE side, bookPaymentId is required and invoiceId must be null.',
@@ -51,6 +65,7 @@ export const BANK_TRANSFER_RESPONSES = {
   UPDATED: 'Bank transfer updated successfully.',
   DELETED: 'Bank transfer deleted successfully.',
   REFUND_CREATED: 'Refund recorded. The advance balance is closed by this amount.',
+  ADVANCE_RECEIPT_CREATED: 'Advance receipt recorded.',
   LOCKED: 'Bank transfer locked successfully.',
   UNLOCKED: 'Bank transfer unlocked successfully.',
   ADVICE_REGENERATED: 'Payment advice {referenceNumber} regenerated with the latest details.',

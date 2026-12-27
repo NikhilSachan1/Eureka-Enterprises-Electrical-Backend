@@ -26,7 +26,10 @@ import {
   ADVANCE_LOSS_RESPONSES,
   AdvanceLossSortableFields,
 } from './constants/advance-payment.constants';
-import { FinancialApprovalStatus } from 'src/modules/common/financials/financial.constants';
+import {
+  FinancialApprovalStatus,
+  PartyType,
+} from 'src/modules/common/financials/financial.constants';
 import {
   checkSiteCreateAccess,
   resolveReadableSiteFilter,
@@ -49,13 +52,16 @@ const LOSS_RELATIONS = [
   'site',
   'site.company',
   'vendor',
+  'contractor',
   'createdByUser',
   'approvalByUser',
 ];
 
 /**
- * Advance loss: closes the part of a vendor advance that will not come back (project cost). Waits
- * for approval; only approval moves the advance's balance. (A refund is a bank transfer received.)
+ * Advance loss: closes the part of an advance that no invoice and no refund will take — on a vendor
+ * advance the money will not come back (project cost); on a contractor advance we keep it
+ * ("retained", money in). Waits for approval; only approval moves the advance's balance. (A refund
+ * is a bank transfer the other way.)
  */
 @Injectable()
 export class AdvanceLossService {
@@ -127,7 +133,9 @@ export class AdvanceLossService {
           advancePaymentId: advance.id,
           poId: advance.poId,
           siteId: advance.siteId,
+          partyType: advance.partyType,
           vendorId: advance.vendorId,
+          contractorId: advance.contractorId,
           lossDate: new Date(dto.lossDate),
           amount,
           fileKey: dto.fileKey ?? null,
@@ -137,7 +145,13 @@ export class AdvanceLossService {
           createdBy,
         }),
       );
-      return { message: ADVANCE_LOSS_RESPONSES.CREATED, id: created.id };
+      return {
+        message:
+          advance.partyType === PartyType.SALE
+            ? ADVANCE_LOSS_RESPONSES.CREATED_RETAINED
+            : ADVANCE_LOSS_RESPONSES.CREATED,
+        id: created.id,
+      };
     });
   }
 
@@ -232,7 +246,9 @@ export class AdvanceLossService {
     const {
       siteId,
       companyId,
+      partyType,
       vendorId,
+      contractorId,
       advancePaymentId,
       poNumber,
       approvalStatus,
@@ -250,7 +266,9 @@ export class AdvanceLossService {
     if (siteIds?.length === 0) return { records: [], totalRecords: 0 };
     if (siteIds) where.siteId = In(siteIds);
     if (companyId?.length) where.site = { companyId: In(companyId) };
+    if (partyType) where.partyType = partyType;
     if (vendorId?.length) where.vendorId = In(vendorId);
+    if (contractorId?.length) where.contractorId = In(contractorId);
     if (advancePaymentId) where.advancePaymentId = advancePaymentId;
     if (poNumber) where.po = { poNumber: ILike(`%${poNumber}%`) };
     if (approvalStatus?.length) where.approvalStatus = In(approvalStatus);
@@ -307,7 +325,10 @@ export class AdvanceLossService {
       advancePaymentId: l.advancePaymentId,
       poId: l.poId,
       siteId: l.siteId,
+      // PURCHASE = vendor advance loss, SALE = contractor advance retained.
+      partyType: l.partyType,
       vendorId: l.vendorId,
+      contractorId: l.contractorId,
       lossDate: l.lossDate,
       amount: Number(l.amount),
       fileKey: l.fileKey,
@@ -332,6 +353,7 @@ export class AdvanceLossService {
       site: party(l.site),
       company: party(l.site?.company),
       vendor: party(l.vendor),
+      contractor: party(l.contractor),
     };
   }
 }

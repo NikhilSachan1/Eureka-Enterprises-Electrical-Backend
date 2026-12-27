@@ -1,4 +1,5 @@
 import {
+  ADVANCE_MONEY_MOVED_SQL,
   transferIsRefundSql,
   transferSettlesSql,
 } from 'src/modules/common/financials/advance-closure.helper';
@@ -330,9 +331,10 @@ export const invoiceLedgerBalanceQuery = `
       INNER JOIN sites s ON s."id" = bt."siteId"
      WHERE {transferWhere} AND ${transferSettlesSql('bt')}
   ),
-  -- Vendor advance money closed without an invoice: refunds (bank transfers received from the
-  -- vendor) and approved losses. They close money we paid ahead, so they add back to the account
-  -- on their date (a refund like a receipt, a loss a journal).
+  -- Advance money closed without an invoice: refunds (bank transfers the other way — back from
+  -- the vendor, or back to the contractor) and approved losses / retained amounts. They close money
+  -- that moved ahead of the bills, so they add back to the account on their date (a refund like a
+  -- receipt, a loss / retained amount a journal).
   recv AS (
     SELECT bt."transferDate"::date AS d, bt."transferAmount"::numeric AS amt
       FROM bank_transfers bt
@@ -371,20 +373,18 @@ export const invoiceLedgerBalanceQuery = `
     FROM recv
     WHERE ({start} IS NULL OR d >= {start}) AND ({end} IS NULL OR d <= {end})
   ),
-  -- Advances paid by the period end and not yet adjusted against any invoice. They are in the
-  -- closing balance but on no invoice row, so they are what bridges invoice-wise outstanding
-  -- and the account closing.
+  -- Advances paid (vendor) / received (contractor) by the period end and not yet adjusted against
+  -- any invoice. They are in the closing balance but on no invoice row, so they are what bridges
+  -- invoice-wise outstanding and the account closing.
   adv AS (
     SELECT COALESCE(SUM(GREATEST(p.paid - COALESCE(a."settledAmount", 0), 0)), 0) AS "advanceUnadjusted"
       FROM advance_payments a
       INNER JOIN sites s ON s."id" = a."siteId"
       CROSS JOIN LATERAL (
-        SELECT COALESCE(SUM(bt."transferAmount"), 0)::numeric AS paid
-          FROM book_payments bp
-          JOIN bank_transfers bt ON bt."bookPaymentId" = bp."id"
-         WHERE bp."advancePaymentId" = a."id" AND bp."deletedAt" IS NULL
-           AND bt."deletedAt" IS NULL AND bt."approvalStatus" = 'APPROVED'
-           AND ({end} IS NULL OR bt."transferDate"::date <= {end})
+        SELECT COALESCE(SUM(m."transferAmount"), 0)::numeric AS paid
+          FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+         WHERE m."advancePaymentId" = a."id" AND m."approvalStatus" = 'APPROVED'
+           AND ({end} IS NULL OR m."transferDate"::date <= {end})
       ) p
      WHERE {advanceWhere}
   )
@@ -469,7 +469,8 @@ export const invoiceLedgerStatementQuery = `
   'v',
 )}) AS party, bt."transferAmount"::numeric AS amount,
            COALESCE(i1."invoiceNumber", i2."invoiceNumber",
-                    CASE WHEN ap."advanceNumber" IS NOT NULL THEN 'Advance ' || ap."advanceNumber" END) AS against,
+                    CASE WHEN COALESCE(ap."advanceNumber", dap."advanceNumber") IS NOT NULL
+                         THEN 'Advance ' || COALESCE(ap."advanceNumber", dap."advanceNumber") END) AS against,
            cba."bankName" AS bank, cba."accountNumber" AS account, tpo."poNumber" AS "poNumber",
            jsonb_build_object(
              'siteName', s."name", 'siteCity', s."city", 'siteState', s."state", 'companyName', c."name"
@@ -481,6 +482,8 @@ export const invoiceLedgerStatementQuery = `
       LEFT JOIN book_payments bp            ON bp."id" = bt."bookPaymentId"
       LEFT JOIN site_invoices i2            ON i2."id" = bp."invoiceId"
       LEFT JOIN advance_payments ap         ON ap."id" = bp."advancePaymentId"
+      -- A contractor advance receipt names its advance directly (no booking).
+      LEFT JOIN advance_payments dap        ON dap."id" = bt."advancePaymentId"
       LEFT JOIN company_bank_accounts cba   ON cba."id" = bt."paidFromAccountId"
       LEFT JOIN purchase_orders tpo         ON tpo."id" = bt."poId"
       LEFT JOIN contractors ct              ON ct."id" = bt."contractorId"
@@ -502,11 +505,12 @@ export const invoiceLedgerStatementQuery = `
       FROM transfers
      GROUP BY d, kind, utr, "vendorId", "contractorId", party
   ),
-  -- Vendor advance money closed without an invoice, one line each: refunds (bank transfers
-  -- received from the vendor) and approved losses. They add back what the advance had taken off.
+  -- Advance money closed without an invoice, one line each: refunds (bank transfers the other
+  -- way) and approved losses / retained amounts. They add back what the advance had taken off.
   recoveries AS (
     SELECT bt."transferDate"::date AS d, 3 AS ord, bt."createdAt" AS ts, bt."id"::text AS uid,
-           'REFUND' AS kind, bt."utrNumber" AS ref, ${partyNameSql('v')} AS party,
+           'REFUND' AS kind, bt."utrNumber" AS ref,
+           COALESCE(${partyNameSql('ct')}, ${partyNameSql('v')}) AS party,
            bt."transferAmount"::numeric AS "amountIn", 0::numeric AS "amountOut",
            json_build_object(
              'bank', cba."bankName", 'account', cba."accountNumber",
@@ -522,11 +526,13 @@ export const invoiceLedgerStatementQuery = `
       LEFT JOIN companies c                ON c."id" = s."companyId"
       LEFT JOIN purchase_orders po         ON po."id" = bt."poId"
       LEFT JOIN vendors v                  ON v."id" = bt."vendorId"
+      LEFT JOIN contractors ct             ON ct."id" = bt."contractorId"
       LEFT JOIN company_bank_accounts cba  ON cba."id" = bt."paidFromAccountId"
      WHERE {transferWhere} AND ${transferIsRefundSql('bt')}
     UNION ALL
     SELECT l."lossDate"::date AS d, 3 AS ord, l."createdAt" AS ts, l."id"::text AS uid,
-           'LOSS' AS kind, a."advanceNumber" AS ref, ${partyNameSql('v')} AS party,
+           'LOSS' AS kind, a."advanceNumber" AS ref,
+           COALESCE(${partyNameSql('ct')}, ${partyNameSql('v')}) AS party,
            l."amount"::numeric AS "amountIn", 0::numeric AS "amountOut",
            json_build_object(
              'bank', NULL, 'account', NULL,
@@ -542,6 +548,7 @@ export const invoiceLedgerStatementQuery = `
       LEFT JOIN companies c                ON c."id" = s."companyId"
       LEFT JOIN purchase_orders po         ON po."id" = l."poId"
       LEFT JOIN vendors v                  ON v."id" = l."vendorId"
+      LEFT JOIN contractors ct             ON ct."id" = l."contractorId"
      WHERE l."deletedAt" IS NULL AND l."approvalStatus" = 'APPROVED' AND {advanceWhere}
   ),
   entries AS (

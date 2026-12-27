@@ -1184,6 +1184,7 @@ export class AnalyticsService {
         fuelTotalResult,
         fuelByEmployeeResult,
         transferredAdvanceResult,
+        contractorAdvanceResult,
         bankFlowResult,
         staffMoneyResult,
       ] = await Promise.all([
@@ -1199,7 +1200,8 @@ export class AnalyticsService {
         this.executeQuery(queries.getOpExpenseByCategoryQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseTotalQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getFuelExpenseByEmployeeQuery(siteId, startDate, endDate)),
-        this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId)),
+        this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId, 'PURCHASE')),
+        this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId, 'SALE')),
         this.executeQuery(queries.getSitesBankFlowQuery([siteId])),
         this.executeQuery(queries.getSitesStaffMoneyQuery([siteId], startDate, endDate)),
       ]);
@@ -1359,12 +1361,20 @@ export class AnalyticsService {
       // Advance balances closed: a refund came back, an approved loss will not.
       const purchaseAdvanceLoss = round2(num(transferredAdvance.lossAmount));
       const purchaseAdvanceRefunded = round2(num(transferredAdvance.refundedAmount));
+      // Contractor advances: received in the bank, adjusted against our invoices, given back or
+      // retained. Only the adjusted and retained parts are money in of the P&L.
+      const contractorAdvance = contractorAdvanceResult[0] || {};
+      const salesAdvanceRetained = round2(num(contractorAdvance.lossAmount));
+      const salesAdvanceRefunded = round2(num(contractorAdvance.refundedAmount));
+      const salesAdvanceUnadjusted = round2(num(contractorAdvance.unadjustedAmount));
 
       // ── Profitability ────────────────────────────────────────────────────────────────────────
       const flow = bankFlowResult[0] || {};
       const pnl = computeProjectPnl({
         bankReceived: num(flow.salesReceived),
         contractorTds: totalSalesTdsAmount,
+        contractorAdvanceAdjusted: salesAdvanceAdjusted,
+        contractorAdvanceRetained: salesAdvanceRetained,
         purchaseTaxable: totalVendorTaxableAmount,
         nonCreditableGst: nonCreditableGstAmount,
         advanceLoss: purchaseAdvanceLoss,
@@ -1459,6 +1469,12 @@ export class AnalyticsService {
             netReceivableAmount: salesNetReceivable,
             totalPaymentReceived: salesReceived,
             advanceAdjustedAmount: salesAdvanceAdjusted,
+            /** Contractor advance received, not adjusted against an invoice yet. */
+            advanceUnadjustedAmount: salesAdvanceUnadjusted,
+            /** Contractor advance given back. */
+            advanceRefundedAmount: salesAdvanceRefunded,
+            /** Contractor advance retained (counted as money in). */
+            advanceRetainedAmount: salesAdvanceRetained,
             outstandingReceivableAmount: sum(saleInvoices, 'outstandingAmount'),
           },
           purchasePaymentSummary: {
@@ -1516,6 +1532,20 @@ export class AnalyticsService {
             advanceAmount: purchaseAdvanceUnadjusted,
             advanceCount: purchaseAdvanceUnadjustedCount,
           },
+          /**
+           * Where the advance received from contractors stands now. Information only — it becomes
+           * money in through the invoice that adjusts it, or when retained:
+           * receivedAmount − adjustedAmount − refundedAmount − retainedAmount = advanceAmount.
+           */
+          contractorAdvance: {
+            receivedAmount: round2(num(contractorAdvance.paidAmount)),
+            adjustedAmount: round2(num(contractorAdvance.adjustedAmount)),
+            refundedAmount: salesAdvanceRefunded,
+            retainedAmount: salesAdvanceRetained,
+            /** Received, not adjusted, given back or retained yet. */
+            advanceAmount: salesAdvanceUnadjusted,
+            advanceCount: parseInt(contractorAdvance.unadjustedCount ?? '0') || 0,
+          },
         },
       };
     } catch (error) {
@@ -1561,6 +1591,8 @@ export class AnalyticsService {
         const pnl = computeProjectPnl({
           bankReceived: num(flow?.salesReceived),
           contractorTds: num(inv?.salesTds),
+          contractorAdvanceAdjusted: num(inv?.salesAdvanceAdjusted),
+          contractorAdvanceRetained: num(losses.get(siteId)?.advanceRetained),
           purchaseTaxable: num(inv?.purchaseTaxable),
           nonCreditableGst: num(inv?.nonCreditableGst),
           advanceLoss: num(losses.get(siteId)?.advanceLoss),

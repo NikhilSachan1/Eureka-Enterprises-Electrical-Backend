@@ -63,6 +63,7 @@ import {
 } from 'src/modules/common/financials/financial.constants';
 import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { ADVANCE_MONEY_MOVED_SQL } from 'src/modules/common/financials/advance-closure.helper';
 
 /**
  * One advance's contribution to one invoice. Shared by the list and the detail so both expose the
@@ -114,14 +115,15 @@ export class SiteInvoiceService {
   /**
    * How much of this invoice is still uncovered — what an advance may be settled against.
    *
-   * Booked payments are subtracted alongside advances because both are ways the vendor gets this
-   * invoice's money. Ignoring bookings here would let an advance settle against an amount already
-   * committed to a bank transfer, and the vendor would be paid twice.
+   * Vendor: booked payments are subtracted alongside advances because both are ways the vendor gets
+   * this invoice's money. Ignoring bookings here would let an advance settle against an amount
+   * already committed to a bank transfer, and the vendor would be paid twice.
+   * Contractor: money already received against the invoice is subtracted the same way.
    */
   private async dueForSettlement(inv: SiteInvoiceEntity): Promise<number> {
-    return (
-      this.netPayableOf(inv) - Number(inv.advanceSettledAmount ?? 0) - Number(inv.bookedTotal ?? 0)
-    );
+    const moved =
+      inv.partyType === PartyType.SALE ? Number(inv.paidTotal ?? 0) : Number(inv.bookedTotal ?? 0);
+    return this.netPayableOf(inv) - Number(inv.advanceSettledAmount ?? 0) - moved;
   }
 
   /**
@@ -143,9 +145,10 @@ export class SiteInvoiceService {
         .getOne();
       if (!invoice) throw new NotFoundException(INVOICE_ERRORS.NOT_FOUND);
 
-      if (invoice.partyType !== PartyType.PURCHASE) {
+      if (invoice.partyType !== PartyType.PURCHASE && invoice.partyType !== PartyType.SALE) {
         throw new BadRequestException(INVOICE_ERRORS.SETTLE_INVOICE_NOT_PURCHASE);
       }
+      const isSale = invoice.partyType === PartyType.SALE;
       if (invoice.approvalStatus !== FinancialApprovalStatus.APPROVED) {
         throw new BadRequestException(INVOICE_ERRORS.SETTLE_INVOICE_NOT_APPROVED);
       }
@@ -184,20 +187,24 @@ export class SiteInvoiceService {
         );
       }
 
-      // Only money that has actually reached the vendor can be settled. A booked advance still
-      // waiting for its bank transfer is not paid yet, so it cannot reduce the invoice.
+      // Only money that has actually moved can be settled: reached the vendor (a booked advance
+      // still waiting for its bank transfer is not paid yet), or come in from the contractor.
       const paid = await this.advanceRepository.sumPaidByAdvance(advance.id, em);
       const settleable = roundInr(
         Math.min(Number(advance.amount), paid) - Number(advance.settledAmount),
       );
       if (settleable <= 0) {
         throw new BadRequestException(
-          INVOICE_ERRORS.SETTLE_ADVANCE_NOT_PAID.replace('{advanceNumber}', advance.advanceNumber),
+          (isSale
+            ? INVOICE_ERRORS.SETTLE_ADVANCE_NOT_RECEIVED
+            : INVOICE_ERRORS.SETTLE_ADVANCE_NOT_PAID
+          ).replace('{advanceNumber}', advance.advanceNumber),
         );
       }
       if (amount > settleable) {
         throw new BadRequestException(
-          INVOICE_ERRORS.SETTLE_EXCEEDS_PAID.replace('{advanceNumber}', advance.advanceNumber)
+          (isSale ? INVOICE_ERRORS.SETTLE_EXCEEDS_RECEIVED : INVOICE_ERRORS.SETTLE_EXCEEDS_PAID)
+            .replace('{advanceNumber}', advance.advanceNumber)
             .replace('{paid}', formatInr(paid))
             .replace('{settleable}', formatInr(settleable))
             .replace('{requested}', formatInr(amount)),
@@ -207,7 +214,7 @@ export class SiteInvoiceService {
       const due = await this.dueForSettlement(invoice);
       if (due <= 0) {
         throw new BadRequestException(
-          INVOICE_ERRORS.SETTLE_NO_DUE.replace(
+          (isSale ? INVOICE_ERRORS.SETTLE_NO_DUE_SALE : INVOICE_ERRORS.SETTLE_NO_DUE).replace(
             '{netPayable}',
             formatInr(this.netPayableOf(invoice)),
           ),
@@ -1064,7 +1071,8 @@ export class SiteInvoiceService {
           WHEN $3 = 'book-payment' AND COALESCE(adv.balance, 0) > 0                                                                      THEN false
           WHEN $3 = 'bank-transfer' AND $4 = 'PURCHASE'  AND i."bookedTotal" = 0                                                         THEN false
           WHEN $3 = 'bank-transfer' AND $4 = 'PURCHASE'  AND i."paidTotal"   >= i."bookedTotal"                                          THEN false
-          WHEN $3 = 'bank-transfer' AND $4 != 'PURCHASE' AND i."paidTotal" >= CASE WHEN i."isGstHold" THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0) ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0) END THEN false
+          WHEN $3 = 'bank-transfer' AND $4 != 'PURCHASE' AND i."paidTotal" + COALESCE(i."advanceSettledAmount", 0) >= CASE WHEN i."isGstHold" THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0) ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0) END THEN false
+          WHEN $3 = 'bank-transfer' AND $4 != 'PURCHASE' AND COALESCE(adv.balance, 0) > 0 THEN false
           ELSE true
         END AS eligible,
         CASE
@@ -1076,24 +1084,35 @@ export class SiteInvoiceService {
             THEN 'Invoice not yet booked — do a Book Payment first'
           WHEN $3 = 'bank-transfer' AND $4 = 'PURCHASE' AND i."paidTotal" >= i."bookedTotal"
             THEN 'Invoice fully paid — booked amount exhausted'
-          WHEN $3 = 'bank-transfer' AND $4 != 'PURCHASE' AND i."paidTotal" >= CASE WHEN i."isGstHold" THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0) ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0) END
-            THEN 'Invoice fully paid — net payable amount exhausted'
+          WHEN $3 = 'bank-transfer' AND $4 != 'PURCHASE' AND i."paidTotal" + COALESCE(i."advanceSettledAmount", 0) >= CASE WHEN i."isGstHold" THEN i."taxableAmount" - COALESCE(i."tdsAmount", 0) ELSE i."taxableAmount" + COALESCE(i."gstAmount", 0) - COALESCE(i."tdsAmount", 0) END
+            THEN 'Invoice fully received — receipts and settled advances already equal the net receivable'
           ELSE NULL
         END AS reason
       FROM site_invoices i
       LEFT JOIN contractors c ON c.id = i."contractorId" AND c."deletedAt" IS NULL
       LEFT JOIN vendors     v ON v.id = i."vendorId"     AND v."deletedAt" IS NULL
-      -- Approved advances on the invoice's PO that still have a balance. An invoice cannot be
+      -- Approved advances on the invoice's PO that still have a balance. A vendor invoice cannot be
       -- booked while any exist — the advance has to be settled against it first (see
-      -- BookPaymentService.assertNoUnsettledAdvance, which enforces the same rule).
+      -- BookPaymentService.assertNoUnsettledAdvance, which enforces the same rule). A contractor
+      -- invoice cannot take a receipt while money received as advance is not settled yet (see
+      -- BankTransferService.assertNoUnsettledContractorAdvance); only received money counts there.
       LEFT JOIN LATERAL (
-        SELECT SUM(a.amount - a."settledAmount") AS balance,
-               string_agg(a."advanceNumber", ', ' ORDER BY a."advanceDate", a."createdAt") AS numbers
-          FROM advance_payments a
-         WHERE a."poId" = i."poId"
-           AND a."deletedAt" IS NULL
-           AND a."approvalStatus" = 'APPROVED'
-           AND a.amount - a."settledAmount" > 0
+        SELECT SUM(x.balance) AS balance,
+               string_agg(x."advanceNumber", ', ' ORDER BY x."advanceDate", x."createdAt") AS numbers
+          FROM (
+            SELECT a."advanceNumber", a."advanceDate", a."createdAt",
+                   CASE WHEN a."partyType" = 'SALE'
+                        THEN LEAST(a.amount, COALESCE((
+                               SELECT SUM(m."transferAmount") FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+                                WHERE m."advancePaymentId" = a.id), 0)) - a."settledAmount"
+                        ELSE a.amount - a."settledAmount" END AS balance
+              FROM advance_payments a
+             WHERE a."poId" = i."poId"
+               AND a."deletedAt" IS NULL
+               AND a."approvalStatus" = 'APPROVED'
+               AND a.amount - a."settledAmount" > 0
+          ) x
+         WHERE x.balance > 0
       ) adv ON true
       WHERE i."siteId"    = $1
         AND i."partyType" = $2
@@ -1112,11 +1131,15 @@ export class SiteInvoiceService {
         // Built here rather than in SQL so the amount reads as ₹1,23,456.00 like every other message.
         reason:
           r.reason ??
-          (forDocument === 'book-payment' && Number(r.unsettledAdvanceBalance) > 0
-            ? INVOICE_ERRORS.BOOK_BLOCKED_UNSETTLED_ADVANCE.replace(
-                '{balance}',
-                formatInr(Number(r.unsettledAdvanceBalance)),
-              ).replace('{advances}', r.unsettledAdvanceNumbers ?? '')
+          (Number(r.unsettledAdvanceBalance) > 0 &&
+          (forDocument === 'book-payment' ||
+            (forDocument === 'bank-transfer' && partyType === 'SALE'))
+            ? (forDocument === 'book-payment'
+                ? INVOICE_ERRORS.BOOK_BLOCKED_UNSETTLED_ADVANCE
+                : INVOICE_ERRORS.RECEIPT_BLOCKED_UNSETTLED_ADVANCE
+              )
+                .replace('{balance}', formatInr(Number(r.unsettledAdvanceBalance)))
+                .replace('{advances}', r.unsettledAdvanceNumbers ?? '')
             : null),
         meta: {
           unsettledAdvanceBalance: roundInr(Number(r.unsettledAdvanceBalance ?? 0)),
@@ -1147,6 +1170,7 @@ export class SiteInvoiceService {
               : (r.isGstHold
                   ? Number(r.taxableAmount) - Number(r.tdsAmount ?? 0)
                   : Number(r.taxableAmount) + Number(r.gstAmount ?? 0) - Number(r.tdsAmount ?? 0)) -
+                Number(r.advanceSettledAmount ?? 0) -
                 Number(r.paidTotal),
           ),
           approvalStatus: r.approvalStatus,
