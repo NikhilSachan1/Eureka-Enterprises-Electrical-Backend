@@ -45,6 +45,7 @@ import { TransactionType as FuelPaymentMode } from '../fuel-expense/constants/fu
 import { UtilityService } from 'src/utils/utility/utility.service';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
 import { Roles } from '../roles/constants/role.constants';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 /**
  * How many rows each approval card carries as a preview. The card's `count` is a real aggregate,
@@ -1846,7 +1847,7 @@ export class DashboardService {
         pd."siteId",
         s.name as "siteName",
         pd."partyType",
-        COALESCE(c.name, v.name) as "partyName",
+        COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) as "partyName",
         pd."totalAmount"::numeric,
         pd."createdAt"::text,
         EXTRACT(DAY FROM NOW() - pd."createdAt")::int as "daysPending"

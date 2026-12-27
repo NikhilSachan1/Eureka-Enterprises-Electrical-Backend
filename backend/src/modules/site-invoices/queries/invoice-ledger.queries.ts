@@ -2,6 +2,7 @@ import {
   transferIsRefundSql,
   transferSettlesSql,
 } from 'src/modules/common/financials/advance-closure.helper';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 /**
  * Regular (non-GST) bank transfers that paid one invoice. SALE transfers carry the invoice id;
@@ -99,7 +100,7 @@ export const invoiceLedgerCte = `
       s."city"  AS "siteCity",
       s."state" AS "siteState",
       c."name"  AS "companyName",
-      COALESCE(ct."name", v."name") AS "partyName",
+      COALESCE(${partyNameSql('ct')}, ${partyNameSql('v')}) AS "partyName",
       CASE WHEN i."invoiceDate" IS NULL THEN NULL ELSE
         (EXTRACT(YEAR FROM i."invoiceDate")::int
           - CASE WHEN EXTRACT(MONTH FROM i."invoiceDate") < 4 THEN 1 ELSE 0 END)
@@ -417,7 +418,9 @@ export const invoiceLedgerBalanceQuery = `
 export const invoiceLedgerStatementQuery = `
   WITH bills AS (
     SELECT i."invoiceDate"::date AS d, 0 AS ord, i."createdAt" AS ts, i."id"::text AS uid,
-           'BILL' AS kind, i."invoiceNumber" AS ref, COALESCE(ct."name", v."name") AS party,
+           'BILL' AS kind, i."invoiceNumber" AS ref, COALESCE(${partyNameSql('ct')}, ${partyNameSql(
+  'v',
+)}) AS party,
            COALESCE(i."taxableAmount", 0)::numeric + COALESCE(i."gstAmount", 0)::numeric AS "amountIn",
            0::numeric AS "amountOut",
            COALESCE(i."tdsAmount", 0)::numeric AS tds,
@@ -462,7 +465,9 @@ export const invoiceLedgerStatementQuery = `
     SELECT bt."transferDate"::date AS d, bt."createdAt" AS ts, bt."id"::text AS uid,
            CASE WHEN bt."paymentType" = 'GST' THEN 'GST' ELSE 'PAYMENT' END AS kind,
            bt."utrNumber" AS utr, bt."vendorId", bt."contractorId",
-           COALESCE(ct."name", v."name") AS party, bt."transferAmount"::numeric AS amount,
+           COALESCE(${partyNameSql('ct')}, ${partyNameSql(
+  'v',
+)}) AS party, bt."transferAmount"::numeric AS amount,
            COALESCE(i1."invoiceNumber", i2."invoiceNumber",
                     CASE WHEN ap."advanceNumber" IS NOT NULL THEN 'Advance ' || ap."advanceNumber" END) AS against,
            cba."bankName" AS bank, cba."accountNumber" AS account, tpo."poNumber" AS "poNumber",
@@ -501,7 +506,7 @@ export const invoiceLedgerStatementQuery = `
   -- received from the vendor) and approved losses. They add back what the advance had taken off.
   recoveries AS (
     SELECT bt."transferDate"::date AS d, 3 AS ord, bt."createdAt" AS ts, bt."id"::text AS uid,
-           'REFUND' AS kind, bt."utrNumber" AS ref, v."name" AS party,
+           'REFUND' AS kind, bt."utrNumber" AS ref, ${partyNameSql('v')} AS party,
            bt."transferAmount"::numeric AS "amountIn", 0::numeric AS "amountOut",
            json_build_object(
              'bank', cba."bankName", 'account', cba."accountNumber",
@@ -521,7 +526,7 @@ export const invoiceLedgerStatementQuery = `
      WHERE {transferWhere} AND ${transferIsRefundSql('bt')}
     UNION ALL
     SELECT l."lossDate"::date AS d, 3 AS ord, l."createdAt" AS ts, l."id"::text AS uid,
-           'LOSS' AS kind, a."advanceNumber" AS ref, v."name" AS party,
+           'LOSS' AS kind, a."advanceNumber" AS ref, ${partyNameSql('v')} AS party,
            l."amount"::numeric AS "amountIn", 0::numeric AS "amountOut",
            json_build_object(
              'bank', NULL, 'account', NULL,

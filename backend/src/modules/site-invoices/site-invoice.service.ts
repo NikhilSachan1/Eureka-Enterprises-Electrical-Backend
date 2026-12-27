@@ -62,6 +62,7 @@ import {
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
 import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 /**
  * One advance's contribution to one invoice. Shared by the list and the detail so both expose the
@@ -1054,7 +1055,7 @@ export class SiteInvoiceService {
         i."advanceSettledAmount",
         i."isGstHold",
         i."approvalStatus",
-        COALESCE(c.name, v.name) AS "partyName",
+        COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
         COALESCE(adv.balance, 0) AS "unsettledAdvanceBalance",
         adv.numbers              AS "unsettledAdvanceNumbers",
         CASE

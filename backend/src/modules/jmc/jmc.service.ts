@@ -49,6 +49,7 @@ import {
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
 import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 /** DD/MM/YYYY — the form dropdown labels use, so two entries on one PO are told apart by date. */
 function formatDayMonthYear(value: Date | string | null): string {
@@ -641,7 +642,7 @@ export class JmcService {
         j."partyType",
         j."approvalStatus",
         j."poId",
-        COALESCE(c.name, v.name) AS "partyName",
+        COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
         -- sub-checks
         (SELECT COUNT(*)::int FROM site_reports sr WHERE sr."jmcId" = j.id AND sr."deletedAt" IS NULL) AS "reportCount",
         (SELECT COUNT(*)::int FROM site_invoices   si WHERE si."jmcId" = j.id AND si."deletedAt" IS NULL) AS "invoiceCount",

@@ -29,6 +29,7 @@ import {
   BookPaymentSourceType,
   PaymentTypeFilter,
 } from './constants/book-payment.constants';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 /** The booking source each "payment type" filter value stands for. */
 const BOOKING_SOURCE_BY_PAYMENT_TYPE: Record<PaymentTypeFilter, BookPaymentSourceType> = {
@@ -934,7 +935,7 @@ export class BookPaymentService {
         bp."approvalStatus",
         inv."invoiceNumber",
         ap."advanceNumber",
-        v."name" AS "vendorName"
+        ${partyNameSql('v')} AS "vendorName"
       FROM book_payments bp
       LEFT JOIN site_invoices inv ON inv.id = bp."invoiceId"
       LEFT JOIN advance_payments ap ON ap.id = bp."advancePaymentId"

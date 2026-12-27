@@ -53,6 +53,7 @@ import { SiteContractorEntity } from 'src/modules/sites/entities/site-contractor
 import { SiteVendorEntity } from 'src/modules/site-vendors/entities/site-vendor.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
 import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 
 @Injectable()
 export class PurchaseOrderService {
@@ -857,7 +858,7 @@ export class PurchaseOrderService {
         po."invoicedTotal",
         po."approvalStatus",
         po."isLocked",
-        COALESCE(c.name, v.name)   AS "partyName",
+        COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
         COALESCE(c.id, v.id)       AS "partyId",
         COALESCE(adv."advancePaid", 0)      AS "advancePaid",
         COALESCE(adv."advanceSettled", 0)   AS "advanceSettled",
