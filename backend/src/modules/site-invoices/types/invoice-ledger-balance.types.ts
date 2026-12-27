@@ -10,17 +10,20 @@ export interface LedgerBalancePeriod {
  */
 export interface LedgerBalance extends LedgerBalancePeriod {
   opening: number;
-  /** Gross billing in the period: basic + GST (held or not). */
+  /**
+   * Net billing in the period: basic + GST (held or not) − TDS. TDS runs through the TDS Bank
+   * Account (26AS / 26Q), never the party's bank, so it is no settlement of its own.
+   */
   billed: number;
   billedBasic: number;
   billedGst: number;
+  billedTds: number;
   /**
-   * Settled in the period: bank transfers + TDS deducted on the period's invoices − advance
-   * refunds / write-offs (they give back what an advance transfer had settled ahead).
+   * Settled in the period: bank transfers − advance refunds / write-offs (they give back what an
+   * advance transfer had settled ahead).
    */
   paid: number;
   paidTransfers: number;
-  paidTds: number;
   /** Approved advance refunds and write-offs in the period. */
   recovered: number;
   closing: number;

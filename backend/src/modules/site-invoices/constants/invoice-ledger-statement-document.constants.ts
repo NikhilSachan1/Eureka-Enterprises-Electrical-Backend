@@ -8,7 +8,6 @@
 export const LEDGER_STATEMENT_TYPE_ORDER = [
   'Purchase',
   'Sales',
-  'TDS journal',
   'Payment',
   'Receipt',
   'GST release',
@@ -26,7 +25,6 @@ export const LEDGER_STATEMENT_DOCUMENT_CSS = `
   .st-chip b { font-size: 13px; color: #111; line-height: 1.2; }
   .st-chip small { font-size: 8px; color: #475569; font-weight: 600; }
   .st-bill { --c: #0d9488; }
-  .st-tds { --c: #4f46e5; }
   .st-payment { --c: #16a34a; }
   .st-gst { --c: #d97706; }
 

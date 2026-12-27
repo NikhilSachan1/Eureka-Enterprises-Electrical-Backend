@@ -14,6 +14,17 @@ export class QueryCompanyBankAccountDto {
   @IsBoolean()
   isActive?: boolean;
 
+  @ApiPropertyOptional({
+    description: 'Include the system TDS Bank Account (left out by default: it is never a payer)',
+  })
+  @IsOptional()
+  @Transform(({ value, key, obj }) => {
+    const raw = obj?.[key] ?? value;
+    return raw === true || raw === 'true';
+  })
+  @IsBoolean()
+  includeTdsAccount?: boolean;
+
   @ApiPropertyOptional({ description: 'Search by account name, bank name, or account number' })
   @IsOptional()
   @IsString()

@@ -25,6 +25,7 @@ import {
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
 import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { TDS_BANK_ACCOUNT_ID } from 'src/modules/company-bank-accounts/constants/company-bank-account.constants';
 
 /**
  * TDS register — how TDS actually moves:
@@ -66,6 +67,8 @@ export class TdsService {
     'contractor',
     'vendor',
     'tdsPayment',
+    // The TDS Bank Account every TDS runs through
+    'tdsAccount',
   ];
 
   async findAllRegisterEntries(query: GetTdsRegisterDto, userId: string, activeRole?: string) {
@@ -300,6 +303,8 @@ export class TdsService {
           fileName: dto.fileName ?? null,
           remarks: dto.remarks ?? null,
           approvalStatus: FinancialApprovalStatus.APPROVED,
+          // Every challan is paid from the TDS Bank Account — never asked for.
+          paidFromAccountId: TDS_BANK_ACCOUNT_ID,
           createdBy: releasedBy,
         },
         em,
@@ -394,7 +399,7 @@ export class TdsService {
     return await this.tdsRepository.findAllPayments({
       where,
       order: { createdAt: 'DESC' },
-      relations: ['site', 'site.company', 'contractor', 'vendor'],
+      relations: ['site', 'site.company', 'contractor', 'vendor', 'paidFromAccount'],
     });
   }
 }

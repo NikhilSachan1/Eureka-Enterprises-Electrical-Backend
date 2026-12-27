@@ -18,6 +18,8 @@ const REFERENCING_TABLES = [
   { table: 'expenses', column: 'paidFromAccountId' },
   { table: 'fuel_expenses', column: 'paidFromAccountId' },
   { table: 'payment_sheet_items', column: 'paidFromAccountId' },
+  { table: 'tds_register_entries', column: 'tdsAccountId' },
+  { table: 'tds_payments', column: 'paidFromAccountId' },
 ];
 
 @Injectable()
@@ -38,9 +40,12 @@ export class CompanyBankAccountService {
   }
 
   async findAll(query: QueryCompanyBankAccountDto) {
-    const { isActive, search, page = 1, pageSize } = query;
+    const { isActive, search, page = 1, pageSize, includeTdsAccount } = query;
     const base: any = { deletedAt: IsNull() };
     if (isActive !== undefined) base.isActive = isActive;
+    // The TDS Bank Account is never a "paid from" choice: pickers leave it out, the master list
+    // asks for it.
+    if (!includeTdsAccount) base.isTdsAccount = false;
 
     // Search across accountName / bankName / accountNumber (OR'd via multiple where clauses).
     const where = search
@@ -70,17 +75,32 @@ export class CompanyBankAccountService {
     return account;
   }
 
-  /** Used by consumer modules (bank-transfers, expense-tracker, fuel-expense) to resolve + snapshot. */
+  /**
+   * Used by consumer modules (bank-transfers, expense-tracker, fuel-expense) to resolve + snapshot
+   * the account a payment is made from. The TDS Bank Account is refused: only TDS goes through it.
+   */
   async findActiveOrFail(id: string): Promise<CompanyBankAccountEntity> {
     const account = await this.repository.findOne({ where: { id, deletedAt: IsNull() } });
     if (!account) throw new NotFoundException(COMPANY_BANK_ACCOUNT_ERRORS.NOT_FOUND);
+    if (account.isTdsAccount) {
+      throw new BadRequestException(COMPANY_BANK_ACCOUNT_ERRORS.TDS_ACCOUNT_NOT_PAYABLE);
+    }
     if (!account.isActive) throw new BadRequestException(COMPANY_BANK_ACCOUNT_ERRORS.NOT_ACTIVE);
+    return account;
+  }
+
+  /** The system TDS Bank Account is locked: no edit, status change, default or delete. */
+  private async findEditableOrFail(id: string): Promise<CompanyBankAccountEntity> {
+    const account = await this.findById(id);
+    if (account.isTdsAccount) {
+      throw new BadRequestException(COMPANY_BANK_ACCOUNT_ERRORS.TDS_ACCOUNT_LOCKED);
+    }
     return account;
   }
 
   async update(id: string, dto: UpdateCompanyBankAccountDto, updatedBy: string) {
     return await this.dataSource.transaction(async (em) => {
-      await this.findById(id);
+      await this.findEditableOrFail(id);
       if (dto.isDefault) {
         await this.repository.update({ isDefault: true }, { isDefault: false }, em);
       }
@@ -91,7 +111,7 @@ export class CompanyBankAccountService {
 
   async setDefault(id: string, updatedBy: string) {
     return await this.dataSource.transaction(async (em) => {
-      await this.findById(id);
+      await this.findEditableOrFail(id);
       await this.repository.update({ isDefault: true }, { isDefault: false }, em);
       await this.repository.update({ id }, { isDefault: true, updatedBy }, em);
       return { message: COMPANY_BANK_ACCOUNT_RESPONSES.SET_DEFAULT };
@@ -99,7 +119,7 @@ export class CompanyBankAccountService {
   }
 
   async remove(id: string, deletedBy: string) {
-    await this.findById(id);
+    await this.findEditableOrFail(id);
 
     for (const { table, column } of REFERENCING_TABLES) {
       const rows = await this.repository.raw(
