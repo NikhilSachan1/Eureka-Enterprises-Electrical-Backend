@@ -15,12 +15,11 @@ export interface LedgerBalance extends LedgerBalancePeriod {
   billedBasic: number;
   billedGst: number;
   /**
-   * Settled in the period: bank transfers + TDS deducted on the period's invoices − advance
-   * refunds / write-offs (they give back what an advance transfer had settled ahead).
+   * Settled in the period: bank transfers − advance refunds / write-offs (they give back what an
+   * advance transfer had settled ahead). TDS is not in it: it never reaches the bank.
    */
   paid: number;
   paidTransfers: number;
-  paidTds: number;
   /** Approved advance refunds and write-offs in the period. */
   recovered: number;
   closing: number;
