@@ -8,11 +8,15 @@ import { DocumentStatusPartyType } from './get-document-status.dto';
  * Pagination applies at the PO level; everything under each PO is fully nested.
  */
 export class GetPoBreakdownDto {
-  /** One or more site IDs. Accepts ?siteId[]=uuid1&siteId[]=uuid2 */
+  /**
+   * One or more site IDs. Accepts ?siteId[]=uuid1&siteId[]=uuid2. Omitted: every site the user
+   * can read.
+   */
+  @IsOptional()
   @IsArray()
   @IsUUID('4', { each: true })
   @Transform(({ value }) => (Array.isArray(value) ? value : [value]))
-  siteId: string[];
+  siteId?: string[];
 
   /** Optionally restrict to sites belonging to these companies. */
   @IsOptional()

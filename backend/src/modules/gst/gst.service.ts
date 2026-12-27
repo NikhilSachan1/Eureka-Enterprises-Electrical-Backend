@@ -87,6 +87,7 @@ export class GstService {
   async findAllRegisterEntries(query: GetGstRegisterDto, userId: string, activeRole?: string) {
     const {
       siteId,
+      invoiceId,
       partyType,
       month,
       financialYear,
@@ -116,6 +117,7 @@ export class GstService {
     if (financialYear) base.financialYear = financialYear;
     if (vendorId) base.vendorId = vendorId;
     if (contractorId) base.contractorId = contractorId;
+    if (invoiceId) base.invoiceId = invoiceId;
     if (isVerified !== undefined) base.isVerified = Equal(isVerified === 'true');
     if (dateFrom && dateTo) base.invoice = { invoiceDate: Between(dateFrom, dateTo) };
     else if (dateFrom) base.invoice = { invoiceDate: MoreThanOrEqual(dateFrom) };
