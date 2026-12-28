@@ -1,6 +1,7 @@
 export const PO_ERRORS = {
   NOT_FOUND: 'Purchase order not found',
-  PO_NUMBER_EXISTS: 'PO number already exists for this site/party combination',
+  PO_NUMBER_EXISTS:
+    'PO number {poNumber} is already entered for this party on this site. Check whether this PO was added before.',
   AMOUNT_VALIDATION_FAILED: 'Total amount must equal taxable + GST amount',
   CONTRACTOR_NOT_FOUND_FOR_SALE:
     'Contractor not found or not linked to this site. Sale-side PO requires a valid contractor.',
