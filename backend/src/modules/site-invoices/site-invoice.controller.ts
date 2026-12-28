@@ -21,6 +21,7 @@ import {
   GetSiteInvoiceDto,
   SettleAdvanceDto,
   GetInvoiceLedgerDto,
+  GetTdsLedgerDto,
 } from './dto';
 import { InvoiceLedgerService } from './invoice-ledger.service';
 import { LedgerExportFormat } from './constants/invoice-ledger.constants';
@@ -104,6 +105,38 @@ export class SiteInvoiceController {
     @Query() query: GetInvoiceLedgerDto,
   ) {
     return await this.ledgerService.getStatement(query, PartyType.SALE, userId, activeRole);
+  }
+
+  @Get('ledger/contractor/tds')
+  @RequiredPermission('ledger.tds.contractor.view')
+  @ApiOperation({
+    summary: 'Contractor TDS ledger',
+    description:
+      'Every TDS deducted on SALE invoices, one row per TDS register entry, with its 26AS ' +
+      'verification; totals by status. Party, company, project, ' +
+      'period (invoice date), search (invoice number) and TDS status filters; no ' +
+      'opening or closing.',
+  })
+  async getContractorTdsLedger(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetTdsLedgerDto,
+  ) {
+    return await this.ledgerService.getTdsLedger(query, PartyType.SALE, userId, activeRole);
+  }
+
+  @Get('ledger/vendor/tds')
+  @RequiredPermission('ledger.tds.vendor.view')
+  @ApiOperation({
+    summary: 'Vendor TDS ledger',
+    description:
+      'Same as the contractor TDS ledger, for PURCHASE invoices: TDS deducted, its challan deposit ' +
+      '(date, UTR) and 26Q verification.',
+  })
+  async getVendorTdsLedger(
+    @Request() { user: { id: userId, activeRole } }: { user: { id: string; activeRole?: string } },
+    @Query() query: GetTdsLedgerDto,
+  ) {
+    return await this.ledgerService.getTdsLedger(query, PartyType.PURCHASE, userId, activeRole);
   }
 
   @Get('ledger/vendor/statement')

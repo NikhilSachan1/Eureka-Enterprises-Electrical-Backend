@@ -8,3 +8,4 @@ export {
   RejectDto,
   UnlockRequestDto,
 } from 'src/modules/purchase-orders/dto/approval.dto';
+export * from './get-tds-ledger.dto';

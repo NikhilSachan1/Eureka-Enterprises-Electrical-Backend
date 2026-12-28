@@ -33,10 +33,6 @@ export class CompanyBankAccountEntity extends BaseEntity {
   @Column({ type: 'boolean', default: false })
   isDefault: boolean;
 
-  /** The system TDS Bank Account (TDS_BANK_ACCOUNT_ID): TDS only, locked, never a "paid from". */
-  @Column({ type: 'boolean', default: false })
-  isTdsAccount: boolean;
-
   @Column({ type: 'text', nullable: true })
   remarks: string | null;
 }

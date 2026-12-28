@@ -1,7 +1,6 @@
 /**
  * Site-invoice-related SQL queries
  */
-import { TDS_BANK_ACCOUNT_ID } from 'src/modules/company-bank-accounts/constants/company-bank-account.constants';
 
 /**
  * Another live invoice that already uses this invoice number, compared trimmed and case-blind.
@@ -110,15 +109,13 @@ export const deleteTdsRegisterEntryForBankTransferQuery = `
  * bookPaymentId and bankTransferId are NULL — TDS is now at invoice level.
  * $1=invoiceId, $2=siteId, $3=partyType, $4=contractorId, $5=vendorId,
  * $6=invoiceMonth, $7=financialYear, $8=taxableAmount, $9=tdsAmount
- * The entry always runs through the system TDS Bank Account.
  */
 export const insertTdsRegisterEntryFromInvoiceQuery = `
   INSERT INTO tds_register_entries
     (id, "invoiceId", "siteId", "partyType", "contractorId", "vendorId",
      "invoiceMonth", "financialYear", "taxableAmount", "tdsAmount",
-     "isVerified", "tdsAccountId", "createdAt", "updatedAt")
-  VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, false,
-          '${TDS_BANK_ACCOUNT_ID}', NOW(), NOW())
+     "isVerified", "createdAt", "updatedAt")
+  VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, false, NOW(), NOW())
   ON CONFLICT DO NOTHING
 `;
 

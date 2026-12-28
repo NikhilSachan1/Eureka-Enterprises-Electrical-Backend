@@ -458,7 +458,7 @@ export class InvoiceLedgerDocumentService {
         <div>
           <div class="bal-label">${this.esc(label)}</div>
           <div class="bal-value${value < 0 ? ' bal-neg' : ''}">${this.money(value)}</div>
-          ${hint ? `<div class="bal-hint">${this.esc(hint)}</div>` : ''}
+          <div class="bal-hint">${this.esc(hint)}</div>
         </div>
       </div>`;
 
@@ -491,14 +491,12 @@ export class InvoiceLedgerDocumentService {
       )}
       ${box(
         '−',
-        paidLabel,
+        `${paidLabel} + TDS`,
         b.paid,
-        // Paid is the transfers alone: the line only says something when a refund / loss takes off it.
-        b.recovered
-          ? `Transfers ${this.money(b.paidTransfers)} − Advance refund / ${
-              isVendor ? 'loss' : 'retained'
-            } ${this.money(b.recovered)}`
-          : '',
+        `Transfers ${this.money(b.paidTransfers)} + TDS ${this.money(b.paidTds)}` +
+          (b.recovered
+            ? ` − Advance refund / ${isVendor ? 'loss' : 'retained'} ${this.money(b.recovered)}`
+            : ''),
         'paid',
       )}
       ${box('=', 'Closing balance', b.closing, `as on ${to}`, 'close')}

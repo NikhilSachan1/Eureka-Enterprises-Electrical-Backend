@@ -4,7 +4,6 @@ import { SiteEntity } from 'src/modules/sites/entities/site.entity';
 import { ContractorEntity } from 'src/modules/contractors/entities/contractor.entity';
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { FinancialApprovalStatus } from 'src/modules/common/financials/financial.constants';
-import { CompanyBankAccountEntity } from 'src/modules/company-bank-accounts/entities/company-bank-account.entity';
 
 /**
  * TDS Challan — PURCHASE side: TDS we deducted from vendors and deposited with the government
@@ -80,12 +79,4 @@ export class TdsPaymentEntity extends BaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   revertedBy: string | null;
-
-  /** The challan is paid from the system TDS Bank Account (TDS_BANK_ACCOUNT_ID), always. */
-  @Column({ type: 'uuid', nullable: true })
-  paidFromAccountId: string | null;
-
-  @ManyToOne(() => CompanyBankAccountEntity, { nullable: true })
-  @JoinColumn({ name: 'paidFromAccountId' })
-  paidFromAccount: CompanyBankAccountEntity | null;
 }

@@ -9,7 +9,6 @@ import { ContractorEntity } from 'src/modules/contractors/entities/contractor.en
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { TdsPaymentEntity } from './tds-payment.entity';
 import { UserEntity } from 'src/modules/users/entities/user.entity';
-import { CompanyBankAccountEntity } from 'src/modules/company-bank-accounts/entities/company-bank-account.entity';
 
 /**
  * TDS Register Entry — projected from book payments (PURCHASE) or invoice approval (SALE).
@@ -124,15 +123,4 @@ export class TdsRegisterEntryEntity extends BaseEntity {
   @ManyToOne(() => TdsPaymentEntity, { nullable: true })
   @JoinColumn({ name: 'tdsPaymentId' })
   tdsPayment: TdsPaymentEntity | null;
-
-  /**
-   * The company bank account this TDS runs through: always the system TDS Bank Account
-   * (TDS_BANK_ACCOUNT_ID) — TDS we deduct from a vendor, or a client deducts from us.
-   */
-  @Column({ type: 'uuid', nullable: true })
-  tdsAccountId: string | null;
-
-  @ManyToOne(() => CompanyBankAccountEntity, { nullable: true })
-  @JoinColumn({ name: 'tdsAccountId' })
-  tdsAccount: CompanyBankAccountEntity | null;
 }

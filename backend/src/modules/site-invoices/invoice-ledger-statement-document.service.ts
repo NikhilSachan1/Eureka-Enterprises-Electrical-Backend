@@ -24,6 +24,7 @@ interface StatementInfo {
   gstType?: string;
   isGstHold?: boolean;
   poNumber?: string | null;
+  released?: boolean;
   bank?: string | null;
   against?: {
     ref: string | null;
@@ -211,8 +212,8 @@ export class InvoiceLedgerStatementDocumentService {
     ];
   }
 
-  /** Invoice number for a bill, UTR for a payment. */
-  private voucherNoOf(entry: LedgerStatementEntry): string {
+  /** Invoice number for a bill, UTR for a payment, the challan for a released TDS journal. */
+  private voucherNoOf(entry: LedgerStatementEntry, info: StatementInfo): string {
     const ref = entry.ref ?? '—';
     switch (entry.kind) {
       case 'PAYMENT':
@@ -221,6 +222,8 @@ export class InvoiceLedgerStatementDocumentService {
         return `UTR ${ref}`;
       case 'LOSS':
         return `Advance ${ref}`;
+      case 'TDS':
+        return info.released ? `Challan ${ref}` : ref;
       default:
         return ref;
     }
@@ -250,6 +253,25 @@ export class InvoiceLedgerStatementDocumentService {
           notes: info.isGstHold && gst ? ['GST on hold'] : [],
           voucherType: isVendor ? 'Purchase' : 'Sales',
           voucherTone: 'bill',
+        };
+      }
+      case 'TDS': {
+        const bills = info.against ?? [];
+        const [only] = bills;
+        const rate = Number(only?.tdsPercentage) || 0;
+        return {
+          particulars: info.released ? 'TDS released' : 'TDS deducted',
+          figures:
+            bills.length === 1
+              ? [
+                  { sign: '', label: 'On basic value', amount: Number(only.basic) || 0 },
+                  { sign: '=', label: rate ? `TDS @ ${rate}%` : 'TDS', amount: entry.amountOut },
+                ]
+              : [],
+          allocations: bills.length > 1 ? this.allocationsOf(info) : [],
+          notes: info.released ? [] : ['Not released yet: on the bill date'],
+          voucherType: 'TDS journal',
+          voucherTone: 'tds',
         };
       }
       case 'GST':
@@ -306,9 +328,9 @@ export class InvoiceLedgerStatementDocumentService {
       party: entry.party ?? '—',
       ...this.describe(entry, info, isVendor),
       workspaces: this.workspacesOf(info),
-      // A bill's PO; a one-bill payment takes its bill's (several are shown per bill).
+      // A bill's PO; a one-bill TDS journal takes its bill's (several are shown per bill).
       poNumber: info.poNumber ?? (info.against?.length === 1 ? info.against[0].po ?? null : null),
-      voucherNo: this.voucherNoOf(entry),
+      voucherNo: this.voucherNoOf(entry, info),
       debit: isVendor ? entry.amountOut : entry.amountIn,
       credit: isVendor ? entry.amountIn : entry.amountOut,
       balance: entry.balance,
@@ -454,8 +476,8 @@ export class InvoiceLedgerStatementDocumentService {
     const settles = isVendor ? debitBox('−') : creditBox('−');
 
     const meaning = isVendor
-      ? 'Cr = payable to the vendor · Dr = advance paid to the vendor. Bills are credited; payments and GST released are debited.'
-      : 'Dr = receivable from the contractor · Cr = received in advance. Bills are debited; receipts and GST received are credited.';
+      ? 'Cr = payable to the vendor · Dr = advance paid to the vendor. Bills are credited; payments, TDS and GST released are debited.'
+      : 'Dr = receivable from the contractor · Cr = received in advance. Bills are debited; receipts, TDS and GST received are credited.';
     const scope = interactive
       ? ' Financial year, quarter and dates move the opening and closing; voucher type and search only narrow the entries listed.'
       : ' Party, company, project and period filters apply; payment status and search do not.';
