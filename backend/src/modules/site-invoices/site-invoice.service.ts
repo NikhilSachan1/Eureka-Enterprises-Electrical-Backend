@@ -61,9 +61,10 @@ import {
   GstType,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 import { ADVANCE_MONEY_MOVED_SQL } from 'src/modules/common/financials/advance-closure.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 /**
  * One advance's contribution to one invoice. Shared by the list and the detail so both expose the
@@ -442,7 +443,7 @@ export class SiteInvoiceService {
     const [records, totalRecords] = await Promise.all([
       this.invoiceRepository.findAll({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [

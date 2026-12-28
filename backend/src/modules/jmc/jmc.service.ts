@@ -48,8 +48,9 @@ import {
   PartyType,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 /** DD/MM/YYYY — the form dropdown labels use, so two entries on one PO are told apart by date. */
 function formatDayMonthYear(value: Date | string | null): string {
@@ -234,7 +235,7 @@ export class JmcService {
     const [records, totalRecords] = await Promise.all([
       this.jmcRepository.findAll({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [

@@ -30,6 +30,7 @@ import {
   PaymentTypeFilter,
 } from './constants/book-payment.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 /** The booking source each "payment type" filter value stands for. */
 const BOOKING_SOURCE_BY_PAYMENT_TYPE: Record<PaymentTypeFilter, BookPaymentSourceType> = {
@@ -43,7 +44,7 @@ import {
   FinancialApprovalStatus,
   FINANCIAL_ERRORS,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { UnlockRequestDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
 import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/advance-payment.entity';
@@ -533,7 +534,7 @@ export class BookPaymentService {
     const [records, totalRecords] = await Promise.all([
       this.bookPaymentRepository.findAll({
         where: finalWhere,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: BOOK_PAYMENT_READ_RELATIONS,

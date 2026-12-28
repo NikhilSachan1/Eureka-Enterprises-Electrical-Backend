@@ -52,8 +52,9 @@ import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { SiteContractorEntity } from 'src/modules/sites/entities/site-contractor.entity';
 import { SiteVendorEntity } from 'src/modules/site-vendors/entities/site-vendor.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 @Injectable()
 export class PurchaseOrderService {
@@ -213,7 +214,7 @@ export class PurchaseOrderService {
     const [records, totalRecords] = await Promise.all([
       this.poRepository.findAll({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [

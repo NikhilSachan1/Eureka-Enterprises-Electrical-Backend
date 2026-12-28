@@ -43,8 +43,9 @@ import {
   assertAdvanceClosable,
   lockAdvanceForClosure,
 } from 'src/modules/common/financials/advance-closure.helper';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { RejectDto } from 'src/modules/purchase-orders/dto/approval.dto';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 const LOSS_RELATIONS = [
   'advancePayment',
@@ -299,7 +300,7 @@ export class AdvanceLossService {
 
     const [records, totalRecords] = await this.lossRepository.findAndCount({
       where: wheres as never,
-      order: { [orderField]: sortOrder as SortOrder },
+      order: buildListOrder(orderField, sortOrder),
       skip: (page - 1) * pageSize,
       take: pageSize,
       relations: LOSS_RELATIONS,

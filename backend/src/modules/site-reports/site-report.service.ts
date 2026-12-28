@@ -17,7 +17,8 @@ import {
   FINANCIAL_ERRORS,
 } from 'src/modules/common/financials/financial.constants';
 import { UnlockRequestDto } from 'src/modules/purchase-orders/dto/approval.dto';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 @Injectable()
 export class SiteReportService {
@@ -138,7 +139,7 @@ export class SiteReportService {
     const [records, totalRecords] = await Promise.all([
       this.reportRepository.findAll({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [

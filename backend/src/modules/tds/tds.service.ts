@@ -24,7 +24,11 @@ import {
   FinancialApprovalStatus,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
+import {
+  buildListOrder,
+  REGISTER_INVOICE_SORT_FIELDS,
+} from 'src/modules/common/financials/list-order.helper';
 
 /**
  * TDS register — how TDS actually moves:
@@ -125,7 +129,7 @@ export class TdsService {
     const [records, totalRecords] = await Promise.all([
       this.tdsRepository.findAllRegisterEntries({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder, REGISTER_INVOICE_SORT_FIELDS),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: TdsService.ENTRY_RELATIONS,

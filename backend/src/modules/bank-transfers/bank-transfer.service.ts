@@ -50,7 +50,7 @@ import {
   FinancialApprovalStatus,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { PaymentAdviceService } from 'src/modules/payment-advices/payment-advice.service';
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
@@ -64,6 +64,7 @@ import {
   assertAdvanceClosable,
   lockAdvanceForClosure,
 } from 'src/modules/common/financials/advance-closure.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 type WhereObject = Record<string, any>;
 
@@ -800,7 +801,7 @@ export class BankTransferService {
     const [records, totalRecords] = await Promise.all([
       this.bankTransferRepository.findAll({
         where: finalWhere,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [

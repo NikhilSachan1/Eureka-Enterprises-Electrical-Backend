@@ -36,12 +36,13 @@ import {
 } from 'src/modules/common/financials/site-access.helper';
 import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { RejectDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { PurchaseOrderRepository } from 'src/modules/purchase-orders/purchase-order.repository';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 import { ADVANCE_MONEY_MOVED_SQL } from 'src/modules/common/financials/advance-closure.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 const ADVANCE_RELATIONS = [
   'po',
@@ -678,7 +679,7 @@ export class AdvancePaymentService {
     const [records, totalRecords] = await Promise.all([
       this.advanceRepository.findAll({
         where: baseWheres as never,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: ADVANCE_RELATIONS,
