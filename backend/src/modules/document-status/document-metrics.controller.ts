@@ -25,14 +25,17 @@ export class DocumentMetricsController {
     'financials.advance-payments.view-list',
     'financials.gst.view-list',
     'financials.tds.view-list',
+    'financials.bank-transfers.view-list',
+    'financials.payment-requests.view-list',
   )
   @Get()
   @ApiOperation({
     summary: 'Document counts and amounts for the workspace tabs',
     description:
-      'Per document type (PO, JMC, report, invoice, book payment, advance): total / approved / ' +
-      'pending / rejected, plus JMC signed copies missing, invoice settlement, bookings awaiting ' +
-      'transfer and advance balance. All filters optional; with none, every site the user can read.',
+      'Per document type (PO, JMC, report, invoice, book payment, advance, bank transfer, payment ' +
+      'request): total / approved / pending / rejected, plus the amounts behind them — PO value ' +
+      'billed and still to bill, invoices settled and outstanding, bookings transferred, advances ' +
+      'adjusted. All filters optional; with none, every site the user can read.',
   })
   getMetrics(
     @Query() query: GetDocumentMetricsDto,
