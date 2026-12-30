@@ -90,7 +90,9 @@ export class GetSiteInvoiceDto extends BaseGetDto {
   @IsDateString()
   dateTo?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description: 'Search by invoice, JMC or PO number (partial, case-insensitive)',
+  })
   @IsString()
   @IsOptional()
   search?: string;

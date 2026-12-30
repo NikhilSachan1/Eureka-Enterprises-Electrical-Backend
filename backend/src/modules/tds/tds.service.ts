@@ -29,6 +29,7 @@ import {
   buildListOrder,
   REGISTER_INVOICE_SORT_FIELDS,
 } from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /**
  * TDS register — how TDS actually moves:
@@ -85,6 +86,7 @@ export class TdsService {
       challanStatus,
       dateFrom,
       dateTo,
+      search,
       sortField = DefaultPaginationValues.SORT_FIELD,
       sortOrder = DefaultPaginationValues.SORT_ORDER,
       page = DefaultPaginationValues.PAGE,
@@ -125,16 +127,21 @@ export class TdsService {
     if (dateFrom && dateTo) where.invoice = { invoiceDate: Between(dateFrom, dateTo) };
     else if (dateFrom) where.invoice = { invoiceDate: MoreThanOrEqual(dateFrom) };
     else if (dateTo) where.invoice = { invoiceDate: LessThanOrEqual(dateTo) };
+    // The list's own search: the invoice number (legacy entries reach it through the booking).
+    const listWhere = withListSearch(where, search, [
+      ['invoice', 'invoiceNumber'],
+      ['bookPayment', 'invoice', 'invoiceNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.tdsRepository.findAllRegisterEntries({
-        where,
+        where: listWhere,
         order: buildListOrder(sortField, sortOrder, REGISTER_INVOICE_SORT_FIELDS),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: TdsService.ENTRY_RELATIONS,
       }),
-      this.tdsRepository.countRegisterEntries({ where }),
+      this.tdsRepository.countRegisterEntries({ where: listWhere }),
     ]);
 
     return { records, totalRecords };

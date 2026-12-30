@@ -57,7 +57,7 @@ export class GetPaymentRequestDto {
   // where the invoice is likewise a parent document. (In site-invoices the invoice *is* the
   // entity, so there `search` is the one that hits the invoice number.)
   @ApiPropertyOptional({
-    description: 'Search by parent invoice number (partial, case-insensitive)',
+    description: 'Search by parent invoice number or PO number (partial, case-insensitive)',
     example: 'INV-2026',
   })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

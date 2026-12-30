@@ -16,6 +16,7 @@ import {
   Equal,
 } from 'typeorm';
 import { EntityManager } from 'typeorm';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 import { JmcRepository } from './jmc.repository';
 import { JmcEntity } from './entities/jmc.entity';
 import { JmcItemEntity } from './entities/jmc-item.entity';
@@ -224,12 +225,13 @@ export class JmcService {
     if (dateFrom && dateTo) where.jmcDate = Between(dateFrom, dateTo);
     else if (dateFrom) where.jmcDate = MoreThanOrEqual(dateFrom);
     else if (dateTo) where.jmcDate = LessThanOrEqual(dateTo);
-    if (search) where.jmcNumber = ILike(`%${search}%`);
     if (poNumber) where.po = { poNumber: ILike(`%${poNumber}%`) };
+    // The list's own search: JMC number or its PO number.
+    const listWhere = withListSearch(where, search, [['jmcNumber'], ['po', 'poNumber']]);
 
     const [records, totalRecords] = await Promise.all([
       this.jmcRepository.findAll({
-        where,
+        where: listWhere,
         order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -246,7 +248,7 @@ export class JmcService {
           'unlockRequestedByUser',
         ],
       }),
-      this.jmcRepository.count({ where }),
+      this.jmcRepository.count({ where: listWhere }),
     ]);
 
     return {

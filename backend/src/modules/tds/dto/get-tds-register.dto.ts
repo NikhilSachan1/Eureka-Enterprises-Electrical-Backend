@@ -76,6 +76,11 @@ export class GetTdsRegisterDto {
   @IsOptional()
   dateTo?: string;
 
+  @ApiPropertyOptional({ description: 'Search by invoice number (partial, case-insensitive)' })
+  @IsString()
+  @IsOptional()
+  search?: string;
+
   @ApiPropertyOptional({ description: 'Sort field', default: 'createdAt' })
   @IsString()
   @IsOptional()

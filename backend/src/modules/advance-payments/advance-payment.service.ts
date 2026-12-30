@@ -15,6 +15,7 @@ import {
   IsNull,
   LessThanOrEqual,
   MoreThanOrEqual,
+  Equal,
 } from 'typeorm';
 import { AdvancePaymentRepository } from './advance-payment.repository';
 import { AdvancePaymentEntity } from './entities/advance-payment.entity';
@@ -37,6 +38,10 @@ import {
 import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
+import {
+  parseSearchAmount,
+  withListSearch,
+} from 'src/modules/common/financials/list-search.helper';
 import { RejectDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { PurchaseOrderRepository } from 'src/modules/purchase-orders/purchase-order.repository';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
@@ -657,24 +662,25 @@ export class AdvancePaymentService {
     if (vendorId?.length) where.vendorId = In(vendorId);
     if (contractorId?.length) where.contractorId = In(contractorId);
     if (poId) where.poId = poId;
-    // Its own filter rather than part of `search`: the PO number is the one thing a user searches
-    // by that does not live on the advance itself, and mixing it into the OR above would make
-    // "find everything on PO-00311" also match a remark that happens to contain the digits.
+    // The workspace PO number filter; the list's own search below also matches the PO number.
     if (poNumber) where.po = { poNumber: ILike(`%${poNumber}%`) };
     if (approvalStatus?.length) where.approvalStatus = In(approvalStatus);
     if (dateFrom && dateTo) where.advanceDate = Between(dateFrom, dateTo);
     else if (dateFrom) where.advanceDate = MoreThanOrEqual(dateFrom);
     else if (dateTo) where.advanceDate = LessThanOrEqual(dateTo);
 
-    // `search` spans two number columns, so it needs an OR — expressed as two where-objects,
-    // which TypeORM treats as a union.
-    const baseWheres = search
-      ? [
-          { ...where, advanceNumber: ILike(`%${search}%`) },
-          { ...where, vendorAdvanceNumber: ILike(`%${search}%`) },
-          { ...where, remarks: ILike(`%${search}%`) },
-        ]
-      : [where];
+    // The list's own search: advance number, vendor advance number, remarks, PO number, or the
+    // exact amount — an OR, as where-objects TypeORM treats as a union.
+    const searchWheres = withListSearch(where, search, [
+      ['advanceNumber'],
+      ['vendorAdvanceNumber'],
+      ['remarks'],
+      ['po', 'poNumber'],
+    ]);
+    const amount = parseSearchAmount(search);
+    const baseWheres = Array.isArray(searchWheres)
+      ? [...searchWheres, ...(amount === null ? [] : [{ ...where, amount: Equal(amount) }])]
+      : [searchWheres];
 
     const [records, totalRecords] = await Promise.all([
       this.advanceRepository.findAll({

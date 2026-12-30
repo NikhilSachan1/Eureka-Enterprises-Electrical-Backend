@@ -32,6 +32,7 @@ import {
   buildListOrder,
   REGISTER_INVOICE_SORT_FIELDS,
 } from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /** Relations that show how an entry's held GST was settled. */
 const GST_SETTLEMENT_RELATIONS = [
@@ -101,6 +102,7 @@ export class GstService {
       settlementStatus,
       dateFrom,
       dateTo,
+      search,
       sortField = DefaultPaginationValues.SORT_FIELD,
       sortOrder = DefaultPaginationValues.SORT_ORDER,
       page = DefaultPaginationValues.PAGE,
@@ -126,7 +128,10 @@ export class GstService {
     if (dateFrom && dateTo) base.invoice = { invoiceDate: Between(dateFrom, dateTo) };
     else if (dateFrom) base.invoice = { invoiceDate: MoreThanOrEqual(dateFrom) };
     else if (dateTo) base.invoice = { invoiceDate: LessThanOrEqual(dateTo) };
-    const where = this.withSettlementFilter(base, settlementStatus);
+    // The list's own search: the invoice number.
+    const where = withListSearch(this.withSettlementFilter(base, settlementStatus), search, [
+      ['invoice', 'invoiceNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.gstRepository.findAllRegisterEntries({

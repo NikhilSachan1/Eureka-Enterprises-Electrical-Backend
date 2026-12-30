@@ -19,6 +19,7 @@ import {
 import { UnlockRequestDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 @Injectable()
 export class SiteReportService {
@@ -128,17 +129,22 @@ export class SiteReportService {
     if (dateFrom && dateTo) where.reportDate = Between(dateFrom, dateTo);
     else if (dateFrom) where.reportDate = MoreThanOrEqual(dateFrom);
     else if (dateTo) where.reportDate = LessThanOrEqual(dateTo);
-    if (search) where.reportNumber = ILike(`%${search}%`);
     if (jmcNumber || poNumber) {
       const jmcCond: any = {};
       if (jmcNumber) jmcCond.jmcNumber = ILike(`%${jmcNumber}%`);
       if (poNumber) jmcCond.po = { poNumber: ILike(`%${poNumber}%`) };
       where.jmc = jmcCond;
     }
+    // The list's own search: report number, JMC number or PO number.
+    const listWhere = withListSearch(where, search, [
+      ['reportNumber'],
+      ['jmc', 'jmcNumber'],
+      ['jmc', 'po', 'poNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.reportRepository.findAll({
-        where,
+        where: listWhere,
         order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -155,7 +161,7 @@ export class SiteReportService {
           'unlockRequestedByUser',
         ],
       }),
-      this.reportRepository.count({ where }),
+      this.reportRepository.count({ where: listWhere }),
     ]);
 
     return {

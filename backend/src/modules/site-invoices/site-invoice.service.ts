@@ -65,6 +65,7 @@ import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.con
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 import { ADVANCE_MONEY_MOVED_SQL } from 'src/modules/common/financials/advance-closure.helper';
 import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /**
  * One advance's contribution to one invoice. Shared by the list and the detail so both expose the
@@ -432,17 +433,22 @@ export class SiteInvoiceService {
     if (dateFrom && dateTo) where.invoiceDate = Between(dateFrom, dateTo);
     else if (dateFrom) where.invoiceDate = MoreThanOrEqual(dateFrom);
     else if (dateTo) where.invoiceDate = LessThanOrEqual(dateTo);
-    if (search) where.invoiceNumber = ILike(`%${search}%`);
     if (jmcNumber || poNumber) {
       const jmcCond: any = {};
       if (jmcNumber) jmcCond.jmcNumber = ILike(`%${jmcNumber}%`);
       if (poNumber) jmcCond.po = { poNumber: ILike(`%${poNumber}%`) };
       where.jmc = jmcCond;
     }
+    // The list's own search: invoice number, JMC number or PO number.
+    const listWhere = withListSearch(where, search, [
+      ['invoiceNumber'],
+      ['jmc', 'jmcNumber'],
+      ['jmc', 'po', 'poNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.invoiceRepository.findAll({
-        where,
+        where: listWhere,
         order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -460,7 +466,7 @@ export class SiteInvoiceService {
           'unlockRequestedByUser',
         ],
       }),
-      this.invoiceRepository.count({ where }),
+      this.invoiceRepository.count({ where: listWhere }),
     ]);
 
     // One query for the whole page, grouped by invoice, so the breakdown is available on the list

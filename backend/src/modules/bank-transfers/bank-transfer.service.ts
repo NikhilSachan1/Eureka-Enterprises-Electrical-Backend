@@ -15,6 +15,7 @@ import {
   LessThanOrEqual,
   Not,
   And,
+  Equal,
   FindOperator,
 } from 'typeorm';
 import { BankTransferRepository } from './bank-transfer.repository';
@@ -65,6 +66,7 @@ import {
   lockAdvanceForClosure,
 } from 'src/modules/common/financials/advance-closure.helper';
 import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
+import { parseSearchAmount } from 'src/modules/common/financials/list-search.helper';
 
 type WhereObject = Record<string, any>;
 
@@ -762,19 +764,26 @@ export class BankTransferService {
       );
     }
 
-    // `search` is the single free-text box: UTR number, payment-advice reference, invoice number
-    // (either route) or advance number (an advance booking's transfer). TypeORM ANDs the keys within one where-object, so an OR has to be an
+    // `search` is the single free-text box: UTR number, payment-advice reference, invoice, JMC or
+    // PO number (either route), advance number (an advance booking's transfer) or the amount. TypeORM ANDs the keys within one where-object, so an OR has to be an
     // array of objects — and every other filter is copied into each branch, otherwise it silently
     // stops applying to part of the union.
-    if (search) {
-      const term = ILike(`%${search}%`);
+    if (search?.trim()) {
+      const term = ILike(`%${search.trim()}%`);
+      const amount = parseSearchAmount(search);
       branches = this.expand(branches, [
         { utrNumber: term },
         { paymentAdvice: { referenceNumber: term } },
         ...onInvoice({ invoiceNumber: term }),
+        // The invoice's JMC and its PO.
+        ...onInvoice({ jmc: { jmcNumber: term } }),
+        ...onInvoice({ jmc: { po: { poNumber: term } } }),
         { bookPayment: { advancePayment: { advanceNumber: term } } },
+        { bookPayment: { advancePayment: { po: { poNumber: term } } } },
         // An advance refund names its advance directly.
         { advancePayment: { advanceNumber: term } },
+        { advancePayment: { po: { poNumber: term } } },
+        ...(amount === null ? [] : [{ transferAmount: Equal(amount) }]),
       ]);
     }
 

@@ -31,6 +31,7 @@ import {
 } from './constants/book-payment.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
 import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /** The booking source each "payment type" filter value stands for. */
 const BOOKING_SOURCE_BY_PAYMENT_TYPE: Record<PaymentTypeFilter, BookPaymentSourceType> = {
@@ -507,28 +508,27 @@ export class BookPaymentService {
     else if (dateTo) where.bookingDate = LessThanOrEqual(dateTo);
     if (search) where.remarks = ILike(`%${search}%`);
     // Invoice-backed bookings reach the PO through invoice → JMC → PO, advance bookings through
-    // advance → PO. The number search matches either the invoice number or the advance number,
-    // so it is an OR of the two routes (TypeORM: an array of where-objects).
+    // advance → PO, so both the PO filter and the number search are an OR of the two routes
+    // (TypeORM: an array of where-objects). The number search (`invoiceNumber`, the list's own
+    // box) matches the invoice, its JMC and its PO, or the advance and its PO.
     let finalWhere: any = where;
     if (invoiceNumber || poNumber) {
-      const term = invoiceNumber ? ILike(`%${invoiceNumber}%`) : undefined;
       const po = poNumber ? { poNumber: ILike(`%${poNumber}%`) } : undefined;
-      finalWhere = [
-        {
-          ...where,
-          invoice: {
-            ...(term ? { invoiceNumber: term } : {}),
-            ...(po ? { jmc: { po } } : {}),
-          },
-        },
-        {
-          ...where,
-          advancePayment: {
-            ...(term ? { advanceNumber: term } : {}),
-            ...(po ? { po } : {}),
-          },
-        },
-      ];
+      const viaInvoice = po ? { ...where, invoice: { jmc: { po } } } : where;
+      const viaAdvance = po ? { ...where, advancePayment: { po } } : where;
+      finalWhere = invoiceNumber
+        ? [
+            withListSearch(viaInvoice, invoiceNumber, [
+              ['invoice', 'invoiceNumber'],
+              ['invoice', 'jmc', 'jmcNumber'],
+              ['invoice', 'jmc', 'po', 'poNumber'],
+            ]),
+            withListSearch(viaAdvance, invoiceNumber, [
+              ['advancePayment', 'advanceNumber'],
+              ['advancePayment', 'po', 'poNumber'],
+            ]),
+          ].flat()
+        : [viaInvoice, viaAdvance];
     }
 
     const [records, totalRecords] = await Promise.all([

@@ -85,7 +85,7 @@ export class GetBankTransferDto {
 
   @ApiPropertyOptional({
     description:
-      'Free-text search — matches UTR number, payment-advice reference number, invoice number or advance number',
+      'Free-text search — matches UTR number, payment-advice reference number, invoice, JMC, PO or advance number, or the exact amount',
   })
   @IsString()
   @IsOptional()

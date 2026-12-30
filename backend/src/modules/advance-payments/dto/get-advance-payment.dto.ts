@@ -78,7 +78,10 @@ export class GetAdvancePaymentDto extends BaseGetDto {
   @IsDateString()
   dateTo?: string;
 
-  @ApiPropertyOptional({ description: 'Search advance number / vendor advance number / remarks' })
+  @ApiPropertyOptional({
+    description:
+      'Search advance number / vendor advance number / remarks / PO number, or the exact amount',
+  })
   @IsOptional()
   @IsString()
   search?: string;
