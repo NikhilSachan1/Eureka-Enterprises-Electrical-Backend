@@ -15,6 +15,7 @@ import {
   IsNull,
   LessThanOrEqual,
   MoreThanOrEqual,
+  Raw,
   Equal,
 } from 'typeorm';
 import { AdvancePaymentRepository } from './advance-payment.repository';
@@ -91,6 +92,9 @@ export class AdvancePaymentService {
    * creates; that path is translated in `create()`.
    *
    * Soft-deleted rows are excluded, matching the index: deleting an advance frees its number.
+   *
+   * Compared trimmed and case-blind, so `adv#jp1l` clashes with `ADV#JP1L`. The index itself is
+   * exact-match, so it only backs this up for an identical spelling.
    */
   private async assertAdvanceNumberFree(
     advanceNumber: string,
@@ -98,7 +102,12 @@ export class AdvancePaymentService {
     excludeId?: string,
   ): Promise<void> {
     const existing = await (em ?? this.dataSource).getRepository(AdvancePaymentEntity).findOne({
-      where: { advanceNumber, deletedAt: IsNull() },
+      where: {
+        advanceNumber: Raw((column) => `UPPER(TRIM(${column})) = UPPER(TRIM(:advanceNumber))`, {
+          advanceNumber,
+        }),
+        deletedAt: IsNull(),
+      },
       select: { id: true },
     });
 
