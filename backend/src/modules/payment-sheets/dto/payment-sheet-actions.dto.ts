@@ -118,6 +118,16 @@ export class PayItemDto {
   @IsString()
   transactionId?: string;
 
+  @ApiPropertyOptional({
+    example: -94110,
+    description:
+      'Expense / fuel lines with `advanceConfirmRequired`: the `actualDueAmount` the user saw when ' +
+      'agreeing to pay the part above it as an advance. Rejected if the balance changed since.',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  advanceConfirmedBalance?: number;
+
   // ── VENDOR settlement fields ──
   @ApiPropertyOptional({ type: [VendorTransferInputDto] })
   @IsOptional()

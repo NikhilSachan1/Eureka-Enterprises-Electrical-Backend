@@ -145,7 +145,7 @@ POST /payment-sheets/:id/items/:itemId/reject     (perm: process)  { "reason": "
   lines: [{ itemId, beneficiaryType, userId, vendorId, sourceType, itemStatus,
             pendingSnapshot, currentAmount, livePending, difference, conflict }]
 }</code></pre>
-<p>Call this before/while reviewing or paying. <code>conflict: true</code> means <code>currentAmount &gt; livePending</code> (the beneficiary's pending dropped since the sheet was built — paying would overpay). Surface a warning and let the reviewer reduce the amount. Pay-time re-checks this and returns <code>400 "Live pending is now lower…"</code> if violated.</p>
+<p>Call this before/while reviewing or paying. <code>conflict: true</code> means <code>currentAmount &gt; livePending</code> (the beneficiary's pending dropped since the sheet was built — paying would overpay). Surface a warning and let the reviewer reduce the amount. Pay-time re-checks this and returns <code>400 "Only ₹X is pending for this beneficiary now…"</code> if violated.</p>
 <h3>5.9 PDF download (with optional filter)</h3>
 <pre><code>GET /payment-sheets/:id/pdf                              (perm: download) → full sheet
 GET /payment-sheets/:id/pdf?sourceType=VENDOR_PAYMENT                    → vendor lines only
