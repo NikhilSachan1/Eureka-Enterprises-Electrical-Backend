@@ -132,6 +132,23 @@ export const bookPaymentInvoiceDetailQuery = (bookPaymentIds: string[]) => {
   };
 };
 
+/** A settlement already in the employee's ledger from this sheet (its text names the sheet). */
+export const sheetSettlementEntryQuery = (
+  table: 'expenses' | 'fuel_expenses',
+  userId: string,
+  sheetNumber: string,
+) => ({
+  query: `
+    SELECT e."id"
+    FROM "${table}" e
+    WHERE e."userId" = $1 AND e."transactionType" = 'credit' AND e."approvalStatus" = 'approved'
+      AND e."isActive" = true AND e."deletedAt" IS NULL
+      AND e."description" ~ ('Payment Sheet ' || $2 || '([^0-9]|$)')
+    LIMIT 1
+  `,
+  params: [userId, sheetNumber],
+});
+
 /** New payment details of a paid line, as written to its ledger entry. */
 interface CorrectedPayment {
   utrNumber: string | null;

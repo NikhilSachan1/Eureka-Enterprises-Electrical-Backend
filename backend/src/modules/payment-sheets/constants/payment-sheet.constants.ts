@@ -202,7 +202,12 @@ export const PAYMENT_SHEET_ERRORS = {
   PAYMENT_DETAILS_REQUIRED: 'paymentMode and paidDate are required to pay this item',
   CATEGORY_REQUIRED: 'category is required to pay an expense item',
   PENDING_CONFLICT:
-    'Live pending is now {pending}, lower than the {amount} to pay on this line; reconcile the sheet first',
+    'Only {pending} is pending for this beneficiary now, but this line is for {amount}. It may already be paid from another sheet or directly. Check their ledger before paying; if this line is no longer due, reject it.',
+  /** Employee line whose dues were cleared elsewhere: payable, but only as a confirmed advance. */
+  ADVANCE_CONFIRM_REQUIRED:
+    'Only {pending} is pending for this employee now, but this line is for {amount}. Refresh the sheet, then confirm in Record Payment to pay the rest as an advance.',
+  ALREADY_IN_LEDGER:
+    'The ledger already has a payment from sheet {sheet} for this employee, so this line was not paid again. Check the ledger and contact support.',
   ALREADY_TERMINAL: 'This sheet is already in a terminal state',
   NOT_A_VERIFY_STAGE: 'Verification is not applicable at the current stage',
   ITEMS_NOT_ALL_VERIFIED: 'All items must be verified before forwarding',

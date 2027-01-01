@@ -189,6 +189,9 @@ POST /payment-sheets/:id/items/:itemId/pay        (perm: process)
   // VENDOR item (one transfer per allocated book payment):
   { "transfers": [ { "bookPaymentId": "<uuid>", "utrNumber": "UTR...", "transferDate": "2026-06-24",
                      "proofFileKey"?: "...", "proofFileName"?: "..." } ], "remarks"?: "..." }
+  // EXPENSE / FUEL line with `advanceConfirmRequired: true` (dues cleared elsewhere since it was
+  // added): also send the `actualDueAmount` the user saw when confirming the advance
+  { ..., "advanceConfirmedBalance": -94110 }
 → 201 { "message": "Item marked as paid", "paymentRef": "<credit-traceRef | bankTransferId(s)>" }
 
 POST /payment-sheets/:id/items/:itemId/hold       (perm: process)  { "reason": "..." }   // required
@@ -214,7 +217,7 @@ GET /payment-sheets/:id/reconcile     (perm: view)
 Call this before/while reviewing or paying. `conflict: true` means `currentAmount > livePending`
 (the beneficiary's pending dropped since the sheet was built — paying would overpay). Surface a
 warning and let the reviewer reduce the amount. Pay-time re-checks this and returns
-`400 "Live pending is now lower…"` if violated.
+`400 "Only ₹X is pending for this beneficiary now…"` if violated.
 
 ### 5.9 PDF download (with optional filter)
 ```

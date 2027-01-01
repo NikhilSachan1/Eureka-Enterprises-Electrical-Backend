@@ -52,6 +52,9 @@ import { BankSnapshot } from './entities/payment-sheet-item.entity';
 import {
   userExpensePendingQuery,
   userFuelPendingQuery,
+  usersExpensePendingQuery,
+  usersFuelPendingQuery,
+  sheetSettlementEntryQuery,
   bookPaymentsTransferableQuery,
   bookPaymentInvoiceDetailQuery,
   correctSettlementEntryQuery,
@@ -280,6 +283,74 @@ export class PaymentSheetService {
   private excessOverPending(item: PaymentSheetItemEntity, amount: number): number {
     if (this.isAdvanceLine(item) || !this.allowsExcessOverPending(item)) return 0;
     return Math.max(0, Number((amount - Number(item.pendingSnapshot)).toFixed(2)));
+  }
+
+  /**
+   * True when dues this employee line was meant to clear were settled elsewhere since it was added.
+   * Paying it then hands out an advance, so the accountant has to confirm it.
+   */
+  private needsAdvanceConfirm(item: PaymentSheetItemEntity, balance: number): boolean {
+    if (!this.allowsExcessOverPending(item)) return false;
+    const backed = this.pendingBackedAmount(item, Number(item.currentAmount));
+    return backed > Math.max(0, balance) + 0.01;
+  }
+
+  /**
+   * Checks the confirmation for needsAdvanceConfirm(). It is tied to the balance the user saw, so a
+   * payment made in between is not silently added to. A line whose earlier attempt reached the
+   * ledger but not the sheet looks the same here, and must not be paid twice.
+   */
+  private async assertAdvanceConfirmed(
+    item: PaymentSheetItemEntity,
+    sheetNumber: string,
+    balance: number,
+    confirmedBalance?: number,
+  ) {
+    const table = item.sourceType === PaymentSourceType.EXPENSE ? 'expenses' : 'fuel_expenses';
+    const { query, params } = sheetSettlementEntryQuery(table, item.userId as string, sheetNumber);
+    const existing = await this.repo.raw(query, params);
+    if (existing?.length) {
+      throw new BadRequestException(
+        PAYMENT_SHEET_ERRORS.ALREADY_IN_LEDGER.replace('{sheet}', sheetNumber),
+      );
+    }
+    if (confirmedBalance == null || Math.abs(confirmedBalance - balance) > 0.01) {
+      throw new BadRequestException(
+        PAYMENT_SHEET_ERRORS.ADVANCE_CONFIRM_REQUIRED.replace(
+          '{pending}',
+          formatInr(Math.max(0, balance)),
+        ).replace('{amount}', formatInr(Number(item.currentAmount))),
+      );
+    }
+  }
+
+  /**
+   * Today's balance (negative = advance held) of each unpaid employee line, by item id. A paid line
+   * keeps the balance stamped on it at payment; a rejected line keeps the one it was added at.
+   */
+  private async liveBalances(items: PaymentSheetItemEntity[]): Promise<Map<string, number>> {
+    const open = items.filter(
+      (i) =>
+        this.allowsExcessOverPending(i) &&
+        (i.itemStatus === PaymentSheetItemStatus.PENDING ||
+          i.itemStatus === PaymentSheetItemStatus.HOLD),
+    );
+    const load = async (
+      sourceType: PaymentSourceType,
+      build: typeof usersExpensePendingQuery,
+    ): Promise<Array<[string, number]>> => {
+      const lines = open.filter((i) => i.sourceType === sourceType);
+      if (!lines.length) return [];
+      const { query, params } = build([...new Set(lines.map((i) => i.userId as string))]);
+      const rows = await this.repo.raw(query, params);
+      const byUser = new Map<string, number>(rows.map((r: any) => [r.userId, Number(r.pending)]));
+      return lines.map((i) => [i.id, byUser.get(i.userId as string) ?? 0]);
+    };
+    const [expense, fuel] = await Promise.all([
+      load(PaymentSourceType.EXPENSE, usersExpensePendingQuery),
+      load(PaymentSourceType.FUEL_EXPENSE, usersFuelPendingQuery),
+    ]);
+    return new Map([...expense, ...fuel]);
   }
 
   /** Ledger text written on the settlement entry when a line is paid from a sheet. */
@@ -854,6 +925,7 @@ export class PaymentSheetService {
     item: PaymentSheetItemEntity,
     bpDetailMap: Map<string, any>,
     adviceMap: Map<string, any> = new Map(),
+    liveBalance?: number,
   ) {
     if (item.beneficiaryType === BeneficiaryType.VENDOR) {
       // Real chain: vendor item → book payment (allocation) → invoice. So the invoice
@@ -963,9 +1035,10 @@ export class PaymentSheetService {
       };
     }
 
-    // "Actual" is FIXED at sheet-creation time (pendingSnapshot) — no live re-read, so it
-    // stays put after a partial settlement (e.g. was 100, paid 70 → remaining shows 30, actual stays 100).
-    const actualDueAmount = Number(item.pendingSnapshot);
+    // An unpaid employee line shows today's balance, since dues may be cleared elsewhere before it is
+    // paid. Once paid it shows the balance stamped at payment, so it stays put afterwards
+    // (e.g. was 100, paid 70 → remaining shows 30, actual stays 100).
+    const actualDueAmount = liveBalance ?? Number(item.pendingSnapshot);
     const payableAmount = Number(item.currentAmount);
     return {
       actualDueAmount,
@@ -1101,7 +1174,10 @@ export class PaymentSheetService {
     const flow = await this.getApprovalFlow();
     const currentStage = sheet.currentStage;
 
+    const liveBalances = await this.liveBalances(items);
+
     const enrichedItems = items.map((i) => {
+      const liveBalance = liveBalances.get(i.id);
       const u = i.userId ? userMap.get(i.userId) : null;
       const v = i.vendorId ? vendorMap.get(i.vendorId) : null;
       const vers = (verByItem.get(i.id) ?? []).map((row) => ({
@@ -1114,6 +1190,8 @@ export class PaymentSheetService {
       return {
         ...i,
         isAdvance: this.isAdvanceLine(i),
+        advanceConfirmRequired:
+          liveBalance !== undefined && this.needsAdvanceConfirm(i, liveBalance),
         user: u
           ? {
               id: u.id,
@@ -1179,7 +1257,7 @@ export class PaymentSheetService {
               null
             : i.utrNumber ?? null,
         paidByUser: userObj(i.paidBy), // accountant who marked this item PAID
-        ...this.buildSettlementBreakdown(i, bpDetailMap, adviceMap),
+        ...this.buildSettlementBreakdown(i, bpDetailMap, adviceMap, liveBalance),
       };
     });
 
@@ -1711,9 +1789,25 @@ export class PaymentSheetService {
       throw new BadRequestException(PAYMENT_SHEET_ERRORS.ITEM_NOT_PENDING);
     }
     const amount = Number(item.currentAmount);
-    // Guards against dues settled elsewhere since the line was added (double payment).
+    // Guards against dues settled elsewhere since the line was added (double payment). An employee
+    // line may still go out as an advance once confirmed; any other line is blocked.
     const backed = this.pendingBackedAmount(item, amount);
-    if (backed > 0) {
+    if (this.allowsExcessOverPending(item)) {
+      const balance = await this.readUserPending(
+        item.sourceType as PaymentSourceType.EXPENSE | PaymentSourceType.FUEL_EXPENSE,
+        item.userId as string,
+      );
+      if (this.needsAdvanceConfirm(item, balance)) {
+        await this.assertAdvanceConfirmed(
+          item,
+          sheet.sheetNumber,
+          balance,
+          dto.advanceConfirmedBalance,
+        );
+      }
+      // From here the line is split into dues and advance by the balance it is paid against.
+      item.pendingSnapshot = balance;
+    } else if (backed > 0) {
       const livePending = await this.computeLivePending(item);
       if (backed > livePending + 0.01) {
         throw new BadRequestException(
@@ -1861,6 +1955,7 @@ export class PaymentSheetService {
         {
           itemStatus: PaymentSheetItemStatus.PAID,
           paidAmount: amount,
+          pendingSnapshot: item.pendingSnapshot,
           // The date picked on Record Payment (vendor: the transfer date), not the click time.
           paidAt: this.toPaidAt(dto.paidDate ?? dto.transfers?.[0]?.transferDate),
           paidBy: user.id,
