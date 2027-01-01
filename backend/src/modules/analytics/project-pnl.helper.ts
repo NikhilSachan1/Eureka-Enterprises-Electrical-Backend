@@ -1,5 +1,8 @@
 /**
- * Project P&L — one simple formula, used by the profitability page and the project list:
+ * Three figures per project, used by the profitability page and the project list.
+ *
+ * 1) Position after all dues (netProfit) — the client's formula, as if every bill, TDS and GST
+ * due were already settled:
  *
  *   Money in   = received in bank from the contractor (not counting contractor advances)
  *              + TDS the contractor deducted (our credit in Form 26AS)
@@ -18,6 +21,17 @@
  * still lying with a vendor is not a cost until an invoice adjusts it. The mirror on the sales
  * side: a contractor advance is not money in when it reaches the bank, only when an invoice adjusts
  * it or it is retained.
+ * Negative while the project runs (we pay first, the contractor later); it moves up by what the
+ * contractor pays and ends at the invoice profit once everything due is received.
+ *
+ * 2) Profit on invoices (invoiceProfit) — the project's real profit:
+ *   sales at taxable value + contractor advances retained − the same costs.
+ * GST is out on both sides: it is the government's money passing through us.
+ *
+ * 3) Cash invested (computeProjectCash) — our money in the project today, only what moved:
+ *   paid to vendors (GST and advances included, less refunds) + vendor TDS deposited + salary paid
+ *   + money given to site staff − received from the contractor (advances included, less given back).
+ * GST deposited with the government is not recorded per project, so it is not part of it.
  */
 export interface IProjectPnlInput {
   bankReceived: number;
@@ -33,6 +47,8 @@ export interface IProjectPnlInput {
   expenseGiven: number;
   fuelGiven: number;
   salesGst: number;
+  /** Sales invoices at taxable value (before GST). */
+  salesTaxable: number;
 }
 
 export interface IProjectPnl {
@@ -57,9 +73,20 @@ export interface IProjectPnl {
   };
   /** GST on our sales invoices. */
   salesGst: number;
+  /** Position after all dues: money in − costs − sales GST. */
   netProfit: number;
   /** Net on money in. */
   profitMarginPercentage: number;
+  invoiceProfit: {
+    salesTaxable: number;
+    contractorAdvanceRetained: number;
+    /** salesTaxable + contractorAdvanceRetained. */
+    revenue: number;
+    costs: number;
+    profit: number;
+    /** Profit on revenue. */
+    marginPercentage: number;
+  };
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
@@ -81,6 +108,8 @@ export function computeProjectPnl(input: IProjectPnlInput): IProjectPnl {
   );
   const salesGst = round2(input.salesGst);
   const netProfit = round2(moneyInTotal - costsTotal - salesGst);
+  const revenue = round2(input.salesTaxable + input.contractorAdvanceRetained);
+  const invoiceProfit = round2(revenue - costsTotal);
   return {
     moneyIn: {
       bankReceived: round2(input.bankReceived),
@@ -102,5 +131,60 @@ export function computeProjectPnl(input: IProjectPnlInput): IProjectPnl {
     netProfit,
     profitMarginPercentage:
       moneyInTotal > 0 ? Math.round((netProfit / moneyInTotal) * 100 * 100) / 100 : 0,
+    invoiceProfit: {
+      salesTaxable: round2(input.salesTaxable),
+      contractorAdvanceRetained: round2(input.contractorAdvanceRetained),
+      revenue,
+      costs: costsTotal,
+      profit: invoiceProfit,
+      marginPercentage: revenue > 0 ? Math.round((invoiceProfit / revenue) * 100 * 100) / 100 : 0,
+    },
+  };
+}
+
+export interface IProjectCashInput {
+  /** Received from the contractor, advances included, less what we gave back. */
+  contractorCash: number;
+  vendorPaid: number;
+  vendorRefunded: number;
+  tdsDeposited: number;
+  /** Salary already paid (not just approved), at company cost. */
+  salaryPaid: number;
+  expenseGiven: number;
+  fuelGiven: number;
+}
+
+export interface IProjectCash {
+  cashIn: number;
+  cashOut: {
+    /** Paid to vendors, GST and advances included, less refunds. */
+    vendors: number;
+    tdsDeposited: number;
+    salaryPaid: number;
+    expenseGiven: number;
+    fuelGiven: number;
+    total: number;
+  };
+  /** cashOut − cashIn: our money in the project now (negative: more came in than went out). */
+  invested: number;
+}
+
+export function computeProjectCash(input: IProjectCashInput): IProjectCash {
+  const cashIn = round2(input.contractorCash);
+  const vendors = round2(input.vendorPaid - input.vendorRefunded);
+  const total = round2(
+    vendors + input.tdsDeposited + input.salaryPaid + input.expenseGiven + input.fuelGiven,
+  );
+  return {
+    cashIn,
+    cashOut: {
+      vendors,
+      tdsDeposited: round2(input.tdsDeposited),
+      salaryPaid: round2(input.salaryPaid),
+      expenseGiven: round2(input.expenseGiven),
+      fuelGiven: round2(input.fuelGiven),
+      total,
+    },
+    invested: round2(total - cashIn),
   };
 }

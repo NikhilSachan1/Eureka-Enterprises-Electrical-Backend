@@ -34,7 +34,7 @@ import {
   AnalyticsPeriod,
 } from './constants/analytics.constants';
 import * as queries from './queries/analytics.queries';
-import { computeProjectPnl } from './project-pnl.helper';
+import { computeProjectCash, computeProjectPnl } from './project-pnl.helper';
 import { UtilityService } from 'src/utils/utility/utility.service';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
 
@@ -1187,12 +1187,13 @@ export class AnalyticsService {
         contractorAdvanceResult,
         bankFlowResult,
         staffMoneyResult,
+        tdsDepositedResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
         this.executeQuery(queries.getSiteInvoiceFinancialsQuery(siteId)),
         this.executeQuery(queries.getSitePayrollByEmployeeDetailQuery(siteId, startDate, endDate)),
-        this.executeQuery(queries.getSitePayrollTotalCostQuery(siteId, startDate, endDate)),
+        this.executeQuery(queries.getSitesPayrollSummaryQuery([siteId], startDate, endDate)),
         this.executeQuery(queries.getOpExpenseTotalQuery(siteId, startDate, endDate)),
         this.executeQuery(
           queries.getOpExpenseByEmployeeAndCategoryQuery(siteId, startDate, endDate),
@@ -1204,6 +1205,7 @@ export class AnalyticsService {
         this.executeQuery(queries.getSiteTransferredAdvanceQuery(siteId, 'SALE')),
         this.executeQuery(queries.getSitesBankFlowQuery([siteId])),
         this.executeQuery(queries.getSitesStaffMoneyQuery([siteId], startDate, endDate)),
+        this.executeQuery(queries.getSitesTdsDepositedQuery([siteId])),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1382,8 +1384,18 @@ export class AnalyticsService {
         expenseGiven,
         fuelGiven,
         salesGst: totalSalesGstAmount,
+        salesTaxable: totalSalesTaxableAmount,
       });
       const vendorRefunded = round2(num(flow.vendorRefunded));
+      const cash = computeProjectCash({
+        contractorCash: num(flow.contractorCash),
+        vendorPaid: num(flow.vendorPaid),
+        vendorRefunded,
+        tdsDeposited: num(tdsDepositedResult[0]?.tdsDeposited),
+        salaryPaid: num(payrollTotalResult[0]?.paid),
+        expenseGiven,
+        fuelGiven,
+      });
 
       return {
         metaSummary: {
@@ -1494,6 +1506,8 @@ export class AnalyticsService {
           /** Money in − costs − sales GST: see computeProjectPnl. */
           basis: 'TAXABLE_PURCHASES' as const,
           ...pnl,
+          /** Our money in the project today: see computeProjectCash. */
+          cash,
           receiptCount: parseInt(flow.receiptCount ?? '0') || 0,
           salesInvoiceCount: saleInvoices.length,
           purchaseInvoiceCount: purchaseInvoices.length,
@@ -1560,12 +1574,13 @@ export class AnalyticsService {
    */
   async getSitesProfitabilitySummary(siteIds: string[]) {
     const ids = [...new Set(siteIds)];
-    const [bankRows, invoiceRows, lossRows, payrollRows, staffRows] = await Promise.all([
+    const [bankRows, invoiceRows, lossRows, payrollRows, staffRows, tdsRows] = await Promise.all([
       this.executeQuery(queries.getSitesBankFlowQuery(ids)),
       this.executeQuery(queries.getSitesInvoiceSummaryQuery(ids)),
       this.executeQuery(queries.getSitesAdvanceLossQuery(ids)),
       this.executeQuery(queries.getSitesPayrollSummaryQuery(ids)),
       this.executeQuery(queries.getSitesStaffMoneyQuery(ids)),
+      this.executeQuery(queries.getSitesTdsDepositedQuery(ids)),
     ]);
 
     const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1575,6 +1590,7 @@ export class AnalyticsService {
     const invoices = bySite(invoiceRows);
     const payroll = bySite(payrollRows);
     const losses = bySite(lossRows);
+    const tds = bySite(tdsRows);
     // Money given to site staff, per site.
     const staff = new Map<string, { expense: number; fuel: number }>();
     for (const row of staffRows) {
@@ -1600,6 +1616,16 @@ export class AnalyticsService {
           expenseGiven: staff.get(siteId)?.expense ?? 0,
           fuelGiven: staff.get(siteId)?.fuel ?? 0,
           salesGst: num(inv?.salesGst),
+          salesTaxable: num(inv?.salesTaxable),
+        });
+        const cash = computeProjectCash({
+          contractorCash: num(flow?.contractorCash),
+          vendorPaid: num(flow?.vendorPaid),
+          vendorRefunded: num(flow?.vendorRefunded),
+          tdsDeposited: num(tds.get(siteId)?.tdsDeposited),
+          salaryPaid: num(payroll.get(siteId)?.paid),
+          expenseGiven: staff.get(siteId)?.expense ?? 0,
+          fuelGiven: staff.get(siteId)?.fuel ?? 0,
         });
         return {
           siteId,
@@ -1607,8 +1633,15 @@ export class AnalyticsService {
           revenue: pnl.moneyIn.total,
           /** Costs + sales GST. */
           totalProjectCost: Math.round((pnl.costs.total + pnl.salesGst) * 100) / 100,
+          /** Position after all dues: money in − costs − sales GST. */
           netProfit: pnl.netProfit,
           profitMarginPercentage: pnl.profitMarginPercentage,
+          /** Our money in the project today (negative: more came in than went out). */
+          cashInvested: cash.invested,
+          /** Sales at taxable value + retained advances. */
+          invoiceRevenue: pnl.invoiceProfit.revenue,
+          invoiceProfit: pnl.invoiceProfit.profit,
+          invoiceProfitMarginPercentage: pnl.invoiceProfit.marginPercentage,
           salesInvoiceCount: parseInt(inv?.salesInvoiceCount ?? '0') || 0,
         };
       }),

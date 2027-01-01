@@ -40,11 +40,24 @@ const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
   AND (${bt}."bookPaymentId" IS NULL OR (${bp}."deletedAt" IS NULL AND ${bp}."approvalStatus" <> 'REJECTED'))`;
 
 /**
+ * SQL: the invoice a transfer is against (if any) counts in the P&L — approved and live, like every
+ * invoice figure of the P&L (getSiteInvoiceFinancialsQuery). Needs the joins `inv` (site_invoices
+ * on the transfer's or booking's invoice) and `ipo` (its purchase order).
+ */
+const transferInvoiceCountsSql = `
+  (inv.id IS NULL OR (inv."approvalStatus" = 'APPROVED' AND inv."deletedAt" IS NULL
+                      AND ipo.id IS NOT NULL AND ipo."deletedAt" IS NULL))`;
+
+/**
  * Bank money per site, as it is in the bank (GST included):
  *  - salesReceived   — received from the contractor (against invoices, GST receipts, anything but
  *                      contractor advances): money in of the P&L. A contractor advance and money
  *                      given back from it are left out — the advance counts as money in when an
- *                      invoice adjusts it or it is retained.
+ *                      invoice adjusts it or it is retained. Money against an invoice that is not
+ *                      approved yet (or deleted) is left out too, until the invoice counts: else
+ *                      the P&L would have its money without its GST and TDS.
+ *  - contractorCash  — everything received from the contractor less what we gave back: advances and
+ *                      money against unapproved invoices included (cash invested, not the P&L)
  *  - vendorPaid      — paid to vendors: invoice payments, GST releases and advances
  *                      (information: vendor bills vs bank; the P&L counts purchases at taxable value)
  *  - vendorRefunded  — vendor refunds received back
@@ -56,12 +69,18 @@ export const getSitesBankFlowQuery = (siteIds: string[]) => ({
       bt."siteId",
       COALESCE(SUM(bt."transferAmount") FILTER (
         WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL
-          AND ${transferSettlesSql('bt')}), 0)
+          AND ${transferInvoiceCountsSql} AND ${transferSettlesSql('bt')}), 0)
       - COALESCE(SUM(bt."transferAmount") FILTER (
         WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL
-          AND NOT ${transferSettlesSql('bt')}), 0)                               AS "salesReceived",
-      COUNT(*) FILTER (WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL)::int
-                                                                                 AS "receiptCount",
+          AND ${transferInvoiceCountsSql} AND NOT ${transferSettlesSql(
+    'bt',
+  )}), 0) AS "salesReceived",
+      COUNT(*) FILTER (
+        WHERE bt."partyType" = 'SALE' AND bt."advancePaymentId" IS NULL
+          AND ${transferInvoiceCountsSql})::int                                  AS "receiptCount",
+      COALESCE(SUM(CASE WHEN ${transferSettlesSql('bt')} THEN bt."transferAmount"
+                        ELSE -bt."transferAmount" END)
+        FILTER (WHERE bt."partyType" = 'SALE'), 0)                               AS "contractorCash",
       COALESCE(SUM(bt."transferAmount") FILTER (
         WHERE bt."partyType" = 'PURCHASE' AND ${transferSettlesSql('bt')}), 0)  AS "vendorPaid",
       COALESCE(SUM(bt."transferAmount") FILTER (
@@ -74,9 +93,29 @@ export const getSitesBankFlowQuery = (siteIds: string[]) => ({
       COUNT(*) FILTER (WHERE bt."partyType" = 'PURCHASE')::int                   AS "paymentCount"
     FROM bank_transfers bt
     LEFT JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+    LEFT JOIN site_invoices inv ON inv.id = COALESCE(bt."invoiceId", bp."invoiceId")
+    LEFT JOIN purchase_orders ipo ON ipo.id = inv."poId"
     WHERE bt."siteId" = ANY($1::uuid[])
       AND ${bankTransferCountsSql('bt', 'bp')}
     GROUP BY bt."siteId"
+  `,
+  params: [siteIds],
+});
+
+/**
+ * Vendor TDS we deposited with the government by challan, per site (reverted challans left out).
+ * Cash out of the project — the vendor was paid net of it.
+ */
+export const getSitesTdsDepositedQuery = (siteIds: string[]) => ({
+  query: `
+    SELECT tp."siteId", COALESCE(SUM(tp."netAmount"), 0)::numeric AS "tdsDeposited"
+      FROM tds_payments tp
+     WHERE tp."siteId" = ANY($1::uuid[])
+       AND tp."partyType" = 'PURCHASE'
+       AND tp."approvalStatus" = 'APPROVED'
+       AND tp."revertedAt" IS NULL
+       AND tp."deletedAt" IS NULL
+     GROUP BY tp."siteId"
   `,
   params: [siteIds],
 });
@@ -2016,138 +2055,110 @@ export const getSiteInvoiceFinancialsQuery = (siteId: string) => ({
 // ── Employee Cost (Payroll) ───────────────────────────────────────────────────
 
 /**
- * Pro-rated payroll per employee — includes allocatedAmount, workingDays, perDayCost.
- * Cost to the company per month: gross earnings − LOP + employer PF (deductions such as TDS / employee
- * PF are still the company's money, paid to the government instead of the employee).
- * workingDays = sum of pro-rated allocation days within each payroll month's window.
+ * CTE `site_payroll`: one row per payroll month and allocation, with the days on the site and the
+ * share of that month's company cost (gross after LOP + employer PF / ESIC; deductions such as TDS
+ * and employee PF are still the company's money, paid to the government).
+ *
+ *   share = cost × days on site ÷ days the payroll pays for
+ *
+ * The payroll of a month with a joining or exit covers only the employed days (kept in its
+ * calculation), so the share is taken over those days, not the whole month. Days on site come from
+ * the allocation: the site's end date is only planned, and a site cannot be closed while staff are
+ * allocated to it. `$1` is the site id array.
  */
+const buildSitePayrollCte = (
+  params: any[],
+  startDate?: string | null,
+  endDate?: string | null,
+): string => {
+  let fromLimit = '';
+  let toLimit = '';
+  if (startDate) {
+    params.push(startDate);
+    fromLimit = `, $${params.length}::date`;
+  } else {
+    fromLimit = ', s."startDate"';
+  }
+  if (endDate) {
+    params.push(endDate);
+    toLimit = `, $${params.length}::date`;
+  }
+  return `
+    site_payroll AS (
+      SELECT
+        sa."siteId",
+        p."userId",
+        p.status,
+        d.days,
+        (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0))
+          * d.days::numeric / (w.paid_to - w.paid_from + 1) AS cost
+      FROM payroll p
+      JOIN site_allocations sa ON sa."userId" = p."userId" AND sa."deletedAt" IS NULL
+      JOIN sites s ON s.id = sa."siteId" AND s."deletedAt" IS NULL
+      CROSS JOIN LATERAL (
+        SELECT
+          COALESCE((p.calculation->>'employedFrom')::date, make_date(p.year, p.month, 1)) AS paid_from,
+          COALESCE(
+            (p.calculation->>'employedTo')::date,
+            (make_date(p.year, p.month, 1) + INTERVAL '1 month - 1 day')::date
+          ) AS paid_to
+      ) w
+      CROSS JOIN LATERAL (
+        SELECT LEAST(w.paid_to, sa."deallocatedAt"${toLimit})
+               - GREATEST(w.paid_from, sa."allocatedAt"${fromLimit}) + 1 AS days
+      ) d
+      WHERE p."deletedAt" IS NULL
+        AND p.status IN ('PAID', 'APPROVED')
+        AND sa."siteId" = ANY($1::uuid[])
+        AND d.days > 0
+    )`;
+};
+
+/** Payroll cost per employee of a site, with their days on site (see buildSitePayrollCte). */
 export const getSitePayrollByEmployeeDetailQuery = (
   siteId: string,
   startDate?: string | null,
   endDate?: string | null,
 ) => {
-  const { params, siteDateFilterPayroll, payrollProrateLower, payrollProrateUpper } =
-    buildSiteProfitabilityDateFilters(siteId, startDate, endDate);
+  const params: any[] = [[siteId]];
+  const cte = buildSitePayrollCte(params, startDate, endDate);
   return {
     query: `
-      WITH site_info AS (
-        SELECT id, "startDate", "endDate"
-        FROM sites
-        WHERE id = $1 AND "deletedAt" IS NULL
-      )
+      WITH ${cte}
       SELECT
         COALESCE(
           NULLIF(TRIM(COALESCE(u."firstName",'') || ' ' || COALESCE(u."lastName",'')), ''),
           u."employeeId"::text
         )                        as "employeeName",
         u."employeeId"::text     as "employeeCode",
-        COALESCE(SUM(
-          (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0)) * (
-            GREATEST(0,
-              LEAST(
-                COALESCE(sa."deallocatedAt",
-                  (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date),
-                (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date,
-                ${payrollProrateUpper}
-              )
-              -
-              GREATEST(
-                sa."allocatedAt",
-                make_date(p.year, p.month, 1),
-                ${payrollProrateLower}
-              )
-              + 1
-            )::numeric
-            / EXTRACT(DAY FROM
-                (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')
-              )::numeric
-          )
-        ), 0)::numeric             as "allocatedAmount",
-        COALESCE(SUM(
-          GREATEST(0,
-            LEAST(
-              COALESCE(sa."deallocatedAt",
-                (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date),
-              (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date,
-              ${payrollProrateUpper}
-            )
-            -
-            GREATEST(
-              sa."allocatedAt",
-              make_date(p.year, p.month, 1),
-              ${payrollProrateLower}
-            )
-            + 1
-          )
-        ), 0)::int                 as "workingDays"
-      FROM payroll p
-      INNER JOIN site_allocations sa ON sa."userId" = p."userId"
-      INNER JOIN users u             ON u.id = p."userId" AND u."deletedAt" IS NULL
-      CROSS JOIN site_info
-      WHERE p."deletedAt" IS NULL
-        AND sa."siteId" = $1
-        AND sa."deletedAt" IS NULL
-        AND p.status IN ('PAID', 'APPROVED')
-        AND make_date(p.year, p.month, 1) <= COALESCE(sa."deallocatedAt", CURRENT_DATE)
-        AND (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date >= sa."allocatedAt"
-        ${siteDateFilterPayroll}
-      GROUP BY p."userId", u."firstName", u."lastName", u."employeeId"
+        SUM(sp.cost)::numeric    as "allocatedAmount",
+        SUM(sp.days)::int        as "workingDays"
+      FROM site_payroll sp
+      JOIN users u ON u.id = sp."userId"
+      GROUP BY u.id, u."firstName", u."lastName", u."employeeId"
       ORDER BY "allocatedAmount" DESC
     `,
     params,
   };
 };
 
-/**
- * Pro-rated payroll total for a site (all employees allocated to this site), at company cost
- * (gross earnings − LOP + employer PF).
- */
-export const getSitePayrollTotalCostQuery = (
-  siteId: string,
+/** Payroll cost per site: `total` (approved or paid) and `paid`, the part already paid out. */
+export const getSitesPayrollSummaryQuery = (
+  siteIds: string[],
   startDate?: string | null,
   endDate?: string | null,
 ) => {
-  const { params, siteDateFilterPayroll, payrollProrateLower, payrollProrateUpper } =
-    buildSiteProfitabilityDateFilters(siteId, startDate, endDate);
+  const params: any[] = [siteIds];
+  const cte = buildSitePayrollCte(params, startDate, endDate);
   return {
     query: `
-      WITH site_info AS (
-        SELECT id, "startDate", "endDate"
-        FROM sites
-        WHERE id = $1 AND "deletedAt" IS NULL
-      )
-      SELECT COALESCE(SUM(
-        (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0)) * (
-          GREATEST(0,
-            LEAST(
-              COALESCE(sa."deallocatedAt",
-                (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date),
-              (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date,
-              ${payrollProrateUpper}
-            )
-            -
-            GREATEST(
-              sa."allocatedAt",
-              make_date(p.year, p.month, 1),
-              ${payrollProrateLower}
-            )
-            + 1
-          )::numeric
-          / EXTRACT(DAY FROM
-              (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')
-            )::numeric
-        )
-      ), 0)::numeric as total
-      FROM payroll p
-      INNER JOIN site_allocations sa ON sa."userId" = p."userId"
-      CROSS JOIN site_info
-      WHERE p."deletedAt" IS NULL
-        AND sa."siteId" = $1
-        AND sa."deletedAt" IS NULL
-        AND p.status IN ('PAID', 'APPROVED')
-        AND make_date(p.year, p.month, 1) <= COALESCE(sa."deallocatedAt", CURRENT_DATE)
-        AND (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date >= sa."allocatedAt"
-        ${siteDateFilterPayroll}
+      WITH ${cte}
+      SELECT
+        "siteId",
+        SUM(cost)::numeric                                        as total,
+        COALESCE(SUM(cost) FILTER (WHERE status = 'PAID'), 0)::numeric as paid
+      FROM site_payroll
+      GROUP BY "siteId"
     `,
     params,
   };
@@ -2236,6 +2247,8 @@ export const getOpExpenseByCategoryQuery = (
 //  - Spent: approved expense debits (payroll items and asset recovery left out) and approved fuel
 //    fills — shown as information, with what is still with the employee.
 // A row belongs to a site when tagged to it, or when the employee was allocated there on its date.
+// Money given after the employee left their last site belongs to no allocation: it counts on that
+// site up to what the site still owed them (spent − given); anything above it is not its cost.
 
 const expenseGivenSql = (e: string) =>
   `(${e}."transactionType" = 'credit' AND LOWER(COALESCE(${e}.category, '')) = 'settlement')`;
@@ -2256,6 +2269,24 @@ const onSiteSql = (row: string, dateCol: string, site: string) => `
   )`;
 
 /**
+ * The row's employee was on no site on its date, and `site` is the one they left last before it.
+ */
+const lastSiteLeftSql = (row: string, dateCol: string, site: string) => `
+  ${site} = (
+    SELECT CASE WHEN la."deallocatedAt" < ${row}."${dateCol}"::date THEN la."siteId" END
+    FROM site_allocations la
+    WHERE la."userId" = ${row}."userId"
+      AND la."deletedAt" IS NULL
+      AND la."allocatedAt" <= ${row}."${dateCol}"::date
+    ORDER BY la."deallocatedAt" DESC NULLS FIRST, la."allocatedAt" DESC
+    LIMIT 1
+  )`;
+
+/** SQL: money given on site plus later money given, up to what the site still owed them. */
+const givenWithLateSql = (row: string) =>
+  `(${row}.given + LEAST(${row}.late_given, GREATEST(${row}.spent - ${row}.given, 0)))`;
+
+/**
  * Per site and employee: expense / fuel money given and spent. Dates (optional) filter on the
  * expense date / fill date.
  */
@@ -2273,8 +2304,9 @@ export const getSitesStaffMoneyQuery = (
         SELECT
           s.id as site_id,
           e."userId",
-          SUM(CASE WHEN ${expenseGivenSql('e')} THEN e.amount ELSE 0 END) as given,
-          SUM(CASE WHEN ${EXPENSE_SPENT_SQL} THEN e.amount ELSE 0 END) as spent
+          COALESCE(SUM(e.amount) FILTER (WHERE m.on_site AND ${expenseGivenSql('e')}), 0) as given,
+          COALESCE(SUM(e.amount) FILTER (WHERE NOT m.on_site), 0) as late_given,
+          COALESCE(SUM(e.amount) FILTER (WHERE m.on_site AND ${EXPENSE_SPENT_SQL}), 0) as spent
         FROM unnest($1::uuid[]) AS s(id)
         JOIN expenses e
           ON e."deletedAt" IS NULL
@@ -2282,22 +2314,40 @@ export const getSitesStaffMoneyQuery = (
          AND e."isActive" = true
          AND (${expenseGivenSql('e')} OR ${EXPENSE_SPENT_SQL})
          ${expenseDateFilter}
-         AND (e."siteId" = s.id OR ${onSiteSql('e', 'expenseDate', 's.id')})
+        CROSS JOIN LATERAL (
+          SELECT (COALESCE(e."siteId" = s.id, false) OR ${onSiteSql(
+            'e',
+            'expenseDate',
+            's.id',
+          )}) as on_site
+        ) m
+        WHERE m.on_site
+           OR (e."siteId" IS NULL AND ${expenseGivenSql('e')}
+               AND ${lastSiteLeftSql('e', 'expenseDate', 's.id')})
         GROUP BY s.id, e."userId"
       ),
       fuel AS (
         SELECT
           s.id as site_id,
           fe."userId",
-          SUM(CASE WHEN ${fuelGivenSql('fe')} THEN fe."fuelAmount" ELSE 0 END) as given,
-          SUM(CASE WHEN ${fuelSpentSql('fe')} THEN fe."fuelAmount" ELSE 0 END) as spent
+          COALESCE(SUM(fe."fuelAmount") FILTER (WHERE m.on_site AND ${fuelGivenSql(
+            'fe',
+          )}), 0) as given,
+          COALESCE(SUM(fe."fuelAmount") FILTER (WHERE NOT m.on_site), 0) as late_given,
+          COALESCE(SUM(fe."fuelAmount") FILTER (WHERE m.on_site AND ${fuelSpentSql(
+            'fe',
+          )}), 0) as spent
         FROM unnest($1::uuid[]) AS s(id)
         JOIN fuel_expenses fe
           ON fe."deletedAt" IS NULL
          AND fe."approvalStatus" = 'approved'
          AND fe."isActive" = true
          ${fuelDateFilter}
-         AND ${onSiteSql('fe', 'fillDate', 's.id')}
+        CROSS JOIN LATERAL (
+          SELECT ${onSiteSql('fe', 'fillDate', 's.id')} as on_site
+        ) m
+        WHERE m.on_site
+           OR (fe."transactionType" = 'credit' AND ${lastSiteLeftSql('fe', 'fillDate', 's.id')})
         GROUP BY s.id, fe."userId"
       )
       SELECT
@@ -2307,15 +2357,18 @@ export const getSitesStaffMoneyQuery = (
           u."employeeId"::text
         )                                                  as "employeeName",
         u."employeeId"::text                               as "employeeCode",
-        COALESCE(exp.given, 0)::numeric                    as "expenseGiven",
+        COALESCE(${givenWithLateSql('exp')}, 0)::numeric   as "expenseGiven",
         COALESCE(exp.spent, 0)::numeric                    as "expenseSpent",
-        COALESCE(fuel.given, 0)::numeric                   as "fuelGiven",
+        COALESCE(${givenWithLateSql('fuel')}, 0)::numeric  as "fuelGiven",
         COALESCE(fuel.spent, 0)::numeric                   as "fuelSpent"
       FROM exp
       FULL JOIN fuel ON fuel.site_id = exp.site_id AND fuel."userId" = exp."userId"
       JOIN users u ON u.id = COALESCE(exp."userId", fuel."userId")
+      -- Leave out someone whose only money came later and was not owed by the site.
+      WHERE COALESCE(${givenWithLateSql('exp')}, 0) <> 0 OR COALESCE(exp.spent, 0) <> 0
+         OR COALESCE(${givenWithLateSql('fuel')}, 0) <> 0 OR COALESCE(fuel.spent, 0) <> 0
       ORDER BY
-        COALESCE(exp.given, 0) + COALESCE(fuel.given, 0) DESC,
+        COALESCE(${givenWithLateSql('exp')}, 0) + COALESCE(${givenWithLateSql('fuel')}, 0) DESC,
         COALESCE(exp.spent, 0) + COALESCE(fuel.spent, 0) DESC
     `,
     params,
@@ -2424,6 +2477,8 @@ export const getSitesInvoiceSummaryQuery = (siteIds: string[]) => ({
       COUNT(*) FILTER (WHERE i."partyType" = 'SALE')::int as "salesInvoiceCount",
       COALESCE(SUM(i."gstAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesGst",
       COALESCE(SUM(i."tdsAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric as "salesTds",
+      COALESCE(SUM(i."taxableAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric
+        as "salesTaxable",
       COALESCE(SUM(i."advanceSettledAmount") FILTER (WHERE i."partyType" = 'SALE'), 0)::numeric
         as "salesAdvanceAdjusted",
       COALESCE(SUM(i."taxableAmount") FILTER (WHERE i."partyType" = 'PURCHASE'), 0)::numeric
@@ -2457,45 +2512,6 @@ export const getSitesAdvanceLossQuery = (siteIds: string[]) => ({
        AND l."deletedAt" IS NULL
        AND l."approvalStatus" = 'APPROVED'
      GROUP BY l."siteId"
-  `,
-  params: [siteIds],
-});
-
-/** Payroll at company cost (gross − LOP + employer PF), pro-rated to allocation and site dates. */
-export const getSitesPayrollSummaryQuery = (siteIds: string[]) => ({
-  query: `
-    SELECT
-      sa."siteId",
-      COALESCE(SUM(
-        (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0)) * (
-          GREATEST(0,
-            LEAST(
-              COALESCE(sa."deallocatedAt",
-                (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date),
-              (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date,
-              COALESCE(s."endDate", CURRENT_DATE)
-            )
-            -
-            GREATEST(sa."allocatedAt", make_date(p.year, p.month, 1), s."startDate")
-            + 1
-          )::numeric
-          / EXTRACT(DAY FROM
-              (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')
-            )::numeric
-        )
-      ), 0)::numeric as total
-    FROM payroll p
-    JOIN site_allocations sa ON sa."userId" = p."userId"
-    JOIN sites s ON s.id = sa."siteId" AND s."deletedAt" IS NULL
-    WHERE p."deletedAt" IS NULL
-      AND sa."siteId" = ANY($1::uuid[])
-      AND sa."deletedAt" IS NULL
-      AND p.status IN ('PAID', 'APPROVED')
-      AND make_date(p.year, p.month, 1) <= COALESCE(sa."deallocatedAt", CURRENT_DATE)
-      AND (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date >= sa."allocatedAt"
-      AND make_date(p.year, p.month, 1) <= COALESCE(s."endDate", CURRENT_DATE)
-      AND (DATE_TRUNC('month', make_date(p.year, p.month, 1)) + INTERVAL '1 month - 1 day')::date >= s."startDate"
-    GROUP BY sa."siteId"
   `,
   params: [siteIds],
 });
