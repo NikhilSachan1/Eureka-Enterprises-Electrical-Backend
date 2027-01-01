@@ -34,6 +34,7 @@ import {
   AnalyticsPeriod,
 } from './constants/analytics.constants';
 import * as queries from './queries/analytics.queries';
+import { buildCashEntries } from './cash-entries.helper';
 import { computeProjectCash, computeProjectPnl } from './project-pnl.helper';
 import { UtilityService } from 'src/utils/utility/utility.service';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
@@ -1188,6 +1189,9 @@ export class AnalyticsService {
         bankFlowResult,
         staffMoneyResult,
         tdsDepositedResult,
+        bankEntriesResult,
+        salaryEntriesResult,
+        staffEntriesResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
@@ -1206,6 +1210,9 @@ export class AnalyticsService {
         this.executeQuery(queries.getSitesBankFlowQuery([siteId])),
         this.executeQuery(queries.getSitesStaffMoneyQuery([siteId], startDate, endDate)),
         this.executeQuery(queries.getSitesTdsDepositedQuery([siteId])),
+        this.executeQuery(queries.getSiteBankEntriesQuery(siteId)),
+        this.executeQuery(queries.getSiteSalaryEntriesQuery(siteId, startDate, endDate)),
+        this.executeQuery(queries.getSiteStaffEntriesQuery(siteId, startDate, endDate)),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1396,6 +1403,17 @@ export class AnalyticsService {
         expenseGiven,
         fuelGiven,
       });
+      const cashEntries = buildCashEntries({
+        bankRows: bankEntriesResult,
+        salaryRows: salaryEntriesResult,
+        staffRows: staffEntriesResult,
+        staffGiven: staffMoneyResult.map((r: any) => ({
+          userId: r.userId,
+          expenseGiven: num(r.expenseGiven),
+          fuelGiven: num(r.fuelGiven),
+        })),
+        salaryPaid: cash.cashOut.salaryPaid,
+      });
 
       return {
         metaSummary: {
@@ -1501,6 +1519,9 @@ export class AnalyticsService {
             outstandingPayableAmount: sum(purchaseInvoices, 'outstandingAmount'),
           },
         },
+
+        /** Every payment behind profitabilitySummary.cash, oldest first. */
+        cashEntries,
 
         profitabilitySummary: {
           /** Money in − costs − sales GST: see computeProjectPnl. */

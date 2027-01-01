@@ -33,11 +33,25 @@ const EXCLUDED_EXPENSE_CATEGORIES_SQL = `
 //
 // The P&L formula itself is in project-pnl.helper.ts. These queries give the bank side of it.
 
+/** SQL: an employee's full name, or their code when the name is empty. */
+const employeeNameSql = (u = 'u'): string => `
+  COALESCE(
+    NULLIF(TRIM(COALESCE(${u}."firstName",'') || ' ' || COALESCE(${u}."lastName",'')), ''),
+    ${u}."employeeId"::text
+  )`;
+
 /** SQL: the bank transfer (and its booking, if any) is live — not deleted or rejected. */
 const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
   ${bt}."deletedAt" IS NULL
   AND ${bt}."approvalStatus" <> 'REJECTED'
   AND (${bt}."bookPaymentId" IS NULL OR (${bp}."deletedAt" IS NULL AND ${bp}."approvalStatus" <> 'REJECTED'))`;
+
+/** SQL: the TDS challan is a live deposit of vendor TDS (reverted challans left out). */
+const tdsDepositedCountsSql = (tp = 'tp'): string => `
+  ${tp}."partyType" = 'PURCHASE'
+  AND ${tp}."approvalStatus" = 'APPROVED'
+  AND ${tp}."revertedAt" IS NULL
+  AND ${tp}."deletedAt" IS NULL`;
 
 /**
  * SQL: the invoice a transfer is against (if any) counts in the P&L — approved and live, like every
@@ -111,13 +125,54 @@ export const getSitesTdsDepositedQuery = (siteIds: string[]) => ({
     SELECT tp."siteId", COALESCE(SUM(tp."netAmount"), 0)::numeric AS "tdsDeposited"
       FROM tds_payments tp
      WHERE tp."siteId" = ANY($1::uuid[])
-       AND tp."partyType" = 'PURCHASE'
-       AND tp."approvalStatus" = 'APPROVED'
-       AND tp."revertedAt" IS NULL
-       AND tp."deletedAt" IS NULL
+       AND ${tdsDepositedCountsSql('tp')}
      GROUP BY tp."siteId"
   `,
   params: [siteIds],
+});
+
+/**
+ * Every bank transfer and TDS challan behind a site's cash figures, one row each: the same rows
+ * getSitesBankFlowQuery (contractorCash, vendorPaid, vendorRefunded) and getSitesTdsDepositedQuery
+ * add up.
+ */
+export const getSiteBankEntriesQuery = (siteId: string) => ({
+  query: `
+    SELECT
+      CASE WHEN bt."partyType" = 'SALE' THEN 'CONTRACTOR' ELSE 'VENDOR' END AS kind,
+      CASE WHEN bt."direction" = 'RECEIVED' THEN 'IN' ELSE 'OUT' END         AS direction,
+      to_char(bt."transferDate", 'YYYY-MM-DD')                               AS date,
+      bt."transferAmount"                                                    AS amount,
+      COALESCE(${partyNameSql('c')}, ${partyNameSql(
+    'v',
+  )})                                              AS "partyName",
+      inv."invoiceNumber",
+      ap."advanceNumber",
+      (bt."paymentType" = 'GST')                                             AS "isGst",
+      bt."utrNumber",
+      NULL::text                                                             AS period
+    FROM bank_transfers bt
+    LEFT JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+    LEFT JOIN site_invoices inv ON inv.id = COALESCE(bt."invoiceId", bp."invoiceId")
+    LEFT JOIN advance_payments ap ON ap.id = COALESCE(bt."advancePaymentId", bp."advancePaymentId")
+    LEFT JOIN contractors c ON c.id = bt."contractorId"
+    LEFT JOIN vendors v ON v.id = bt."vendorId"
+    WHERE bt."siteId" = $1
+      AND bt."partyType" IN ('SALE', 'PURCHASE')
+      AND ${bankTransferCountsSql('bt', 'bp')}
+    UNION ALL
+    SELECT
+      'TDS', 'OUT', to_char(tp."paymentDate", 'YYYY-MM-DD'), tp."netAmount",
+      COALESCE(${partyNameSql('c')}, ${partyNameSql(
+    'v',
+  )}), NULL, NULL, false, tp."utrNumber", tp."paymentMonth"
+    FROM tds_payments tp
+    LEFT JOIN contractors c ON c.id = tp."contractorId"
+    LEFT JOIN vendors v ON v.id = tp."vendorId"
+    WHERE tp."siteId" = $1
+      AND ${tdsDepositedCountsSql('tp')}
+  `,
+  params: [siteId],
 });
 
 // ==================== EXECUTIVE DASHBOARD QUERIES ====================
@@ -2089,6 +2144,9 @@ const buildSitePayrollCte = (
         sa."siteId",
         p."userId",
         p.status,
+        p.month,
+        p.year,
+        COALESCE(p."paidOn"::date, p."paidAt"::date) AS paid_on,
         d.days,
         (p."grossEarnings" + COALESCE(p."employerPf", 0) + COALESCE(p."employerEsic", 0))
           * d.days::numeric / (w.paid_to - w.paid_from + 1) AS cost
@@ -2112,6 +2170,32 @@ const buildSitePayrollCte = (
         AND sa."siteId" = ANY($1::uuid[])
         AND d.days > 0
     )`;
+};
+
+/** Salary paid, one row per employee and payroll month: what `paid` of getSitesPayrollSummaryQuery adds up. */
+export const getSiteSalaryEntriesQuery = (
+  siteId: string,
+  startDate?: string | null,
+  endDate?: string | null,
+) => {
+  const params: any[] = [[siteId]];
+  const cte = buildSitePayrollCte(params, startDate, endDate);
+  return {
+    query: `
+      WITH ${cte}
+      SELECT
+        to_char(MAX(sp.paid_on), 'YYYY-MM-DD')                                  as date,
+        ${employeeNameSql('u')}                                                 as "partyName",
+        sp.year || '-' || LPAD(sp.month::text, 2, '0')                          as period,
+        SUM(sp.days)::int                                                       as days,
+        SUM(sp.cost)::numeric                                                   as amount
+      FROM site_payroll sp
+      JOIN users u ON u.id = sp."userId"
+      WHERE sp.status = 'PAID'
+      GROUP BY u.id, u."firstName", u."lastName", u."employeeId", sp.year, sp.month
+    `,
+    params,
+  };
 };
 
 /** Payroll cost per employee of a site, with their days on site (see buildSitePayrollCte). */
@@ -2356,6 +2440,7 @@ export const getSitesStaffMoneyQuery = (
           NULLIF(TRIM(COALESCE(u."firstName",'') || ' ' || COALESCE(u."lastName",'')), ''),
           u."employeeId"::text
         )                                                  as "employeeName",
+        u.id                                               as "userId",
         u."employeeId"::text                               as "employeeCode",
         COALESCE(${givenWithLateSql('exp')}, 0)::numeric   as "expenseGiven",
         COALESCE(exp.spent, 0)::numeric                    as "expenseSpent",
@@ -2698,6 +2783,63 @@ export const getSiteTimelineQuery = (
       ${whereClause}
       ORDER BY event_date DESC, event_time DESC
       LIMIT $2
+    `,
+    params,
+  };
+};
+
+/**
+ * Money given to site staff, one row per payment: the rows behind `expenseGiven` / `fuelGiven` of
+ * getSitesStaffMoneyQuery. `onSite` false = given after they left their last site, this one; it
+ * counts only up to what the site owed them (see buildCashEntries).
+ */
+export const getSiteStaffEntriesQuery = (
+  siteId: string,
+  startDate?: string | null,
+  endDate?: string | null,
+) => {
+  const params: any[] = [siteId];
+  const expenseDateFilter = buildExpenseDateFilter(params, startDate, endDate);
+  const fuelDateFilter = buildFuelDateFilter(params, startDate, endDate);
+  return {
+    query: `
+      SELECT g.*, ${employeeNameSql('u')} as "partyName"
+      FROM (
+        SELECT
+          'EXPENSE' as kind, e."userId", to_char(e."expenseDate", 'YYYY-MM-DD') as date,
+          e.amount::numeric as amount, e."transactionId" as "utrNumber", e."paymentMode", m.on_site as "onSite"
+        FROM expenses e
+        CROSS JOIN LATERAL (
+          SELECT (COALESCE(e."siteId" = $1::uuid, false)
+                  OR ${onSiteSql('e', 'expenseDate', '$1::uuid')}) as on_site
+        ) m
+        WHERE e."deletedAt" IS NULL
+          AND e."approvalStatus" = 'approved'
+          AND e."isActive" = true
+          AND ${expenseGivenSql('e')}
+          ${expenseDateFilter}
+          AND (m.on_site OR (e."siteId" IS NULL AND ${lastSiteLeftSql(
+            'e',
+            'expenseDate',
+            '$1::uuid',
+          )}))
+        UNION ALL
+        SELECT
+          'FUEL', fe."userId", to_char(fe."fillDate", 'YYYY-MM-DD'),
+          fe."fuelAmount"::numeric, fe."transactionId", fe."paymentMode", m.on_site
+        FROM fuel_expenses fe
+        CROSS JOIN LATERAL (
+          SELECT ${onSiteSql('fe', 'fillDate', '$1::uuid')} as on_site
+        ) m
+        WHERE fe."deletedAt" IS NULL
+          AND fe."approvalStatus" = 'approved'
+          AND fe."isActive" = true
+          ${fuelDateFilter}
+          AND ((m.on_site AND ${fuelGivenSql('fe')})
+               OR (NOT m.on_site AND fe."transactionType" = 'credit'
+                   AND ${lastSiteLeftSql('fe', 'fillDate', '$1::uuid')}))
+      ) g
+      JOIN users u ON u.id = g."userId"
     `,
     params,
   };
