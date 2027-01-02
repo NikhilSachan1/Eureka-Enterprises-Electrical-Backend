@@ -730,8 +730,18 @@ export class DocumentStatusService {
               CASE WHEN a."partyType" = 'SALE' THEN COALESCE(rc.total, 0)
                    ELSE COALESCE(bk.paid, 0) END AS "paidAmount",
               COALESCE(bk."lastPaidAt", rc."lastPaidAt") AS "lastPaidAt",
-              COALESCE(bk."utrNumber", rc."utrNumber") AS "utrNumber"
+              COALESCE(bk."utrNumber", rc."utrNumber") AS "utrNumber",
+              pl.id AS "pendingLossId", pl.amount AS "pendingLossAmount"
          FROM advance_payments a
+         -- Loss (vendor) / retained (contractor) waiting for approval: one at a time per advance.
+         LEFT JOIN LATERAL (
+           SELECT l.id, l.amount
+             FROM advance_losses l
+            WHERE l."advancePaymentId" = a.id AND l."deletedAt" IS NULL
+              AND l."approvalStatus" = 'PENDING'
+            ORDER BY l."createdAt" ASC
+            LIMIT 1
+         ) pl ON true
          LEFT JOIN LATERAL (
            SELECT SUM(b."paymentTotalAmount") AS booked,
                   SUM(b."paymentTotalAmount") FILTER (WHERE b."hasTransfer" = true) AS paid,
@@ -1001,6 +1011,12 @@ export class DocumentStatusService {
         paidAmount: num(a.paidAmount),
         lastPaidAt: a.lastPaidAt ?? null,
         utrNumber: a.utrNumber ?? null,
+        pendingLoss: a.pendingLossId
+          ? {
+              id: a.pendingLossId,
+              amount: num(a.pendingLossAmount),
+            }
+          : null,
       }));
       const outstanding = advances.filter((a) => a.status === 'APPROVED' && a.unsettled > 0);
       counts.advance = {
