@@ -550,14 +550,15 @@ export class InvoiceLedgerService {
   ) {
     const invoice = ['i."deletedAt" IS NULL', `i."partyType" = ${bind(partyType)}`];
     invoice.push(`i."approvalStatus" <> ${bind(FinancialApprovalStatus.REJECTED)}`);
-    // Advances are paid only to vendors; the contractor side has none.
+    // Advances on the account's own side: paid to vendors (PURCHASE) or received from contractors
+    // (SALE).
     const advance = [
       'a."deletedAt" IS NULL',
-      // A fixed constant, not bound: the statement uses no advance condition, and an unused bound
-      // parameter would fail ("could not determine data type").
+      // Fixed constants, not bound: the statement uses no other advance condition, and an unused
+      // bound parameter would fail ("could not determine data type").
       `a."approvalStatus" = '${FinancialApprovalStatus.APPROVED}'`,
+      `a."partyType" = '${partyType === PartyType.SALE ? PartyType.SALE : PartyType.PURCHASE}'`,
     ];
-    if (partyType !== PartyType.PURCHASE) advance.push('FALSE');
     const transfer = [
       'bt."deletedAt" IS NULL',
       `bt."partyType" = ${bind(partyType)}`,
@@ -579,6 +580,7 @@ export class InvoiceLedgerService {
       const parties = bind(query.contractorId);
       invoice.push(`i."contractorId" = ANY(${parties}::uuid[])`);
       transfer.push(`bt."contractorId" = ANY(${parties}::uuid[])`);
+      advance.push(`a."contractorId" = ANY(${parties}::uuid[])`);
     }
     if (partyType === PartyType.PURCHASE && query.vendorId?.length) {
       const parties = bind(query.vendorId);

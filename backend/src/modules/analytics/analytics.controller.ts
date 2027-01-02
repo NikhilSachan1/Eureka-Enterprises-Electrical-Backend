@@ -15,6 +15,7 @@ import {
   GetSiteHealthDto,
   GetSiteTimelineDto,
   GetSitesProfitabilitySummaryDto,
+  GetCompanyProfitabilityDto,
 } from './dto';
 
 // Constants
@@ -80,6 +81,21 @@ export class AnalyticsController {
   })
   async getSitesProfitabilitySummary(@Query() dto: GetSitesProfitabilitySummaryDto) {
     return await this.analyticsService.getSitesProfitabilitySummary(dto.siteId);
+  }
+
+  /**
+   * Company P&L: every project and what is on no project, by day.
+   * Must be declared BEFORE the generic `profitability` route.
+   */
+  @RequiredAnyPermission('project.company-profitability')
+  @Get('profitability/company')
+  @ApiOperation({
+    summary: 'Company P&L by project and day',
+    description:
+      'Returns the figures of the project P&L (bills, costs, money in and out, still to receive and pay) for each project and day, plus salary and staff money on no project (siteId null). Bills and costs are on their own date (salary on the last day of its month), money on the day it moved. Accepts fromMonth / toMonth (YYYY-MM, both included).',
+  })
+  async getCompanyProfitability(@Query() dto: GetCompanyProfitabilityDto) {
+    return await this.analyticsService.getCompanyProfitability(dto);
   }
 
   @RequiredAnyPermission('project.profitability')

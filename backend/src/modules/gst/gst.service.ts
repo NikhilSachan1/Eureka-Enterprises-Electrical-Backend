@@ -24,10 +24,15 @@ import { GstSettlementFilter } from './dto/get-gst-register.dto';
 import { GST_ERRORS, GST_RESPONSES } from './constants/gst.constants';
 import { GST_QUERIES } from './queries/gst.queries';
 import { PartyType, getFinancialYear } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { BookPaymentService } from 'src/modules/book-payments/book-payment.service';
 import { BankTransferService } from 'src/modules/bank-transfers/bank-transfer.service';
 import { buildAuditTrail } from 'src/utils/audit-trail/audit-trail.util';
+import {
+  buildListOrder,
+  REGISTER_INVOICE_SORT_FIELDS,
+} from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /** Relations that show how an entry's held GST was settled. */
 const GST_SETTLEMENT_RELATIONS = [
@@ -97,6 +102,7 @@ export class GstService {
       settlementStatus,
       dateFrom,
       dateTo,
+      search,
       sortField = DefaultPaginationValues.SORT_FIELD,
       sortOrder = DefaultPaginationValues.SORT_ORDER,
       page = DefaultPaginationValues.PAGE,
@@ -122,12 +128,15 @@ export class GstService {
     if (dateFrom && dateTo) base.invoice = { invoiceDate: Between(dateFrom, dateTo) };
     else if (dateFrom) base.invoice = { invoiceDate: MoreThanOrEqual(dateFrom) };
     else if (dateTo) base.invoice = { invoiceDate: LessThanOrEqual(dateTo) };
-    const where = this.withSettlementFilter(base, settlementStatus);
+    // The list's own search: the invoice number.
+    const where = withListSearch(this.withSettlementFilter(base, settlementStatus), search, [
+      ['invoice', 'invoiceNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.gstRepository.findAllRegisterEntries({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder, REGISTER_INVOICE_SORT_FIELDS),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [

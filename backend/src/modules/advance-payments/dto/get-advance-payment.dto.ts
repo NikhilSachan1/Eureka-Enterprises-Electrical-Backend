@@ -2,7 +2,10 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsArray, IsDateString, IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
 import { BaseGetDto } from 'src/utils/base-dto/base-get-dto';
-import { FinancialApprovalStatus } from 'src/modules/common/financials/financial.constants';
+import {
+  FinancialApprovalStatus,
+  PartyType,
+} from 'src/modules/common/financials/financial.constants';
 
 /**
  * A query string carries `?siteId=<id>` as a bare string and `?siteId=<a>&siteId=<b>` as an array,
@@ -21,6 +24,21 @@ export class GetAdvancePaymentDto extends BaseGetDto {
   @IsArray()
   @IsUUID('4', { each: true })
   siteId?: string[];
+
+  @ApiPropertyOptional({
+    enum: PartyType,
+    description: 'PURCHASE = vendor advances, SALE = contractor advances',
+  })
+  @IsOptional()
+  @IsEnum(PartyType)
+  partyType?: PartyType;
+
+  @ApiPropertyOptional({ description: 'Filter by one or more contractors', type: [String] })
+  @Transform(({ value }) => toArray(value))
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  contractorId?: string[];
 
   @ApiPropertyOptional({ description: 'Filter by one or more vendors', type: [String] })
   @Transform(({ value }) => toArray(value))
@@ -60,7 +78,10 @@ export class GetAdvancePaymentDto extends BaseGetDto {
   @IsDateString()
   dateTo?: string;
 
-  @ApiPropertyOptional({ description: 'Search advance number / vendor advance number / remarks' })
+  @ApiPropertyOptional({
+    description:
+      'Search advance number / vendor advance number / remarks / PO number, or the exact amount',
+  })
   @IsOptional()
   @IsString()
   search?: string;

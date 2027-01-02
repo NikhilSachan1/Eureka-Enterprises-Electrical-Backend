@@ -141,12 +141,13 @@ export class DocumentStatusService {
         GROUP BY bp."siteId"
       ),
 
-      -- ── Advances awaiting an invoice (PURCHASE only by definition) ───────
+      -- ── Advances awaiting an invoice, per side (vendor paid / contractor received) ──
       -- Both a count and the rupee exposure, because "3 advances outstanding" means little
       -- without knowing whether that is ₹3,000 or ₹3,00,000.
       advance_agg AS (
         SELECT
           ap."siteId",
+          ap."partyType",
           COUNT(ap.id)                        AS unsettled_count,
           COALESCE(SUM(ap.amount - ap."settledAmount"), 0) AS unsettled_amount
         FROM advance_payments ap
@@ -154,7 +155,7 @@ export class DocumentStatusService {
           AND ap."deletedAt" IS NULL
           AND ap."approvalStatus" = 'APPROVED'
           AND ap.amount > ap."settledAmount"
-        GROUP BY ap."siteId"
+        GROUP BY ap."siteId", ap."partyType"
       ),
 
       -- ── Bank Transfers SALE — applicable = approved invoices ─────────────
@@ -250,7 +251,11 @@ export class DocumentStatusService {
 
         -- ── PURCHASE Advances awaiting an invoice ─────────────────────────────
         COALESCE(padv.unsettled_count,  0) AS "advance_unsettled_count",
-        COALESCE(padv.unsettled_amount, 0) AS "advance_unsettled_amount"
+        COALESCE(padv.unsettled_amount, 0) AS "advance_unsettled_amount",
+
+        -- ── SALE Advances awaiting an invoice ─────────────────────────────────
+        COALESCE(sadv.unsettled_count,  0) AS "sale_advance_unsettled_count",
+        COALESCE(sadv.unsettled_amount, 0) AS "sale_advance_unsettled_amount"
 
       FROM sites s
       CROSS JOIN site_count sc
@@ -260,6 +265,7 @@ export class DocumentStatusService {
       LEFT JOIN jmc_agg     sjmc ON sjmc."siteId" = s.id AND sjmc."partyType" = 'SALE'
       LEFT JOIN invoice_agg sinv ON sinv."siteId" = s.id AND sinv."partyType" = 'SALE'
       LEFT JOIN sale_bt_agg sbt  ON sbt."siteId"  = s.id
+      LEFT JOIN advance_agg sadv ON sadv."siteId" = s.id AND sadv."partyType" = 'SALE'
       -- PURCHASE
       LEFT JOIN po_agg           ppo  ON ppo."siteId"  = s.id AND ppo."partyType"  = 'PURCHASE'
       LEFT JOIN jmc_agg          pjmc ON pjmc."siteId" = s.id AND pjmc."partyType" = 'PURCHASE'
@@ -267,7 +273,7 @@ export class DocumentStatusService {
       LEFT JOIN invoice_agg      pinv ON pinv."siteId" = s.id AND pinv."partyType" = 'PURCHASE'
       LEFT JOIN book_payment_agg pbp  ON pbp."siteId"  = s.id
       LEFT JOIN purchase_bt_agg  pbt  ON pbt."siteId"  = s.id
-      LEFT JOIN advance_agg      padv ON padv."siteId" = s.id
+      LEFT JOIN advance_agg      padv ON padv."siteId" = s.id AND padv."partyType" = 'PURCHASE'
 
       WHERE s.id = ANY($1)
         ${companyFilter}
@@ -343,6 +349,11 @@ export class DocumentStatusService {
                 partial: Number(r.sale_bt_partial),
                 notStarted: Number(r.sale_bt_not_started),
               },
+              // Contractor advances received ahead of our invoices, not settled yet.
+              advance: {
+                unsettledCount: Number(r.sale_advance_unsettled_count),
+                unsettledAmount: Number(r.sale_advance_unsettled_amount),
+              },
             }
           : null,
 
@@ -382,7 +393,7 @@ export class DocumentStatusService {
                 done: Number(r.purchase_bt_done),
                 notStarted: Number(r.purchase_bt_not_started),
               },
-              // Advances exist only on the purchase side, so they live in this block.
+              // Vendor advances paid ahead of their invoices, not settled yet.
               advance: {
                 unsettledCount: Number(r.advance_unsettled_count),
                 unsettledAmount: Number(r.advance_unsettled_amount),
@@ -435,10 +446,8 @@ export class DocumentStatusService {
 
     // partyType filter
     if (partyType) {
-      extraFilters.push(`j."partyType" = $${paramIdx}`);
-      // An advance is always PURCHASE, so filtering for SALE must drop the branch entirely
-      // rather than compare a constant column.
-      advanceFilters.push(`'PURCHASE' = $${paramIdx}`);
+      extraFilters.push(`j."partyType" = ${paramIdx}`);
+      advanceFilters.push(`ap."partyType" = ${paramIdx}`);
       params.push(partyType);
       paramIdx++;
     }
@@ -709,21 +718,39 @@ export class DocumentStatusService {
 
     // 5b) Advances of these POs — a sibling of the JMC subtree, not part of it. An advance exists
     // precisely because no JMC was raised, so it hangs directly off the PO.
-    // Booked / paid come off the advance's own book payments (created on approval).
+    // Vendor advance: booked / paid come off its own book payments (created on approval).
+    // Contractor advance: no booking — what came in is its receipts, so booked = paid = received.
     const advanceRows: any[] = await this.dataSource.query(
-      `SELECT a.id, a."poId", a."advanceNumber", a."advanceDate", a.amount, a."settledAmount",
-              a."recoveredAmount",
+      `SELECT a.id, a."poId", a."partyType", a."advanceNumber", a."advanceDate", a.amount,
+              a."settledAmount", a."recoveredAmount",
               a."approvalStatus" AS status,
               (a."fileKey" IS NOT NULL AND a."fileKey" <> '') AS "hasUpload",
-              COALESCE(SUM(b."paymentTotalAmount"), 0) AS "bookedAmount",
-              COALESCE(SUM(b."paymentTotalAmount") FILTER (WHERE b."hasTransfer" = true), 0) AS "paidAmount",
-              MAX(bt."transferDate") AS "lastPaidAt",
-              MAX(bt."utrNumber") AS "utrNumber"
+              CASE WHEN a."partyType" = 'SALE' THEN COALESCE(rc.total, 0)
+                   ELSE COALESCE(bk.booked, 0) END AS "bookedAmount",
+              CASE WHEN a."partyType" = 'SALE' THEN COALESCE(rc.total, 0)
+                   ELSE COALESCE(bk.paid, 0) END AS "paidAmount",
+              COALESCE(bk."lastPaidAt", rc."lastPaidAt") AS "lastPaidAt",
+              COALESCE(bk."utrNumber", rc."utrNumber") AS "utrNumber"
          FROM advance_payments a
-         LEFT JOIN book_payments b ON b."advancePaymentId" = a.id AND b."deletedAt" IS NULL
-         LEFT JOIN bank_transfers bt ON bt."bookPaymentId" = b.id AND bt."deletedAt" IS NULL
+         LEFT JOIN LATERAL (
+           SELECT SUM(b."paymentTotalAmount") AS booked,
+                  SUM(b."paymentTotalAmount") FILTER (WHERE b."hasTransfer" = true) AS paid,
+                  MAX(bt."transferDate") AS "lastPaidAt",
+                  MAX(bt."utrNumber") AS "utrNumber"
+             FROM book_payments b
+             LEFT JOIN bank_transfers bt ON bt."bookPaymentId" = b.id AND bt."deletedAt" IS NULL
+            WHERE b."advancePaymentId" = a.id AND b."deletedAt" IS NULL
+         ) bk ON true
+         LEFT JOIN LATERAL (
+           SELECT SUM(t."transferAmount") AS total,
+                  MAX(t."transferDate") AS "lastPaidAt",
+                  MAX(t."utrNumber") AS "utrNumber"
+             FROM bank_transfers t
+            WHERE t."advancePaymentId" = a.id AND t."partyType" = 'SALE'
+              AND t."direction" = 'RECEIVED'
+              AND t."deletedAt" IS NULL AND t."approvalStatus" <> 'REJECTED'
+         ) rc ON true
         WHERE a."poId" = ANY($1) AND a."deletedAt" IS NULL
-        GROUP BY a.id
         ORDER BY a."advanceDate" ASC, a."createdAt" ASC`,
       [poIds],
     );
@@ -962,6 +989,7 @@ export class DocumentStatusService {
         id: a.id,
         advanceNumber: a.advanceNumber,
         advanceDate: a.advanceDate,
+        partyType: a.partyType,
         amount: num(a.amount),
         // Invoice-adjusted part; approved refunds / write-offs are in recoveredAmount.
         settledAmount: num(a.settledAmount) - num(a.recoveredAmount),

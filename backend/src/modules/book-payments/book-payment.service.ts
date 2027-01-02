@@ -30,6 +30,8 @@ import {
   PaymentTypeFilter,
 } from './constants/book-payment.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /** The booking source each "payment type" filter value stands for. */
 const BOOKING_SOURCE_BY_PAYMENT_TYPE: Record<PaymentTypeFilter, BookPaymentSourceType> = {
@@ -43,7 +45,7 @@ import {
   FinancialApprovalStatus,
   FINANCIAL_ERRORS,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { UnlockRequestDto } from 'src/modules/purchase-orders/dto/approval.dto';
 import { formatInr, roundInr } from 'src/modules/common/financials/amount-format.helper';
 import { AdvancePaymentEntity } from 'src/modules/advance-payments/entities/advance-payment.entity';
@@ -266,6 +268,7 @@ export class BookPaymentService {
       `SELECT ap."advanceNumber", ap.amount - ap."settledAmount" AS balance
          FROM advance_payments ap
         WHERE ap."poId" = $1
+          AND ap."partyType" = 'PURCHASE'
           AND ap."deletedAt" IS NULL
           AND ap."approvalStatus" = $2
           AND ap.amount - ap."settledAmount" > 0
@@ -325,6 +328,9 @@ export class BookPaymentService {
         .getOne();
 
       if (!advance) throw new NotFoundException(BOOK_PAYMENT_ERRORS.ADVANCE_NOT_FOUND);
+      if (advance.partyType !== PartyType.PURCHASE) {
+        throw new BadRequestException(BOOK_PAYMENT_ERRORS.ADVANCE_NOT_VENDOR);
+      }
       if (advance.approvalStatus !== FinancialApprovalStatus.APPROVED) {
         throw new BadRequestException(BOOK_PAYMENT_ERRORS.ADVANCE_NOT_APPROVED);
       }
@@ -502,34 +508,33 @@ export class BookPaymentService {
     else if (dateTo) where.bookingDate = LessThanOrEqual(dateTo);
     if (search) where.remarks = ILike(`%${search}%`);
     // Invoice-backed bookings reach the PO through invoice → JMC → PO, advance bookings through
-    // advance → PO. The number search matches either the invoice number or the advance number,
-    // so it is an OR of the two routes (TypeORM: an array of where-objects).
+    // advance → PO, so both the PO filter and the number search are an OR of the two routes
+    // (TypeORM: an array of where-objects). The number search (`invoiceNumber`, the list's own
+    // box) matches the invoice, its JMC and its PO, or the advance and its PO.
     let finalWhere: any = where;
     if (invoiceNumber || poNumber) {
-      const term = invoiceNumber ? ILike(`%${invoiceNumber}%`) : undefined;
       const po = poNumber ? { poNumber: ILike(`%${poNumber}%`) } : undefined;
-      finalWhere = [
-        {
-          ...where,
-          invoice: {
-            ...(term ? { invoiceNumber: term } : {}),
-            ...(po ? { jmc: { po } } : {}),
-          },
-        },
-        {
-          ...where,
-          advancePayment: {
-            ...(term ? { advanceNumber: term } : {}),
-            ...(po ? { po } : {}),
-          },
-        },
-      ];
+      const viaInvoice = po ? { ...where, invoice: { jmc: { po } } } : where;
+      const viaAdvance = po ? { ...where, advancePayment: { po } } : where;
+      finalWhere = invoiceNumber
+        ? [
+            withListSearch(viaInvoice, invoiceNumber, [
+              ['invoice', 'invoiceNumber'],
+              ['invoice', 'jmc', 'jmcNumber'],
+              ['invoice', 'jmc', 'po', 'poNumber'],
+            ]),
+            withListSearch(viaAdvance, invoiceNumber, [
+              ['advancePayment', 'advanceNumber'],
+              ['advancePayment', 'po', 'poNumber'],
+            ]),
+          ].flat()
+        : [viaInvoice, viaAdvance];
     }
 
     const [records, totalRecords] = await Promise.all([
       this.bookPaymentRepository.findAll({
         where: finalWhere,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: BOOK_PAYMENT_READ_RELATIONS,

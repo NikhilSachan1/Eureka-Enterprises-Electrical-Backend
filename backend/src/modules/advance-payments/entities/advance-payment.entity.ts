@@ -3,16 +3,20 @@ import { BaseEntity } from 'src/utils/base-entity/base-entity';
 import { PurchaseOrderEntity } from 'src/modules/purchase-orders/entities/purchase-order.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
 import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
+import { ContractorEntity } from 'src/modules/contractors/entities/contractor.entity';
 import { UserEntity } from 'src/modules/users/entities/user.entity';
 import { FinancialApprovalStatus } from 'src/modules/common/financials/financial.constants';
 
 /**
- * Advance Payment — PURCHASE side only.
+ * Advance Payment — both sides, told apart by `partyType`.
  *
- * Money paid to a vendor against a PO **before** they raise a JMC/invoice. The whole PURCHASE
- * chain otherwise begins at an invoice, so without this there is no document for pre-invoice money
- * to hang off. Once the vendor does invoice, the advance is consumed automatically on invoice
- * approval (see AdvanceSettlementEntity).
+ * PURCHASE: money paid to a vendor against a PO **before** they raise a JMC/invoice. Approval
+ * books it (Book Payment → Payment Sheet → Bank Transfer).
+ * SALE: money a contractor pays us against a SALE PO before we invoice. There is no book payment:
+ * the money is recorded as SALE bank transfers RECEIVED linked to the advance.
+ *
+ * Either way it is settled by hand against invoices of its own PO (see AdvanceSettlementEntity),
+ * or its balance is closed by a refund or an approved loss (vendor) / retained amount (contractor).
  *
  * Carries no tax split at all — a single final `amount`, no GST/TDS, and nothing from it reaches
  * the GST register.
@@ -21,8 +25,14 @@ import { FinancialApprovalStatus } from 'src/modules/common/financials/financial
 @Index('IDX_ADVANCE_PAYMENTS_poId', ['poId'])
 @Index('IDX_ADVANCE_PAYMENTS_siteId', ['siteId'])
 @Index('IDX_ADVANCE_PAYMENTS_vendorId', ['vendorId'])
+@Index('IDX_ADVANCE_PAYMENTS_contractorId', ['contractorId'])
+@Index('IDX_ADVANCE_PAYMENTS_partyType', ['partyType'])
 @Index('IDX_ADVANCE_PAYMENTS_approvalStatus', ['approvalStatus'])
 export class AdvancePaymentEntity extends BaseEntity {
+  /** PartyType: PURCHASE (vendor advance, paid out) | SALE (contractor advance, received). */
+  @Column({ type: 'varchar', length: 20, default: 'PURCHASE' })
+  partyType: string;
+
   /**
    * Supplied by the caller, not generated — it is whatever number the paying document carries.
    * Globally unique among live rows via `UQ_ADVANCE_PAYMENTS_NUMBER`; no format is imposed.
@@ -51,12 +61,21 @@ export class AdvancePaymentEntity extends BaseEntity {
   @JoinColumn({ name: 'siteId' })
   site: SiteEntity;
 
-  @Column({ type: 'uuid' })
-  vendorId: string;
+  /** PURCHASE only. */
+  @Column({ type: 'uuid', nullable: true })
+  vendorId: string | null;
 
-  @ManyToOne(() => VendorEntity)
+  @ManyToOne(() => VendorEntity, { nullable: true })
   @JoinColumn({ name: 'vendorId' })
-  vendor: VendorEntity;
+  vendor: VendorEntity | null;
+
+  /** SALE only. */
+  @Column({ type: 'uuid', nullable: true })
+  contractorId: string | null;
+
+  @ManyToOne(() => ContractorEntity, { nullable: true })
+  @JoinColumn({ name: 'contractorId' })
+  contractor: ContractorEntity | null;
 
   @Column({ type: 'date' })
   advanceDate: Date;

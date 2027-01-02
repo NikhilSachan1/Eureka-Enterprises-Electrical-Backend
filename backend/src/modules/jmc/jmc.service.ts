@@ -16,6 +16,7 @@ import {
   Equal,
 } from 'typeorm';
 import { EntityManager } from 'typeorm';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 import { JmcRepository } from './jmc.repository';
 import { JmcEntity } from './entities/jmc.entity';
 import { JmcItemEntity } from './entities/jmc-item.entity';
@@ -34,7 +35,7 @@ import {
   UnlockRequestDto,
 } from 'src/modules/purchase-orders/dto/approval.dto';
 import { JMC_ERRORS, JMC_RESPONSES, NO_JMC_LABEL } from './constants/jmc.constants';
-import { checkJmcHasChildrenQuery } from './queries/jmc.queries';
+import { checkJmcHasChildrenQuery, findDuplicateJmcNumberQuery } from './queries/jmc.queries';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import {
   checkSiteCreateAccess,
@@ -48,8 +49,9 @@ import {
   PartyType,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 /** DD/MM/YYYY — the form dropdown labels use, so two entries on one PO are told apart by date. */
 function formatDayMonthYear(value: Date | string | null): string {
@@ -153,12 +155,7 @@ export class JmcService {
       // jmcNumber: auto-generate when omitted (SALE flow); use provided value otherwise.
       const jmcNumber = dto.jmcNumber?.trim() || (await this.generateJmcNumber(em));
 
-      // Uniqueness within PO + jmcNumber (active rows).
-      const dup = await this.jmcRepository.findOne(
-        { where: { poId: po.id, jmcNumber, deletedAt: IsNull() } },
-        em,
-      );
-      if (dup) throw new ConflictException(JMC_ERRORS.JMC_NUMBER_EXISTS);
+      await this.assertUniqueJmcNumber(jmcNumber, po.id, null, em);
 
       const isSystemGenerated = isSale && items.length > 0;
 
@@ -228,13 +225,14 @@ export class JmcService {
     if (dateFrom && dateTo) where.jmcDate = Between(dateFrom, dateTo);
     else if (dateFrom) where.jmcDate = MoreThanOrEqual(dateFrom);
     else if (dateTo) where.jmcDate = LessThanOrEqual(dateTo);
-    if (search) where.jmcNumber = ILike(`%${search}%`);
     if (poNumber) where.po = { poNumber: ILike(`%${poNumber}%`) };
+    // The list's own search: JMC number or its PO number.
+    const listWhere = withListSearch(where, search, [['jmcNumber'], ['po', 'poNumber']]);
 
     const [records, totalRecords] = await Promise.all([
       this.jmcRepository.findAll({
-        where,
-        order: { [sortField]: sortOrder as SortOrder },
+        where: listWhere,
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [
@@ -250,7 +248,7 @@ export class JmcService {
           'unlockRequestedByUser',
         ],
       }),
-      this.jmcRepository.count({ where }),
+      this.jmcRepository.count({ where: listWhere }),
     ]);
 
     return {
@@ -303,11 +301,14 @@ export class JmcService {
     const jmc = await this.findActiveById(id);
     this.assertEditable(jmc);
 
-    if (dto.jmcNumber && dto.jmcNumber !== jmc.jmcNumber) {
-      const dup = await this.jmcRepository.findOne({
-        where: { poId: jmc.poId, jmcNumber: dto.jmcNumber, deletedAt: IsNull() },
-      });
-      if (dup && dup.id !== id) throw new ConflictException(JMC_ERRORS.JMC_NUMBER_EXISTS);
+    // Checked only when the number really changes (ignoring case and spaces), so an old JMC that
+    // shares its number with another can still be edited.
+    if (dto.jmcNumber !== undefined) dto.jmcNumber = dto.jmcNumber.trim();
+    if (
+      dto.jmcNumber &&
+      this.normalizeJmcNumber(dto.jmcNumber) !== this.normalizeJmcNumber(jmc.jmcNumber)
+    ) {
+      await this.assertUniqueJmcNumber(dto.jmcNumber, jmc.poId, id);
     }
 
     // `items` is a relation, not a column — split it out from the scalar update.
@@ -558,6 +559,29 @@ export class JmcService {
    * over ALL rows incl. soft-deleted (matched by the FY prefix) to avoid colliding with a
    * soft-deleted number — same guard as payment-sheet numbering.
    */
+  /** A JMC number may appear once per PO. See `findDuplicateJmcNumberQuery`. */
+  private async assertUniqueJmcNumber(
+    jmcNumber: string,
+    poId: string,
+    excludeId: string | null = null,
+    em?: EntityManager,
+  ): Promise<void> {
+    const rows: unknown[] = await (em ?? this.dataSource).query(findDuplicateJmcNumberQuery, [
+      jmcNumber,
+      poId,
+      excludeId,
+    ]);
+    if (rows.length) {
+      throw new ConflictException(
+        JMC_ERRORS.JMC_NUMBER_EXISTS.replace('{jmcNumber}', jmcNumber.trim()),
+      );
+    }
+  }
+
+  private normalizeJmcNumber(jmcNumber: string | null | undefined): string {
+    return (jmcNumber ?? '').trim().toUpperCase();
+  }
+
   private async generateJmcNumber(em: EntityManager): Promise<string> {
     const fy = getFinancialYear(new Date());
     const prefix = `JMC/${fy}/`;

@@ -6,6 +6,8 @@ export const BOOK_PAYMENT_ERRORS = {
   INVOICE_NOT_FOUND: 'Invoice not found.',
   ADVANCE_NOT_FOUND: 'Advance payment not found.',
   ADVANCE_NOT_APPROVED: 'Advance payment must be approved before a payment can be booked for it.',
+  ADVANCE_NOT_VENDOR:
+    'Only a vendor advance can be booked. A contractor advance is money received — record its receipt instead.',
   ADVANCE_FULLY_BOOKED:
     'Advance {advanceNumber} of {amount} is already fully booked ({booked}). No further payment can be booked against it.',
   ADVANCE_CEILING_EXCEEDED:

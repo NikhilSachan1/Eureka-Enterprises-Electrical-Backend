@@ -6,9 +6,10 @@ import { FinancialApprovalStatus } from './financial.constants';
 import { formatInr, roundInr } from './amount-format.helper';
 
 /**
- * Closing an advance's open balance: by a refund (a bank transfer received from the vendor) or a
- * loss (`advance_losses`). Both go through these helpers, so the ceiling and the bookkeeping on
- * the advance are the same whichever way it is closed.
+ * Closing an advance's open balance: by a refund (a bank transfer the other way — the vendor sends
+ * money back, or we give a contractor's money back) or a loss / retained amount (`advance_losses`).
+ * All go through these helpers, so the ceiling and the bookkeeping on the advance are the same
+ * whichever way it is closed, on either side.
  */
 
 /** Bank transfer direction, relative to us: money out or money in. */
@@ -24,8 +25,37 @@ export enum BankTransferDirection {
 export const transferSettlesSql = (alias = 'bt'): string =>
   `${alias}."direction" = CASE WHEN ${alias}."partyType" = 'SALE' THEN 'RECEIVED' ELSE 'PAID' END`;
 
-/** SQL: the opposite way — a refund (money back from a vendor). */
+/**
+ * SQL: the opposite way — an advance refund (money back from a vendor, or given back to a
+ * contractor).
+ */
 export const transferIsRefundSql = (alias = 'bt'): string => `NOT (${transferSettlesSql(alias)})`;
+
+/**
+ * SQL rows: the money that actually moved for an advance, one row per live, not-rejected transfer —
+ *  - vendor advance: paid out through the bank transfers of its book payments;
+ *  - contractor advance: received straight into the bank (SALE transfers RECEIVED linked to it).
+ * Columns: "advancePaymentId", "transferAmount", "transferDate", "approvalStatus". Use it as
+ * `FROM (${ADVANCE_MONEY_MOVED_SQL}) m WHERE m."advancePaymentId" = …` — the condition is pushed
+ * into both branches, so each still uses its index.
+ */
+export const ADVANCE_MONEY_MOVED_SQL = `
+  SELECT bp."advancePaymentId", bt."transferAmount", bt."transferDate", bt."approvalStatus"
+    FROM bank_transfers bt
+    JOIN book_payments bp ON bp.id = bt."bookPaymentId"
+   WHERE bp."advancePaymentId" IS NOT NULL
+     AND bp."deletedAt" IS NULL AND bp."approvalStatus" <> 'REJECTED'
+     AND bt."deletedAt" IS NULL AND bt."approvalStatus" <> 'REJECTED'
+  UNION ALL
+  SELECT bt."advancePaymentId", bt."transferAmount", bt."transferDate", bt."approvalStatus"
+    FROM bank_transfers bt
+   WHERE bt."advancePaymentId" IS NOT NULL
+     AND bt."partyType" = 'SALE' AND bt."direction" = 'RECEIVED'
+     AND bt."deletedAt" IS NULL AND bt."approvalStatus" <> 'REJECTED'`;
+
+/** How the money of an advance moves, in words, for messages: "paid to vendor" / "received…". */
+export const advanceMovedLabel = (partyType: string): string =>
+  partyType === 'SALE' ? 'received from contractor' : 'paid to vendor';
 
 /** The parts of an advance that decide how much of it can still be closed. */
 export interface AdvanceClosableBreakdown {
@@ -64,10 +94,11 @@ export function assertAdvanceApproved(advance: AdvancePaymentEntity): void {
 }
 
 /**
- * Only money that reached the vendor can be closed, so the ceiling is the paid part of the advance
- * (capped at its amount) less what invoices adjusted and what was already refunded / lost.
- * `countPendingLoss` also holds back losses still waiting for approval (when recording something
- * new); `excludeLossId` leaves out the loss being approved.
+ * Only money that actually moved (reached the vendor, or came in from the contractor) can be
+ * closed, so the ceiling is that part of the advance (capped at its amount) less what invoices
+ * adjusted and what was already refunded / lost / retained. `countPendingLoss` also holds back
+ * losses still waiting for approval (when recording something new); `excludeLossId` leaves out the
+ * loss being approved.
  */
 export async function advanceClosableBreakdown(
   em: EntityManager,
@@ -75,12 +106,9 @@ export async function advanceClosableBreakdown(
   opts: { countPendingLoss: boolean; excludeLossId?: string },
 ): Promise<AdvanceClosableBreakdown> {
   const [paidRow]: { total: string }[] = await em.query(
-    `SELECT COALESCE(SUM(bt."transferAmount"), 0) AS total
-       FROM bank_transfers bt
-       JOIN book_payments bp ON bp.id = bt."bookPaymentId"
-      WHERE bp."advancePaymentId" = $1
-        AND bp."deletedAt" IS NULL AND bp."approvalStatus" <> 'REJECTED'
-        AND bt."deletedAt" IS NULL AND bt."approvalStatus" <> 'REJECTED'`,
+    `SELECT COALESCE(SUM(m."transferAmount"), 0) AS total
+       FROM (${ADVANCE_MONEY_MOVED_SQL}) m
+      WHERE m."advancePaymentId" = $1`,
     [advance.id],
   );
   const paid = Number(paidRow?.total ?? 0);
@@ -118,6 +146,7 @@ export function assertAdvanceClosable(
   const fill = (message: string): string =>
     message
       .replace('{advanceNumber}', advance.advanceNumber)
+      .replace(/\{moved\}/g, advanceMovedLabel(advance.partyType))
       .replace('{paid}', formatInr(breakdown.paid))
       .replace('{settled}', formatInr(breakdown.settledByInvoices))
       .replace('{recovered}', formatInr(breakdown.recovered))

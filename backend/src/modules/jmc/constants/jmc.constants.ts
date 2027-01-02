@@ -10,7 +10,8 @@ export const JMC_ERRORS = {
   PO_NOT_FOUND: 'Parent PO not found',
   PO_NOT_APPROVED: 'Parent PO must be approved before creating a JMC',
   PO_NOT_APPROVED_FOR_APPROVAL: 'Cannot approve JMC — parent PO must be approved first.',
-  JMC_NUMBER_EXISTS: 'JMC number already exists under this PO',
+  JMC_NUMBER_EXISTS:
+    'JMC number {jmcNumber} is already entered under this PO. Check whether this JMC was added before.',
   CANNOT_DELETE_HAS_CHILDREN:
     'Cannot delete JMC — Reports or Invoices exist against it. Delete children first.',
   ITEMS_ONLY_FOR_SALE: 'Line items can only be added to SALE (contractor) JMCs.',

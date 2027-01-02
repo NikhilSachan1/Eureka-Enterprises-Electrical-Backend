@@ -33,7 +33,7 @@ import {
   PoItemSuggestionDto,
 } from './dto';
 import { PO_ERRORS, PO_RESPONSES, PO_UNITS_CONFIG_KEY } from './constants/purchase-order.constants';
-import { checkPoHasJmcsQuery } from './queries/purchase-order.queries';
+import { checkPoHasJmcsQuery, findDuplicatePoNumberQuery } from './queries/purchase-order.queries';
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import { loadPoTaxTotals } from 'src/modules/common/financials/tax-register-status.helper';
 import {
@@ -52,8 +52,9 @@ import { VendorEntity } from 'src/modules/vendors/entities/vendor.entity';
 import { SiteContractorEntity } from 'src/modules/sites/entities/site-contractor.entity';
 import { SiteVendorEntity } from 'src/modules/site-vendors/entities/site-vendor.entity';
 import { SiteEntity } from 'src/modules/sites/entities/site.entity';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import { partyNameSql } from 'src/modules/common/financials/party-name.helper';
+import { buildListOrder } from 'src/modules/common/financials/list-order.helper';
 
 @Injectable()
 export class PurchaseOrderService {
@@ -83,7 +84,17 @@ export class PurchaseOrderService {
 
       return await this.dataSource.transaction(async (em) => {
         const poNumber = dto.poNumber?.trim() || (await this.generatePoNumber(em));
-        await this.assertUniquePoNumber(em, dto.siteId, dto.partyType, poNumber);
+        await this.assertUniquePoNumber(
+          poNumber,
+          {
+            siteId: dto.siteId,
+            partyType: PartyType.PURCHASE,
+            contractorId: null,
+            vendorId: dto.vendorId!,
+          },
+          null,
+          em,
+        );
 
         // Amounts computed server-side from line items (+ GST %).
         const taxableAmount = this.round2(items.reduce((s, it) => s + Number(it.amount), 0));
@@ -134,22 +145,22 @@ export class PurchaseOrderService {
     }
     this.validateAmounts(dto.taxableAmount, dto.gstAmount ?? 0, dto.totalAmount);
 
-    const dup = await this.poRepository.findOne({
-      where: {
-        siteId: dto.siteId,
-        partyType: dto.partyType,
-        poNumber: dto.poNumber,
-        deletedAt: IsNull(),
-      },
+    const contractorId = dto.partyType === PartyType.SALE ? dto.contractorId! : null;
+    const vendorId = dto.partyType === PartyType.PURCHASE ? dto.vendorId! : null;
+    const poNumber = dto.poNumber.trim();
+    await this.assertUniquePoNumber(poNumber, {
+      siteId: dto.siteId,
+      partyType: dto.partyType,
+      contractorId,
+      vendorId,
     });
-    if (dup) throw new ConflictException(PO_ERRORS.PO_NUMBER_EXISTS);
 
     const created = await this.poRepository.create({
       siteId: dto.siteId,
       partyType: dto.partyType,
-      contractorId: dto.partyType === PartyType.SALE ? dto.contractorId! : null,
-      vendorId: dto.partyType === PartyType.PURCHASE ? dto.vendorId! : null,
-      poNumber: dto.poNumber,
+      contractorId,
+      vendorId,
+      poNumber,
       poDate: new Date(dto.poDate),
       taxableAmount: dto.taxableAmount,
       gstAmount: dto.gstAmount ?? 0,
@@ -213,7 +224,7 @@ export class PurchaseOrderService {
     const [records, totalRecords] = await Promise.all([
       this.poRepository.findAll({
         where,
-        order: { [sortField]: sortOrder as SortOrder },
+        order: buildListOrder(sortField, sortOrder),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [
@@ -407,17 +418,38 @@ export class PurchaseOrderService {
     return `${prefix}${seq}`;
   }
 
+  /**
+   * A PO number may appear once per site + party. The same number on another site is allowed:
+   * one PO can be split across sites. See `findDuplicatePoNumberQuery`.
+   */
   private async assertUniquePoNumber(
-    em: EntityManager,
-    siteId: string,
-    partyType: string,
     poNumber: string,
+    scope: {
+      siteId: string;
+      partyType: string;
+      contractorId: string | null;
+      vendorId: string | null;
+    },
+    excludeId: string | null = null,
+    em?: EntityManager,
   ): Promise<void> {
-    const dup = await this.poRepository.findOne(
-      { where: { siteId, partyType, poNumber, deletedAt: IsNull() } },
-      em,
-    );
-    if (dup) throw new ConflictException(PO_ERRORS.PO_NUMBER_EXISTS);
+    const rows: unknown[] = await (em ?? this.dataSource).query(findDuplicatePoNumberQuery, [
+      poNumber,
+      scope.siteId,
+      scope.partyType,
+      scope.contractorId,
+      scope.vendorId,
+      excludeId,
+    ]);
+    if (rows.length) {
+      throw new ConflictException(
+        PO_ERRORS.PO_NUMBER_EXISTS.replace('{poNumber}', poNumber.trim()),
+      );
+    }
+  }
+
+  private normalizePoNumber(poNumber: string | null | undefined): string {
+    return (poNumber ?? '').trim().toUpperCase();
   }
 
   private async saveItems(
@@ -515,16 +547,23 @@ export class PurchaseOrderService {
     const po = await this.findActiveById(id);
     this.assertEditable(po);
 
-    if (dto.poNumber && dto.poNumber !== po.poNumber) {
-      const dup = await this.poRepository.findOne({
-        where: {
+    // Checked only when the number really changes (ignoring case and spaces), so an old PO that
+    // shares its number with another can still be edited.
+    if (dto.poNumber !== undefined) dto.poNumber = dto.poNumber.trim();
+    if (
+      dto.poNumber &&
+      this.normalizePoNumber(dto.poNumber) !== this.normalizePoNumber(po.poNumber)
+    ) {
+      await this.assertUniquePoNumber(
+        dto.poNumber,
+        {
           siteId: po.siteId,
           partyType: po.partyType,
-          poNumber: dto.poNumber,
-          deletedAt: IsNull(),
+          contractorId: po.contractorId,
+          vendorId: po.vendorId,
         },
-      });
-      if (dup && dup.id !== id) throw new ConflictException(PO_ERRORS.PO_NUMBER_EXISTS);
+        id,
+      );
     }
 
     const { items, ...rest } = dto;

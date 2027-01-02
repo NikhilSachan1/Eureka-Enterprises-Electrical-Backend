@@ -318,7 +318,8 @@ export class InvoiceLedgerDocumentService {
     const isVendor = data.partyType !== PartyType.SALE;
 
     const gstHeld = Math.max(t.grossAmount - t.tdsAmount - t.netPayable, 0);
-    const advance = isVendor ? t.advanceAdjusted : 0;
+    // Both sides can have advances adjusted: paid to vendors, received from contractors.
+    const advance = t.advanceAdjusted;
     // Outstanding never goes below zero per invoice, so an invoice paid above its net payable
     // leaves a gap between "net − advance − paid" and the outstanding; it is shown, not hidden.
     const paidEarlier = t.paidEarlier ?? 0;
@@ -387,9 +388,11 @@ export class InvoiceLedgerDocumentService {
         show: gstHeld > 0.009,
       }),
       line('=', 'Net payable', 'c-net', t.netPayable, { cls: 'sub-total' }),
-      isVendor
+      isVendor || t.advanceAdjusted > 0.009
         ? line('−', 'Advance adjusted', 'c-adv', t.advanceAdjusted, {
-            note: `${this.share(t.advanceAdjusted, t.netPayable)} of net payable adjusted`,
+            note: `${this.share(t.advanceAdjusted, t.netPayable)} of net ${
+              isVendor ? 'payable' : 'receivable'
+            } adjusted`,
             noteKey: 'c-adv-note',
             tone: '#0284c7',
           })
@@ -491,7 +494,9 @@ export class InvoiceLedgerDocumentService {
         `${paidLabel} + TDS`,
         b.paid,
         `Transfers ${this.money(b.paidTransfers)} + TDS ${this.money(b.paidTds)}` +
-          (b.recovered ? ` − Advance refund / loss ${this.money(b.recovered)}` : ''),
+          (b.recovered
+            ? ` − Advance refund / ${isVendor ? 'loss' : 'retained'} ${this.money(b.recovered)}`
+            : ''),
         'paid',
       )}
       ${box('=', 'Closing balance', b.closing, `as on ${to}`, 'close')}
@@ -620,7 +625,8 @@ export class InvoiceLedgerDocumentService {
 
     // Columns that would be all zero are left out, so the table keeps room for what matters.
     const cols: LedgerPdfColumns = {
-      advance: !isContractor,
+      // A contractor ledger shows the column only when an advance was adjusted on it.
+      advance: !isContractor || rows.some((r) => Number(r.advanceAdjusted) > 0),
       cgstSgst:
         rows.some((r) => r.cgstAmount > 0 || r.sgstAmount > 0) ||
         !rows.some((r) => r.igstAmount > 0),

@@ -96,7 +96,8 @@ export class GetBookPaymentDto {
   poNumber?: string;
 
   @ApiPropertyOptional({
-    description: 'Search by invoice number or advance number (partial, case-insensitive)',
+    description:
+      'Search by invoice, JMC, PO or advance number (partial, case-insensitive); the PO through the invoice or the advance',
   })
   @IsString()
   @IsOptional()

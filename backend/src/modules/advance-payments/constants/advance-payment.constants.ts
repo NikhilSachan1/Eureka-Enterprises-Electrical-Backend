@@ -16,6 +16,8 @@ export const ADVANCE_PAYMENT_ERRORS = {
     'Advance number {advanceNumber} is already used by another advance payment. Enter a different number.',
   PO_NOT_FOUND: 'Purchase order not found',
   PO_NOT_PURCHASE: 'Advance payments can only be created against a PURCHASE purchase order.',
+  PO_SIDE_MISMATCH:
+    'This PO is on the {poSide} side, but a {side} advance was asked for. Open the advance from the right workspace.',
   PO_NOT_APPROVED:
     'Advance payments can only be created against an approved purchase order. This PO is {status}.',
   AMOUNT_MUST_BE_POSITIVE: 'Advance amount must be greater than zero.',
@@ -29,6 +31,8 @@ export const ADVANCE_PAYMENT_ERRORS = {
   // Edit / delete lock
   LOCKED_HAS_BOOK_PAYMENT:
     'This advance payment cannot be changed — a book payment already exists against it.',
+  LOCKED_HAS_RECEIPT:
+    'This advance payment cannot be changed — {received} has already been received from the contractor against it. Delete the receipt first.',
   LOCKED_SETTLED:
     'This advance payment cannot be changed — {settled} has already been settled against invoices.',
   REJECT_REASON_REQUIRED: 'Rejection reason is required.',
@@ -44,6 +48,9 @@ export const ADVANCE_PAYMENT_RESPONSES = {
   /** Goes on the book payment raised by approval, so its origin is obvious in any listing. */
   AUTO_BOOKED_REMARK: 'Auto-booked on approval of advance {advanceNumber}',
   REJECTED: 'Advance payment rejected successfully',
+  /** Contractor advances have no booking: the money is recorded as receipts against them. */
+  APPROVED_RECORD_RECEIPT:
+    'Advance payment approved. Record the money received from the contractor against it.',
 };
 
 export enum AdvancePaymentSortableFields {
@@ -57,12 +64,13 @@ export enum AdvancePaymentSortableFields {
 
 /**
  * How the open balance of an advance was closed when no invoice will consume it. A refund is a
- * bank transfer received from the vendor; a loss is an `advance_losses` row.
+ * bank transfer the other way (the vendor pays back, or we give the contractor's money back); a
+ * loss is an `advance_losses` row (vendor: money gone; contractor: money we keep, "retained").
  */
 export enum AdvanceClosureType {
-  /** The vendor paid the money back into our bank account. */
+  /** The money went back the way it came: vendor → us, or us → contractor. */
   REFUND = 'REFUND',
-  /** The money will not come back; closed as a loss (project cost). */
+  /** No money moves: vendor advance written off (cost), or contractor advance retained (money in). */
   LOSS = 'LOSS',
 }
 
@@ -70,23 +78,23 @@ export enum AdvanceClosureType {
 export const ADVANCE_CLOSURE_ERRORS = {
   ADVANCE_NOT_FOUND: 'Advance payment not found',
   ADVANCE_NOT_APPROVED:
-    'Only an approved advance can be refunded or booked as loss. This advance is {status}.',
+    'Only an approved advance can be refunded, booked as loss or retained. This advance is {status}.',
   NOTHING_TO_CLOSE:
-    'Advance {advanceNumber} has nothing left to close. Paid to vendor {paid}, adjusted in invoices {settled}, already refunded / loss {recovered}, loss waiting for approval {pending}.',
+    'Advance {advanceNumber} has nothing left to close. Money {moved} {paid}, adjusted in invoices {settled}, already refunded / loss / retained {recovered}, waiting for approval {pending}.',
   EXCEEDS_CLOSABLE:
-    'You can close at most {available} on advance {advanceNumber}. You entered {requested}. ({available} = paid to vendor {paid} − adjusted in invoices {settled} − already refunded / loss {recovered} − loss waiting for approval {pending}.)',
+    'You can close at most {available} on advance {advanceNumber}. You entered {requested}. ({available} = money {moved} {paid} − adjusted in invoices {settled} − already refunded / loss / retained {recovered} − waiting for approval {pending}.)',
   AMOUNT_MUST_BE_POSITIVE: 'Amount must be greater than zero.',
   // Taking a refund / loss back out must not leave the advance with more closed than settled.
   CANNOT_REVERSE:
-    'This cannot be reversed — the advance would be left with more refund / loss than its settled amount.',
+    'This cannot be reversed — the advance would be left with more refund / loss / retained than its settled amount.',
 };
 
 export const ADVANCE_LOSS_ERRORS = {
   NOT_FOUND: 'Advance loss entry not found',
   // One loss waits for approval at a time per advance.
   PENDING_EXISTS:
-    'Advance {advanceNumber} already has a loss of {amount} waiting for approval. Approve or reject it first.',
-  REMARKS_REQUIRED: 'Reason is required for a loss entry.',
+    'Advance {advanceNumber} already has {amount} waiting for approval to be closed as loss / retained. Approve or reject it first.',
+  REMARKS_REQUIRED: 'Reason is required for a loss / retained entry.',
   ALREADY_APPROVED: 'This loss entry is already approved.',
   ALREADY_REJECTED: 'This loss entry is already rejected.',
   DELETE_ONLY_PENDING: 'Only a pending or rejected loss entry can be deleted. Reject it first.',
@@ -95,8 +103,9 @@ export const ADVANCE_LOSS_ERRORS = {
 
 export const ADVANCE_LOSS_RESPONSES = {
   CREATED: 'Loss recorded. It is waiting for approval.',
+  CREATED_RETAINED: 'Retained amount recorded. It is waiting for approval.',
   DELETED: 'Loss entry deleted successfully',
-  APPROVED: 'Loss approved. The advance balance is closed by this amount.',
+  APPROVED: 'Approved. The advance balance is closed by this amount.',
   REJECTED: 'Loss entry rejected',
 };
 

@@ -11,6 +11,10 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PartyType } from 'src/modules/common/financials/financial.constants';
+import {
+  LEDGER_QUARTERS,
+  LedgerQuarter,
+} from 'src/modules/site-invoices/constants/invoice-ledger.constants';
 
 export const TDS_CHALLAN_FILTERS = ['PENDING', 'DEPOSITED', 'NOT_APPLICABLE'] as const;
 export type TdsChallanFilter = (typeof TDS_CHALLAN_FILTERS)[number];
@@ -40,6 +44,16 @@ export class GetTdsRegisterDto {
   @IsString()
   @IsOptional()
   financialYear?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Financial-year quarter of the invoice month (Q1 = Apr–Jun … Q4 = Jan–Mar). Matches that ' +
+      'quarter of every year unless the financial year or the dates narrow it',
+    enum: LEDGER_QUARTERS,
+  })
+  @IsIn(LEDGER_QUARTERS)
+  @IsOptional()
+  quarter?: LedgerQuarter;
 
   @ApiPropertyOptional({ description: 'Filter by vendor ID' })
   @IsUUID()
@@ -75,6 +89,11 @@ export class GetTdsRegisterDto {
   @IsDateString()
   @IsOptional()
   dateTo?: string;
+
+  @ApiPropertyOptional({ description: 'Search by invoice number (partial, case-insensitive)' })
+  @IsString()
+  @IsOptional()
+  search?: string;
 
   @ApiPropertyOptional({ description: 'Sort field', default: 'createdAt' })
   @IsString()

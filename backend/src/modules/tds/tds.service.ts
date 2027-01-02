@@ -14,6 +14,7 @@ import {
   MoreThanOrEqual,
   LessThanOrEqual,
   In,
+  Raw,
 } from 'typeorm';
 import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
 import { TdsRepository } from './tds.repository';
@@ -24,7 +25,13 @@ import {
   FinancialApprovalStatus,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
-import { DefaultPaginationValues, SortOrder } from 'src/utils/utility/constants/utility.constants';
+import { LEDGER_QUARTER_MONTHS } from 'src/modules/site-invoices/constants/invoice-ledger.constants';
+import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
+import {
+  buildListOrder,
+  REGISTER_INVOICE_SORT_FIELDS,
+} from 'src/modules/common/financials/list-order.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 
 /**
  * TDS register — how TDS actually moves:
@@ -75,12 +82,14 @@ export class TdsService {
       partyType,
       month,
       financialYear,
+      quarter,
       vendorId,
       contractorId,
       isVerified,
       challanStatus,
       dateFrom,
       dateTo,
+      search,
       sortField = DefaultPaginationValues.SORT_FIELD,
       sortOrder = DefaultPaginationValues.SORT_ORDER,
       page = DefaultPaginationValues.PAGE,
@@ -113,6 +122,19 @@ export class TdsService {
     if (challanStatus === 'PENDING') where.tdsPaymentId = IsNull();
     if (challanStatus === 'DEPOSITED') where.tdsPaymentId = Not(IsNull());
     if (month) where.invoiceMonth = month;
+    if (quarter) {
+      const { from, to } = LEDGER_QUARTER_MONTHS[quarter];
+      const inQuarter = (calendarMonth: number) => calendarMonth >= from && calendarMonth <= to;
+      // A month outside the asked quarter matches nothing.
+      if (month && !inQuarter(Number(month.slice(5)))) return { records: [], totalRecords: 0 };
+      if (!month) {
+        // invoiceMonth is YYYY-MM.
+        where.invoiceMonth = Raw(
+          (alias) => `RIGHT(${alias}, 2)::int BETWEEN :quarterFrom AND :quarterTo`,
+          { quarterFrom: from, quarterTo: to },
+        );
+      }
+    }
     if (financialYear) where.financialYear = financialYear;
     if (vendorId) where.vendorId = vendorId;
     if (contractorId) where.contractorId = contractorId;
@@ -121,16 +143,21 @@ export class TdsService {
     if (dateFrom && dateTo) where.invoice = { invoiceDate: Between(dateFrom, dateTo) };
     else if (dateFrom) where.invoice = { invoiceDate: MoreThanOrEqual(dateFrom) };
     else if (dateTo) where.invoice = { invoiceDate: LessThanOrEqual(dateTo) };
+    // The list's own search: the invoice number (legacy entries reach it through the booking).
+    const listWhere = withListSearch(where, search, [
+      ['invoice', 'invoiceNumber'],
+      ['bookPayment', 'invoice', 'invoiceNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.tdsRepository.findAllRegisterEntries({
-        where,
-        order: { [sortField]: sortOrder as SortOrder },
+        where: listWhere,
+        order: buildListOrder(sortField, sortOrder, REGISTER_INVOICE_SORT_FIELDS),
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: TdsService.ENTRY_RELATIONS,
       }),
-      this.tdsRepository.countRegisterEntries({ where }),
+      this.tdsRepository.countRegisterEntries({ where: listWhere }),
     ]);
 
     return { records, totalRecords };

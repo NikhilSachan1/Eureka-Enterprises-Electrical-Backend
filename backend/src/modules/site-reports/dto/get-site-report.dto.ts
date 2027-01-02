@@ -60,7 +60,9 @@ export class GetSiteReportDto extends BaseGetDto {
   @IsDateString()
   dateTo?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description: 'Search by report, JMC or PO number (partial, case-insensitive)',
+  })
   @IsString()
   @IsOptional()
   search?: string;

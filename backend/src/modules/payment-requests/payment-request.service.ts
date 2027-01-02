@@ -6,6 +6,7 @@ import { BookPaymentService } from 'src/modules/book-payments/book-payment.servi
 import { formatUser } from 'src/modules/common/financials/user-format.helper';
 import { formatInr } from 'src/modules/common/financials/amount-format.helper';
 import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
+import { withListSearch } from 'src/modules/common/financials/list-search.helper';
 import {
   CreatePaymentRequestDto,
   UpdatePaymentRequestDto,
@@ -313,20 +314,24 @@ export class PaymentRequestService {
     if (Object.keys(siteWhere).length) where.site = siteWhere;
 
     const invoiceWhere: Record<string, unknown> = {};
-    if (invoiceNumber) invoiceWhere.invoiceNumber = ILike(`%${invoiceNumber}%`);
     if (vendorId?.length) invoiceWhere.vendorId = In(vendorId);
     if (vendorName) invoiceWhere.vendor = { name: ILike(`%${vendorName}%`) };
     if (Object.keys(invoiceWhere).length) where.invoice = invoiceWhere;
+    // The list's own search (sent as `invoiceNumber`): the invoice number or the PO number.
+    const listWhere = withListSearch(where, invoiceNumber, [
+      ['invoice', 'invoiceNumber'],
+      ['po', 'poNumber'],
+    ]);
 
     const [records, totalRecords] = await Promise.all([
       this.repo.find({
-        where,
+        where: listWhere,
         order: { createdAt: 'DESC' },
         skip: (page - 1) * pageSize,
         take: pageSize,
         relations: [...this.listRelations],
       }),
-      this.repo.count({ where }),
+      this.repo.count({ where: listWhere }),
     ]);
     return {
       records: records.map((r) => this.mapRecord(r)),

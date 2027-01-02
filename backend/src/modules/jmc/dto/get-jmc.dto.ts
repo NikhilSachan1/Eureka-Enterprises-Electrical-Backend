@@ -81,7 +81,9 @@ export class GetJmcDto extends BaseGetDto {
   @IsDateString()
   dateTo?: string;
 
-  @ApiPropertyOptional({ description: 'Search JMC number' })
+  @ApiPropertyOptional({
+    description: 'Search by JMC number or PO number (partial, case-insensitive)',
+  })
   @IsString()
   @IsOptional()
   search?: string;

@@ -288,17 +288,23 @@ export class InvoiceLedgerStatementDocumentService {
           particulars: this.bankLabel(info.bank) || 'Bank',
           figures: [],
           allocations: this.allocationsOf(info),
-          notes: ['Advance refunded by the vendor'],
-          voucherType: 'Refund receipt',
+          notes: [
+            isVendor ? 'Advance refunded by the vendor' : 'Advance refunded to the contractor',
+          ],
+          voucherType: isVendor ? 'Refund receipt' : 'Refund payment',
           voucherTone: 'payment',
         };
       case 'LOSS':
         return {
-          particulars: 'Advance loss (not recovered)',
+          particulars: isVendor ? 'Advance loss (not recovered)' : 'Advance retained',
           figures: [],
           allocations: this.allocationsOf(info),
-          notes: ['Advance balance that will not come back'],
-          voucherType: 'Loss journal',
+          notes: [
+            isVendor
+              ? 'Advance balance that will not come back'
+              : 'Contractor advance balance kept by us',
+          ],
+          voucherType: isVendor ? 'Loss journal' : 'Retained journal',
           voucherTone: 'gst',
         };
       default:

@@ -14,6 +14,8 @@ export enum DocumentMetricsDoc {
   LOSS = 'loss',
   GST = 'gst',
   TDS = 'tds',
+  BANK_TRANSFER = 'bankTransfer',
+  PAYMENT_REQUEST = 'paymentRequest',
 }
 
 /**

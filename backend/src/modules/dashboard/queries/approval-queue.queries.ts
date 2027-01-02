@@ -83,7 +83,8 @@ export const APPROVAL_QUEUES: ApprovalQueueDef[] = [
   },
   {
     key: 'advance-payments',
-    party: 'VENDOR',
+    // Vendor advances (PURCHASE) and contractor advances (SALE).
+    party: 'split',
     label: 'Advance Payments',
     table: 'advance_payments',
     pendingValue: 'PENDING',

@@ -30,3 +30,6 @@ export * from './vehicle-analytics.dto';
 
 // Project list P&L summary
 export * from './sites-profitability-summary.dto';
+
+// Company P&L
+export * from './company-profitability.dto';

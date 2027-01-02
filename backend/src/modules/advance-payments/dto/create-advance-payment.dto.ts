@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsDateString,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -10,9 +11,11 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { PartyType } from 'src/modules/common/financials/financial.constants';
 
 /**
- * Record an advance paid to a vendor against a PO, before any JMC/invoice exists.
+ * Record an advance against a PO, before any JMC/invoice exists: paid to a vendor (PURCHASE PO) or
+ * received from a contractor (SALE PO). The PO decides the side.
  *
  * `advanceNumber` is supplied by the caller rather than generated here — the number comes off the
  * paperwork the business already has, so the system records it instead of inventing its own. It
@@ -28,10 +31,21 @@ export class CreateAdvancePaymentDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   advanceNumber: string;
 
-  @ApiProperty({ description: 'PO this advance is paid against (must be an APPROVED PURCHASE PO)' })
+  @ApiProperty({
+    description:
+      'PO this advance is against (must be APPROVED). A PURCHASE PO gives a vendor advance, a SALE PO a contractor advance.',
+  })
   @IsNotEmpty()
   @IsUUID()
   poId: string;
+
+  @ApiPropertyOptional({
+    enum: PartyType,
+    description: 'Side the caller expects; refused when the PO is on the other side.',
+  })
+  @IsOptional()
+  @IsEnum(PartyType)
+  partyType?: PartyType;
 
   @ApiProperty({ description: 'Date the advance was paid', example: '2026-09-05' })
   @IsNotEmpty()

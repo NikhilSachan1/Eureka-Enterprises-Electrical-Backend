@@ -11,7 +11,7 @@ export enum OverallStatus {
   BANK_TRANSFER_PENDING = 'BANK_TRANSFER_PENDING',
   BANK_TRANSFER_PARTIAL = 'BANK_TRANSFER_PARTIAL',
   /**
-   * An advance was paid to a vendor and no invoice has covered it yet.
+   * An advance was paid to a vendor / received from a contractor and no invoice has covered it yet.
    *
    * Unlike every other status here this one is **PO-anchored, not JMC-anchored** — an advance
    * exists precisely because no JMC has been raised. Rows carrying it have `jmc: null`, which
@@ -35,7 +35,7 @@ export const NEXT_ACTION: Record<OverallStatus, string | null> = {
   [OverallStatus.BOOK_PAYMENT_MISSING]: 'Book payment not recorded yet',
   [OverallStatus.BANK_TRANSFER_PENDING]: 'Bank transfer not done — payment not released',
   [OverallStatus.BANK_TRANSFER_PARTIAL]: null, // built dynamically with ₹ amounts
-  [OverallStatus.ADVANCE_UNSETTLED]: 'Invoice pending against advance paid',
+  [OverallStatus.ADVANCE_UNSETTLED]: 'Invoice pending against advance',
   [OverallStatus.COMPLETE]: null,
 };
 
@@ -55,10 +55,10 @@ export const ADVANCE_ISSUE_BRANCH = `
     NULL::uuid    AS "jmcId",
     NULL::varchar AS "jmcNumber",
     ap."advanceDate" AS "jmcDate",
-    'PURCHASE'    AS "partyType",
+    ap."partyType" AS "partyType",
     NULL::varchar AS "jmcStatus",
 
-    ${partyNameSql('v')} AS "partyName",
+    COALESCE(${partyNameSql('v')}, ${partyNameSql('c')}) AS "partyName",
 
     po.id  AS "poId",
     po."poNumber",
@@ -89,6 +89,7 @@ export const ADVANCE_ISSUE_BRANCH = `
   JOIN sites s      ON s.id = ap."siteId" AND s."deletedAt" IS NULL
   JOIN companies co ON co.id = s."companyId" AND co."deletedAt" IS NULL
   LEFT JOIN vendors v ON v.id = ap."vendorId" AND v."deletedAt" IS NULL
+  LEFT JOIN contractors c ON c.id = ap."contractorId" AND c."deletedAt" IS NULL
   WHERE ap."deletedAt" IS NULL
     AND ap."approvalStatus" = 'APPROVED'
     AND ap.amount > ap."settledAmount"
