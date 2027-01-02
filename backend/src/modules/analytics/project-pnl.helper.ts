@@ -31,7 +31,8 @@
  * 3) Cash invested (computeProjectCash) — our money in the project today, only what moved:
  *   paid to vendors (GST and advances included, less refunds) + vendor TDS deposited + salary paid
  *   + money given to site staff − received from the contractor (advances included, less given back).
- * GST deposited with the government is not recorded per project, so it is not part of it.
+ *   GST and contractor TDS move when verified in the registers (computeVerifiedTax): verified GST is
+ *   paid to the government, verified TDS is credit received.
  */
 export interface IProjectPnlInput {
   bankReceived: number;
@@ -148,6 +149,10 @@ export interface IProjectCashInput {
   vendorPaid: number;
   vendorRefunded: number;
   tdsDeposited: number;
+  /** Verified GST of our bills less verified GST of vendor bills (negative: vendor GST is more). */
+  gstPaid: number;
+  /** Contractor TDS verified in Form 26AS. */
+  tdsCredit: number;
   /** Salary already paid (not just approved), at company cost. */
   salaryPaid: number;
   expenseGiven: number;
@@ -155,11 +160,15 @@ export interface IProjectCashInput {
 }
 
 export interface IProjectCash {
+  /** From the contractor, verified TDS included. */
   cashIn: number;
+  /** The verified TDS in cashIn. */
+  tdsCredit: number;
   cashOut: {
     /** Paid to vendors, GST and advances included, less refunds. */
     vendors: number;
     tdsDeposited: number;
+    gstPaid: number;
     salaryPaid: number;
     expenseGiven: number;
     fuelGiven: number;
@@ -170,16 +179,23 @@ export interface IProjectCash {
 }
 
 export function computeProjectCash(input: IProjectCashInput): IProjectCash {
-  const cashIn = round2(input.contractorCash);
+  const cashIn = round2(input.contractorCash + input.tdsCredit);
   const vendors = round2(input.vendorPaid - input.vendorRefunded);
   const total = round2(
-    vendors + input.tdsDeposited + input.salaryPaid + input.expenseGiven + input.fuelGiven,
+    vendors +
+      input.tdsDeposited +
+      input.gstPaid +
+      input.salaryPaid +
+      input.expenseGiven +
+      input.fuelGiven,
   );
   return {
     cashIn,
+    tdsCredit: round2(input.tdsCredit),
     cashOut: {
       vendors,
       tdsDeposited: round2(input.tdsDeposited),
+      gstPaid: round2(input.gstPaid),
       salaryPaid: round2(input.salaryPaid),
       expenseGiven: round2(input.expenseGiven),
       fuelGiven: round2(input.fuelGiven),

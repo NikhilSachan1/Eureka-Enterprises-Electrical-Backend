@@ -19,6 +19,7 @@ describe('buildCashEntries', () => {
         staffRow('2026-02-01', 300, false),
         staffRow('2026-01-01', 1000, true),
       ],
+      taxEntries: [],
       staffGiven: [{ userId: 'u1', expenseGiven: 1400, fuelGiven: 0 }],
     });
     expect(entries.map((e) => e.amount)).toEqual([1000, 300, 100]);
@@ -31,6 +32,7 @@ describe('buildCashEntries', () => {
       salaryPaid: 100,
       staffRows: [],
       staffGiven: [],
+      taxEntries: [],
     });
     expect(Math.round(entries.reduce((t, e) => t + e.amount, 0) * 100) / 100).toBe(100);
   });
@@ -45,6 +47,7 @@ describe('buildCashEntries', () => {
       salaryPaid: 0,
       staffRows: [],
       staffGiven: [],
+      taxEntries: [],
     });
     expect(entries.map((e) => [e.direction, e.amount])).toEqual([
       ['OUT', 50],

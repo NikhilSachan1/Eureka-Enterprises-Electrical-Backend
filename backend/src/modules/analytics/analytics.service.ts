@@ -36,6 +36,7 @@ import {
 import * as queries from './queries/analytics.queries';
 import { buildCashEntries } from './cash-entries.helper';
 import { computeProjectCash, computeProjectPnl } from './project-pnl.helper';
+import { computeVerifiedTax, IVerifiedTaxRow } from './verified-tax.helper';
 import { UtilityService } from 'src/utils/utility/utility.service';
 import { DateTimeService } from 'src/utils/datetime/datetime.service';
 
@@ -1192,6 +1193,7 @@ export class AnalyticsService {
         bankEntriesResult,
         salaryEntriesResult,
         staffEntriesResult,
+        verifiedTaxResult,
       ] = await Promise.all([
         this.executeQuery(queries.getSalesPOSummaryQuery(siteId)),
         this.executeQuery(queries.getPurchasePOSummaryQuery(siteId)),
@@ -1213,6 +1215,7 @@ export class AnalyticsService {
         this.executeQuery(queries.getSiteBankEntriesQuery(siteId)),
         this.executeQuery(queries.getSiteSalaryEntriesQuery(siteId, startDate, endDate)),
         this.executeQuery(queries.getSiteStaffEntriesQuery(siteId, startDate, endDate)),
+        this.executeQuery(queries.getSitesVerifiedTaxQuery([siteId])),
       ]);
 
       const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
@@ -1229,6 +1232,7 @@ export class AnalyticsService {
       const totalPurchasePOCount = parseInt(purchPO.totalPurchasePOCount ?? '0') || 0;
 
       // ── Invoices, one row each, with what has been settled against them ──────────────────────
+      const verifiedTax = computeVerifiedTax(verifiedTaxResult as IVerifiedTaxRow[]);
       const invoices = invoiceRows.map((r: any) => {
         const taxableAmount = num(r.taxableAmount);
         const gstAmount = num(r.gstAmount);
@@ -1256,6 +1260,8 @@ export class AnalyticsService {
           outstandingAmount: Math.max(0, round2(netAmount - paidAmount - advanceAdjustedAmount)),
           /** GST that comes back as input credit (none from a freelancer). */
           creditableGstAmount: r.partyType === 'PURCHASE' && isFreelancer ? 0 : gstAmount,
+          /** Contractor TDS of this invoice verified in Form 26AS. */
+          tdsVerifiedAmount: verifiedTax.tdsCreditByInvoice.get(r.id) ?? 0,
         };
       });
       const sum = (rows: typeof invoices, key: keyof (typeof invoices)[number]): number =>
@@ -1399,6 +1405,8 @@ export class AnalyticsService {
         vendorPaid: num(flow.vendorPaid),
         vendorRefunded,
         tdsDeposited: num(tdsDepositedResult[0]?.tdsDeposited),
+        gstPaid: round2(verifiedTax.salesGst - verifiedTax.vendorGst),
+        tdsCredit: verifiedTax.tdsCredit,
         salaryPaid: num(payrollTotalResult[0]?.paid),
         expenseGiven,
         fuelGiven,
@@ -1413,6 +1421,7 @@ export class AnalyticsService {
           fuelGiven: num(r.fuelGiven),
         })),
         salaryPaid: cash.cashOut.salaryPaid,
+        taxEntries: verifiedTax.entries,
       });
 
       return {
@@ -1432,6 +1441,7 @@ export class AnalyticsService {
               invoiceSummary: saleInvoices.map((i) => ({
                 ...toListItem(i),
                 clientName: i.partyName,
+                tdsVerifiedAmount: i.tdsVerifiedAmount,
               })),
             },
           },
@@ -1536,6 +1546,9 @@ export class AnalyticsService {
           gst: {
             salesGst: totalSalesGstAmount,
             inputGstCredit,
+            /** Of the two above, verified in the GST register. */
+            salesGstVerified: verifiedTax.salesGst,
+            vendorGstVerified: verifiedTax.vendorGst,
             gstPayable: round2(totalSalesGstAmount - inputGstCredit),
           },
           /**
@@ -1595,14 +1608,16 @@ export class AnalyticsService {
    */
   async getSitesProfitabilitySummary(siteIds: string[]) {
     const ids = [...new Set(siteIds)];
-    const [bankRows, invoiceRows, lossRows, payrollRows, staffRows, tdsRows] = await Promise.all([
-      this.executeQuery(queries.getSitesBankFlowQuery(ids)),
-      this.executeQuery(queries.getSitesInvoiceSummaryQuery(ids)),
-      this.executeQuery(queries.getSitesAdvanceLossQuery(ids)),
-      this.executeQuery(queries.getSitesPayrollSummaryQuery(ids)),
-      this.executeQuery(queries.getSitesStaffMoneyQuery(ids)),
-      this.executeQuery(queries.getSitesTdsDepositedQuery(ids)),
-    ]);
+    const [bankRows, invoiceRows, lossRows, payrollRows, staffRows, tdsRows, taxRows] =
+      await Promise.all([
+        this.executeQuery(queries.getSitesBankFlowQuery(ids)),
+        this.executeQuery(queries.getSitesInvoiceSummaryQuery(ids)),
+        this.executeQuery(queries.getSitesAdvanceLossQuery(ids)),
+        this.executeQuery(queries.getSitesPayrollSummaryQuery(ids)),
+        this.executeQuery(queries.getSitesStaffMoneyQuery(ids)),
+        this.executeQuery(queries.getSitesTdsDepositedQuery(ids)),
+        this.executeQuery(queries.getSitesVerifiedTaxQuery(ids)),
+      ]);
 
     const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
     const bySite = <T extends { siteId: string }>(rows: T[]) =>
@@ -1612,6 +1627,10 @@ export class AnalyticsService {
     const payroll = bySite(payrollRows);
     const losses = bySite(lossRows);
     const tds = bySite(tdsRows);
+    const taxBySite = new Map<string, IVerifiedTaxRow[]>();
+    for (const row of taxRows as IVerifiedTaxRow[]) {
+      taxBySite.set(row.siteId, [...(taxBySite.get(row.siteId) ?? []), row]);
+    }
     // Money given to site staff, per site.
     const staff = new Map<string, { expense: number; fuel: number }>();
     for (const row of staffRows) {
@@ -1639,11 +1658,14 @@ export class AnalyticsService {
           salesGst: num(inv?.salesGst),
           salesTaxable: num(inv?.salesTaxable),
         });
+        const { salesGst, vendorGst, tdsCredit } = computeVerifiedTax(taxBySite.get(siteId) ?? []);
         const cash = computeProjectCash({
           contractorCash: num(flow?.contractorCash),
           vendorPaid: num(flow?.vendorPaid),
           vendorRefunded: num(flow?.vendorRefunded),
           tdsDeposited: num(tds.get(siteId)?.tdsDeposited),
+          gstPaid: salesGst - vendorGst,
+          tdsCredit,
           salaryPaid: num(payroll.get(siteId)?.paid),
           expenseGiven: staff.get(siteId)?.expense ?? 0,
           fuelGiven: staff.get(siteId)?.fuel ?? 0,

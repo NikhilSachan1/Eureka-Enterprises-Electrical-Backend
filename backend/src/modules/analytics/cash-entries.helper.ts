@@ -1,5 +1,15 @@
 /** What a payment was for. */
-export type CashEntryKind = 'CONTRACTOR' | 'VENDOR' | 'TDS' | 'SALARY' | 'EXPENSE' | 'FUEL';
+export type CashEntryKind =
+  | 'CONTRACTOR'
+  | 'VENDOR'
+  | 'TDS'
+  | 'SALARY'
+  | 'EXPENSE'
+  | 'FUEL'
+  /** Verified GST: of our bills OUT, of vendor bills IN. */
+  | 'GST'
+  /** TDS the contractor deducted, verified in Form 26AS. */
+  | 'TDS_CREDIT';
 
 /** One payment behind the project's cash figures (computeProjectCash). */
 export interface ICashEntry {
@@ -61,6 +71,8 @@ export function buildCashEntries(input: {
   staffRows: any[];
   staffGiven: IStaffGiven[];
   salaryPaid: number;
+  /** GST and TDS settled by verification (computeVerifiedTax). */
+  taxEntries: ICashEntry[];
 }): ICashEntry[] {
   const bank = input.bankRows.map((row) => toEntry(row, row.kind, num(row.amount)));
 
@@ -92,5 +104,5 @@ export function buildCashEntries(input: {
       add(row, Math.max(0, Math.min(num(row.amount), room.get(`${row.userId}:${row.kind}`) ?? 0))),
     );
 
-  return [...bank, ...salary, ...staff].sort(byDate);
+  return [...bank, ...salary, ...staff, ...input.taxEntries].sort(byDate);
 }

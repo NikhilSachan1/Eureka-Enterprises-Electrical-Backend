@@ -132,6 +132,43 @@ export const getSitesTdsDepositedQuery = (siteIds: string[]) => ({
 });
 
 /**
+ * GST and contractor TDS register entries verified on the portal, per site: our sales GST (GSTR-1),
+ * vendor GST we claim back (GSTR-2B, none from a freelancer) and TDS the contractor deducted
+ * (Form 26AS). Only invoices that count in the P&L (getSiteInvoiceFinancialsQuery).
+ */
+export const getSitesVerifiedTaxQuery = (siteIds: string[]) => {
+  const source = (table: string, kind: string, amount: string): string => `
+    SELECT i."siteId", ${kind} AS kind, i.id AS "invoiceId",
+           to_char(r."verifiedAt" AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
+           COALESCE(r."${amount}", 0)::numeric AS amount,
+           COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
+           i."invoiceNumber"
+      FROM ${table} r
+      JOIN site_invoices i ON i.id = r."invoiceId"
+                          AND i."approvalStatus" = 'APPROVED' AND i."deletedAt" IS NULL
+      JOIN purchase_orders po ON po.id = i."poId" AND po."deletedAt" IS NULL
+      LEFT JOIN contractors c ON c.id = i."contractorId"
+      LEFT JOIN vendors v ON v.id = i."vendorId"
+     WHERE i."siteId" = ANY($1::uuid[])
+       AND r."isVerified" = true
+       AND r."deletedAt" IS NULL`;
+  return {
+    query: `
+      ${source(
+        'gst_register_entries',
+        `CASE WHEN i."partyType" = 'SALE' THEN 'SALES_GST' ELSE 'GST_CREDIT' END`,
+        'gstAmount',
+      )}
+       AND (i."partyType" = 'SALE' OR v."vendorType" IS DISTINCT FROM 'FREELANCER')
+      UNION ALL
+      ${source('tds_register_entries', `'CONTRACTOR_TDS'`, 'tdsAmount')}
+       AND i."partyType" = 'SALE'
+    `,
+    params: [siteIds],
+  };
+};
+
+/**
  * Every bank transfer and TDS challan behind a site's cash figures, one row each: the same rows
  * getSitesBankFlowQuery (contractorCash, vendorPaid, vendorRefunded) and getSitesTdsDepositedQuery
  * add up.
@@ -2073,6 +2110,7 @@ export const getPurchasePOSummaryQuery = (siteId: string) => ({
 export const getSiteInvoiceFinancialsQuery = (siteId: string) => ({
   query: `
     SELECT
+      i.id,
       i."partyType",
       i."invoiceNumber",
       TO_CHAR(i."invoiceDate", 'YYYY-MM-DD')          as "invoiceDate",
