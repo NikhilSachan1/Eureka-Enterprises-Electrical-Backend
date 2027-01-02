@@ -87,7 +87,7 @@ export class AnalyticsController {
    * Company P&L: every project and what is on no project, by day.
    * Must be declared BEFORE the generic `profitability` route.
    */
-  @RequiredAnyPermission('project.company-profitability')
+  @RequiredAnyPermission('company-profitability.view')
   @Get('profitability/company')
   @ApiOperation({
     summary: 'Company P&L by project and day',
