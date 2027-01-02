@@ -41,13 +41,13 @@ const employeeNameSql = (u = 'u'): string => `
   )`;
 
 /** SQL: the bank transfer (and its booking, if any) is live — not deleted or rejected. */
-const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
+export const bankTransferCountsSql = (bt = 'bt', bp = 'bp'): string => `
   ${bt}."deletedAt" IS NULL
   AND ${bt}."approvalStatus" <> 'REJECTED'
   AND (${bt}."bookPaymentId" IS NULL OR (${bp}."deletedAt" IS NULL AND ${bp}."approvalStatus" <> 'REJECTED'))`;
 
 /** SQL: the TDS challan is a live deposit of vendor TDS (reverted challans left out). */
-const tdsDepositedCountsSql = (tp = 'tp'): string => `
+export const tdsDepositedCountsSql = (tp = 'tp'): string => `
   ${tp}."partyType" = 'PURCHASE'
   AND ${tp}."approvalStatus" = 'APPROVED'
   AND ${tp}."revertedAt" IS NULL
@@ -140,6 +140,7 @@ export const getSitesVerifiedTaxQuery = (siteIds: string[]) => {
   const source = (table: string, kind: string, amount: string): string => `
     SELECT i."siteId", ${kind} AS kind, i.id AS "invoiceId",
            to_char(r."verifiedAt" AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
+           to_char(COALESCE(i."invoiceDate", i."createdAt"::date), 'YYYY-MM-DD') AS "invoiceDate",
            COALESCE(r."${amount}", 0)::numeric AS amount,
            COALESCE(${partyNameSql('c')}, ${partyNameSql('v')}) AS "partyName",
            i."invoiceNumber"
@@ -2159,7 +2160,7 @@ export const getSiteInvoiceFinancialsQuery = (siteId: string) => ({
  * the allocation: the site's end date is only planned, and a site cannot be closed while staff are
  * allocated to it. `$1` is the site id array.
  */
-const buildSitePayrollCte = (
+export const buildSitePayrollCte = (
   params: any[],
   startDate?: string | null,
   endDate?: string | null,
@@ -2372,11 +2373,11 @@ export const getOpExpenseByCategoryQuery = (
 // Money given after the employee left their last site belongs to no allocation: it counts on that
 // site up to what the site still owed them (spent − given); anything above it is not its cost.
 
-const expenseGivenSql = (e: string) =>
+export const expenseGivenSql = (e: string) =>
   `(${e}."transactionType" = 'credit' AND LOWER(COALESCE(${e}.category, '')) = 'settlement')`;
 // On the `e` alias, like EXCLUDED_EXPENSE_CATEGORIES_SQL.
 const EXPENSE_SPENT_SQL = `(e."transactionType" = 'debit' ${EXCLUDED_EXPENSE_CATEGORIES_SQL})`;
-const fuelGivenSql = (f: string) =>
+export const fuelGivenSql = (f: string) =>
   `(${f}."transactionType" = 'credit' OR (${f}."transactionType" = 'debit' AND LOWER(COALESCE(${f}."paymentMode", '')) = 'petro_card'))`;
 const fuelSpentSql = (f: string) => `(${f}."transactionType" = 'debit')`;
 

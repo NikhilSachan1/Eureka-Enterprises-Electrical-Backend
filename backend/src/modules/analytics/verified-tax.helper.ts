@@ -7,6 +7,8 @@ export interface IVerifiedTaxRow {
   kind: 'SALES_GST' | 'GST_CREDIT' | 'CONTRACTOR_TDS';
   invoiceId: string;
   date: string | null;
+  /** Date of the invoice, for an entry verified without a date. */
+  invoiceDate?: string;
   amount: string | number;
   partyName: string | null;
   invoiceNumber: string | null;

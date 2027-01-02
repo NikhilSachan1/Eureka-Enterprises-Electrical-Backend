@@ -10,6 +10,7 @@ import {
   GetVehicleAnalyticsDto,
   GetSiteHealthDto,
   GetSiteTimelineDto,
+  GetCompanyProfitabilityDto,
 } from './dto';
 import {
   ExecutiveDashboardResponse,
@@ -34,7 +35,9 @@ import {
   AnalyticsPeriod,
 } from './constants/analytics.constants';
 import * as queries from './queries/analytics.queries';
+import * as companyQueries from './queries/company-pnl.queries';
 import { buildCashEntries } from './cash-entries.helper';
+import { buildCompanyPnlRows } from './company-pnl.helper';
 import { computeProjectCash, computeProjectPnl } from './project-pnl.helper';
 import { computeVerifiedTax, IVerifiedTaxRow } from './verified-tax.helper';
 import { UtilityService } from 'src/utils/utility/utility.service';
@@ -1689,6 +1692,84 @@ export class AnalyticsService {
         };
       }),
     };
+  }
+
+  /**
+   * Company P&L: one row per project and month with the figures of the project P&L, plus what is on
+   * no project (siteId null). Over all months a project's rows add up to its own page.
+   */
+  async getCompanyProfitability({ fromMonth, toMonth }: GetCompanyProfitabilityDto) {
+    const projects: { siteId: string; name: string; status: string }[] = await this.executeQuery(
+      companyQueries.getCompanyProjectsQuery(),
+    );
+    const ids = projects.map((project) => project.siteId);
+    const [
+      invoices,
+      advances,
+      bank,
+      projectSalary,
+      companySalary,
+      companyStaffRows,
+      staffGivenRows,
+      taxRows,
+    ] = await Promise.all([
+      this.executeQuery(companyQueries.getCompanyInvoicesByDayQuery(ids)),
+      this.executeQuery(companyQueries.getCompanyAdvanceLossByDayQuery(ids)),
+      this.executeQuery(companyQueries.getCompanyBankByDayQuery(ids)),
+      this.executeQuery(companyQueries.getCompanyProjectSalaryQuery(ids)),
+      this.executeQuery(companyQueries.getCompanySalaryQuery()),
+      this.executeQuery(companyQueries.getCompanyStaffGivenQuery(ids)),
+      this.executeQuery(queries.getSitesStaffMoneyQuery(ids)),
+      this.executeQuery(queries.getSitesVerifiedTaxQuery(ids)),
+    ]);
+
+    const groupBySite = <T extends { siteId: string | null }>(rows: T[]): Map<string, T[]> => {
+      const groups = new Map<string, T[]>();
+      for (const row of rows) {
+        if (row.siteId) {
+          const group = groups.get(row.siteId);
+          group ? group.push(row) : groups.set(row.siteId, [row]);
+        }
+      }
+      return groups;
+    };
+    const givenBySite = groupBySite(staffGivenRows);
+    const num = (value: unknown): number => parseFloat(String(value ?? '0')) || 0;
+
+    const rows = buildCompanyPnlRows({
+      invoices,
+      advances,
+      bank,
+      projectSalary,
+      companySalary,
+      companyStaff: [...new Map(companyStaffRows.map((row) => [row.id, row])).values()],
+      projectStaff: [...groupBySite(companyStaffRows)].map(([siteId, staffRows]) => ({
+        siteId,
+        entries: buildCashEntries({
+          bankRows: [],
+          salaryRows: [],
+          staffRows,
+          staffGiven: (givenBySite.get(siteId) ?? []).map((row: any) => ({
+            userId: row.userId,
+            expenseGiven: num(row.expenseGiven),
+            fuelGiven: num(row.fuelGiven),
+          })),
+          salaryPaid: 0,
+          taxEntries: [],
+        }),
+      })),
+      tax: [...groupBySite(taxRows as IVerifiedTaxRow[])].map(([siteId, siteTaxRows]) => ({
+        siteId,
+        entries: computeVerifiedTax(
+          siteTaxRows.map((row) => ({ ...row, date: row.date ?? row.invoiceDate ?? null })),
+        ).entries,
+      })),
+    }).filter(
+      ({ date }) =>
+        (!fromMonth || date.slice(0, 7) >= fromMonth) && (!toMonth || date.slice(0, 7) <= toMonth),
+    );
+    const used = new Set(rows.map((row) => row.siteId));
+    return { projects: projects.filter((project) => used.has(project.siteId)), rows };
   }
 
   // ==================== HELPER METHODS ====================
