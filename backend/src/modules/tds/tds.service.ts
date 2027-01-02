@@ -14,6 +14,7 @@ import {
   MoreThanOrEqual,
   LessThanOrEqual,
   In,
+  Raw,
 } from 'typeorm';
 import { resolveReadableSiteFilter } from 'src/modules/common/financials/site-access.helper';
 import { TdsRepository } from './tds.repository';
@@ -24,6 +25,7 @@ import {
   FinancialApprovalStatus,
   getFinancialYear,
 } from 'src/modules/common/financials/financial.constants';
+import { LEDGER_QUARTER_MONTHS } from 'src/modules/site-invoices/constants/invoice-ledger.constants';
 import { DefaultPaginationValues } from 'src/utils/utility/constants/utility.constants';
 import {
   buildListOrder,
@@ -80,6 +82,7 @@ export class TdsService {
       partyType,
       month,
       financialYear,
+      quarter,
       vendorId,
       contractorId,
       isVerified,
@@ -119,6 +122,19 @@ export class TdsService {
     if (challanStatus === 'PENDING') where.tdsPaymentId = IsNull();
     if (challanStatus === 'DEPOSITED') where.tdsPaymentId = Not(IsNull());
     if (month) where.invoiceMonth = month;
+    if (quarter) {
+      const { from, to } = LEDGER_QUARTER_MONTHS[quarter];
+      const inQuarter = (calendarMonth: number) => calendarMonth >= from && calendarMonth <= to;
+      // A month outside the asked quarter matches nothing.
+      if (month && !inQuarter(Number(month.slice(5)))) return { records: [], totalRecords: 0 };
+      if (!month) {
+        // invoiceMonth is YYYY-MM.
+        where.invoiceMonth = Raw(
+          (alias) => `RIGHT(${alias}, 2)::int BETWEEN :quarterFrom AND :quarterTo`,
+          { quarterFrom: from, quarterTo: to },
+        );
+      }
+    }
     if (financialYear) where.financialYear = financialYear;
     if (vendorId) where.vendorId = vendorId;
     if (contractorId) where.contractorId = contractorId;
